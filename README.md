@@ -29,3 +29,7 @@
   - Для замеров и экспериментов с датой: `benchmarks/2026-12-20-qwen-vs-deepseek.md`.
 - **Шаблоны:** копируй заготовки из [`templates/`](./templates/) — в них уже есть YAML frontmatter и базовая структура разделов.
 - **Никаких весов и секретов в Git:** файлы моделей (`*.gguf`, `*.safetensors`, `*.bin` и др.), кэши и `.env` уже добавлены в [`.gitignore`](./.gitignore).
+
+## Лицензия
+
+[MIT](./LICENSE)

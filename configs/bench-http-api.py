@@ -54,6 +54,17 @@ def run_cmd(cmd: list[str]) -> str:
         return f"<unavailable: {exc}>"
 
 
+def sanitize_text(text: str) -> str:
+    """Обезличивает домашнюю директорию и локальное имя пользователя перед сохранением в артефакты."""
+    home = os.path.expanduser("~")
+    if home and home != "~":
+        text = text.replace(home, "$HOME")
+    user = os.environ.get("USER") or ""
+    if user:
+        text = text.replace(user, "<user>")
+    return text
+
+
 def get_system_snapshot(server_pid: int | None = None) -> dict[str, Any]:
     snap: dict[str, Any] = {
         "timestamp": dt.datetime.now().astimezone().isoformat(timespec="seconds"),
@@ -71,7 +82,7 @@ def get_system_snapshot(server_pid: int | None = None) -> dict[str, Any]:
             rss_mib = None
         snap["server_pid"] = server_pid
         snap["server_rss_mib"] = rss_mib
-        snap["server_lsof"] = run_cmd(["lsof", "-a", "-i", "-P", "-n", "-p", str(server_pid)])
+        snap["server_lsof"] = sanitize_text(run_cmd(["lsof", "-a", "-i", "-P", "-n", "-p", str(server_pid)]))
     return snap
 
 
