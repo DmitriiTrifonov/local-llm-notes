@@ -11,7 +11,9 @@
 ## Сейчас в работе (In Progress)
 
 - [x] **Цикл 1 завершён:** полный сравнительный разбор `llama.cpp` vs `MLX` vs `Strata` на `Qwen4-35B-A3B` (скорость, `32K–128K` контекст, память/swap, офлайн-аудит и качество) сведён в [SUMMARY.md](./SUMMARY.md).
-- [ ] **Цикл 2 (подготовка):** выбор следующего направления из списка ниже — SSD-стриминг сверхлимитных MoE (>48 GB) в `Strata`, интеграция локального API в рабочие флоу (`workflows/` + скрипты запуска в `configs/`), либо тюнинг `iogpu.wired_limit_mb`.
+- [ ] **Цикл 2 (в плане):**
+  - Агентские бенчмарки на харнессах **`opencode` (`v2.6.4`)** и **`pi` (`v1.5.2`)** против локальных бекендов (`llama.cpp`, `MLX`, `Strata`).
+  - Расширение пула моделей: **`meta-models/Muse-Glimmer-1.5-30B`** (разные квантизации), **`Gemma 4`** (`26B-A4B` MoE и `31B` dense) и другие кандидаты под 48 GB Unified Memory.
 
 ---
 
@@ -33,20 +35,42 @@
 
 ## Что делать дальше (Next / Backlog)
 
-1. **Тест SSD-стриминга экспертов `Strata` на модели крупнее 48 GB Unified Memory**
-   - Проверить реальную скорость (`pp`/`tg`), `vm.swapusage` и качество (`eval-quality-suite.py`) при запуске крупной MoE-модели >48 GB (например, `Qwen3.8-Flash-Next` или `Tencent Hy4-Flash`) в режиме `STRATA_METAL_STREAM=1` с `--mmap-experts` и experts-копией на внутреннем SSD.
+1. **Агентские бенчмарки на харнессах `opencode` и `pi` (приоритет, обязательно)**
+   - Использовать локально установленные **`opencode` (`v2.6.4`)** и **`pi` (`v1.5.2`)** как дефолтные агентские харнессы против наших локальных бекендов (`llama-server`, `mlx_lm.server`, `Strata` на `127.0.0.1:8080`).
+   - *Варианты наборов задач (на подумать и выбрать связку):*
+     - **`Harbor` (`harbor-framework/harbor`) + фиксированный срез `Terminal-Bench 2.0` (10–15 задач)** — главный индустриальный стандарт для CLI-агентов (детерминированная `pytest`-проверка итогового состояния контейнера, адаптеры под `opencode` и `pi`; на 48 GB запускать строго в `-n 1` и с лимитом Docker `2–4 GB`).
+     - **Фиксированный срез `SWE-bench Verified` / `Lite` (10–15 задач через `Harbor`)** — реальные многофайловые GitHub-issue и скрытые test suites.
+     - **`Aider Polyglot` (срез 15–30 задач)** — проверка формата правок кода на нескольких языках (`Python`/`TS`/`Go`/`Rust`/`C++`).
+     - **`BFCL`** — быстрый тест чистого tool-calling без Docker (отделяет ошибки модели от багов харнесса).
+     - **Лёгкий без-Docker локальный набор (6–8 задач в `/tmp`)** — для быстрого скрининга квантов (`Muse-Glimmer`, `Gemma 4` и др.) с нулевым оверхедом RAM на Docker и чистым замером `prefix cache` / `vm.swapusage`.
+   - Снимать метрики по парам `(модель × бекенд × харнесс)`: `pass@1`, количество ходов и tool-вызовов, доля битых/невалидных tool calls, общее время wall-clock, реальная эффективность prefix cache в многоходовых сессиях, пик RAM/VRAM и `vm.swapusage`.
+   - *Артефакт на выходе:* сценарий и конфиги подключения в `workflows/` и `configs/`, методика агентского набора в `prompts/`, сравнительная таблица в `benchmarks/YYYY-MM-DD-agent-benchmarks-opencode-pi.md` + сырые артефакты и `reproduce.md`.
+
+2. **Исследование `meta-models/Muse-Glimmer-1.5-30B` (сравнение квантизаций и движков)**
+   - Источник: [meta-models/Muse-Glimmer-1.5-30B](https://huggingface.co/meta-models/Muse-Glimmer-1.5-30B) (Apache 2.0, `30B`, архитектура `muse_glimmer`).
+   - Сравнить разные квантизации GGUF (`unsloth/Muse-Glimmer-1.5-30B-GGUF`, `meta-models/Muse-Glimmer-1.5-30B-GGUF`, `ggml-org/Muse-Glimmer-1.5-30B-GGUF` — например, `Q4_K_M` / `UD-Q4_K_XL` vs `Q6_K` / `Q8_0`) и MLX (`mlx-community/Muse-Glimmer-1.5-30B-MLX-4bit` / `oQ4e`).
+   - Прогнать `llama-bench` / `mlx_lm.benchmark`, [bench-http-api.py](./configs/bench-http-api.py), [eval-quality-suite.py](./configs/eval-quality-suite.py) и агентский бенч на `opencode` / `pi`.
+   - *Артефакт на выходе:* карточка модели `models/muse-glimmer-1.5-30b.md`, отчёт сравнения квантов и движков в `benchmarks/` + сырые артефакты и `reproduce.md`.
+
+3. **Исследование линейки `Gemma` и других моделей под 48 GB Unified Memory**
+   - **`Gemma 4`:** `google/gemma-4-26B-A4B-it` (MoE 26B / 4B активных — `unsloth/gemma-4-26B-A4B-it-GGUF`) и `google/gemma-4-31B-it` (dense 31B — прямое сравнение dense vs MoE по скорости, памяти и агентскому качеству на 48 GB).
+   - **Другие кандидаты под 48 GB:** сравнить на той же линейке (HTTP API + `Eval Suite v1` + агентские задачи `opencode`/`pi`) перспективные локальные модели кодинга/агентов (например, `Inkling-2-Mini`, `Qwen3.6-35B-A3B` / `Qwen3.8-Flash-Next` и др.).
+   - *Артефакт на выходе:* карточки моделей в `models/`, сводные сравнения в `benchmarks/` + сырые артефакты и `reproduce.md`.
+
+4. **Тест SSD-стриминга экспертов `Strata` на модели крупнее 48 GB Unified Memory**
+   - Проверить реальную скорость (`pp`/`tg`), `vm.swapusage` и качество (`eval-quality-suite.py` + агентские задачи) при запуске крупной MoE-модели >48 GB (например, `Qwen3.8-Flash-Next` или `Tencent Hy4-Flash`) в режиме `STRATA_METAL_STREAM=1` с `--mmap-experts` и experts-копией на внутреннем SSD.
    - *Артефакт на выходе:* отчёт в `benchmarks/YYYY-MM-DD-strata-ssd-streaming.md`, карточка модели в `models/` + сырые артефакты и `reproduce.md`.
 
-2. **Интеграция локального API в рабочие флоу (`workflows/` и `configs/`)**
-   - Оформить переносимые скрипты запуска выбранных пресетов (`Strata` / `MLX` / `llama-server`) в `configs/` и практические гайды подключения локального `127.0.0.1:8080` к инструментам кодинга и агентам в `workflows/` (OpenAI + Anthropic `/v1/messages` API, управление `reasoning_effort` / `enable_thinking`, настройка prefix cache).
+5. **Интеграция локального API в рабочие флоу (`workflows/` и `configs/`)**
+   - Оформить переносимые скрипты запуска выбранных пресетов (`Strata` / `MLX` / `llama-server`) в `configs/` и практические гайды подключения локального `127.0.0.1:8080` к `opencode` и `pi` в `workflows/` (OpenAI + Anthropic `/v1/messages` API, управление `reasoning_effort` / `enable_thinking`, настройка prefix cache).
    - *Артефакт на выходе:* скрипты в `configs/` и сценарии в `workflows/`.
 
-3. **Дополнительная проверка качества `Strata` и длинных eval-наборов (опционально)**
+6. **Дополнительная проверка качества `Strata` и длинных eval-наборов (опционально)**
    - Прогнать [eval-quality-suite.py](./configs/eval-quality-suite.py) против `Strata` (в т.ч. с `enable_thinking=false` / `reasoning_effort=low` для измерения скорости без overthinking) и при желании сравнить с общепринятыми тестами (`llama-perplexity`, `IFEval` через `lm-evaluation-harness`).
    - *Артефакт на выходе:* сравнительный отчёт в `benchmarks/` + артефакты и `reproduce.md`.
 
-4. **Тюнинг памяти macOS (`iogpu.wired_limit_mb`, опционально)**
-   - Проверить влияние `iogpu.wired_limit_mb` (например, `40960`) на стабильность плотных моделей >35–40 GiB и работу системы под нагрузкой (для `Qwen4-35B-A3B` уже не критично благодаря `Strata --ple-io direct` и гибридному `q8_0` KV).
+7. **Тюнинг памяти macOS (`iogpu.wired_limit_mb`, опционально)**
+   - Проверить влияние `iogpu.wired_limit_mb` (например, `40960`) на стабильность плотных моделей >35–40 GiB (актуально для `Q8_0` 30B или dense 31B моделей).
 
 ---
 
@@ -73,3 +97,4 @@
 | 2026-12-20 | Тестировать `Qwen4-35B-A3B` в `MLX` через `mlx-community/Qwen4-35B-A3B-4bit-text` и PR `#2140` с обязательным перепрогоном после релиза | Текстовая 4-bit модель не требует `trust_remote_code` и сопоставима с `--no-mmproj`; в `mlx-lm 0.32.2` ещё нет `qwen4_moe`, поэтому результаты помечены как pre-release и поставлен follow-up на релиз |
 | 2026-12-20 | Зафиксировать `configs/eval-quality-suite.py` (16 автопроверяемых задач) базовым офлайн-фильтром качества | Подтверждён паритет `UD-Q4_K_XL` vs `MLX 4bit-text` (оба 15/16 = 93.8%, 6/6 кодинг); раннер без зависимостей применим к любым будущим моделям и квантам |
 | 2026-12-20 | Принять трёхдвижковый стек по задачам: `Strata` (скорость и `128K` на `Qwen4`), `MLX` (быстрые MLX-модели без перепаковки), `llama.cpp` (универсальный релизный GGUF-стандарт) | `Strata` с `--mmap-experts --expert-cache 64 --ple-io direct --kv int8` + `STRATA_CACHE_MESSAGE_BOUNDARY=1` обошла оба движка на `Qwen4-35B-A3B` (`1 855 t/s` prefill, `64–72 t/s` decode, `66K` @ `1 760 / 64.3 t/s` с `9.1 GiB` свободной VRAM); `llama.cpp` и `MLX` остаются универсальными для моделей без кастомной геометрии `Strata` |
+| 2026-12-20 | Зафиксировать `opencode` (`v2.6.4`) и `pi` (`v1.5.2`) как дефолтные харнессы для агентских бенчмарков | Оба CLI-агента уже установлены локально, работают с локальным OpenAI/Anthropic API и позволяют честно сравнивать связки «модель × бекенд × агент» на реальных задачах с tool-calling и prefix cache |
