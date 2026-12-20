@@ -1,0 +1,60 @@
+0.00.180.918 W model has unused tensor blk.40.hc_attn_norm.weight (size = 32768 bytes) -- ignoring
+0.00.180.924 W model has unused tensor blk.40.hc_attn_up.weight (size = 1441792 bytes) -- ignoring
+0.00.180.933 W model has unused tensor blk.40.hc_attn_down_inject.weight (size = 1464320 bytes) -- ignoring
+0.00.180.955 W model has unused tensor blk.40.hc_ffn_norm.weight (size = 32768 bytes) -- ignoring
+0.00.180.957 W model has unused tensor blk.40.hc_ffn_up.weight (size = 1441792 bytes) -- ignoring
+0.00.180.965 W model has unused tensor blk.40.hc_ffn_down_inject.weight (size = 1464320 bytes) -- ignoring
+0.00.180.995 W model has unused tensor blk.40.attn_q.weight (size = 11534336 bytes) -- ignoring
+0.00.181.003 W model has unused tensor blk.40.attn_k.weight (size = 720896 bytes) -- ignoring
+0.00.181.011 W model has unused tensor blk.40.attn_v.weight (size = 720896 bytes) -- ignoring
+0.00.181.022 W model has unused tensor blk.40.attn_output.weight (size = 5767168 bytes) -- ignoring
+0.00.181.030 W model has unused tensor blk.40.attn_q_norm.weight (size = 1024 bytes) -- ignoring
+0.00.181.032 W model has unused tensor blk.40.attn_k_norm.weight (size = 1024 bytes) -- ignoring
+0.00.181.034 W model has unused tensor blk.40.indexer.q_proj.weight (size = 2097152 bytes) -- ignoring
+0.00.181.041 W model has unused tensor blk.40.indexer.k_proj.weight (size = 524288 bytes) -- ignoring
+0.00.181.049 W model has unused tensor blk.40.indexer.q_norm.weight (size = 512 bytes) -- ignoring
+0.00.181.051 W model has unused tensor blk.40.indexer.k_norm.weight (size = 512 bytes) -- ignoring
+0.00.181.053 W model has unused tensor blk.40.ffn_gate_inp.weight (size = 2097152 bytes) -- ignoring
+0.00.181.060 W model has unused tensor blk.40.ffn_down_exps.weight (size = 184549376 bytes) -- ignoring
+0.00.181.075 W model has unused tensor blk.40.ffn_gate_exps.weight (size = 184549376 bytes) -- ignoring
+0.00.181.083 W model has unused tensor blk.40.ffn_up_exps.weight (size = 184549376 bytes) -- ignoring
+0.00.181.091 W model has unused tensor blk.40.ffn_gate_inp_shexp.weight (size = 8192 bytes) -- ignoring
+0.00.181.099 W model has unused tensor blk.40.ffn_gate_shexp.weight (size = 720896 bytes) -- ignoring
+0.00.181.107 W model has unused tensor blk.40.ffn_up_shexp.weight (size = 720896 bytes) -- ignoring
+0.00.181.115 W model has unused tensor blk.40.ffn_down_shexp.weight (size = 720896 bytes) -- ignoring
+0.00.181.123 W model has unused tensor blk.40.nextn.eh_proj.weight (size = 5767168 bytes) -- ignoring
+0.00.181.131 W model has unused tensor blk.40.nextn.enorm.weight (size = 8192 bytes) -- ignoring
+0.00.181.134 W model has unused tensor blk.40.nextn.hnorm.weight (size = 32768 bytes) -- ignoring
+0.00.181.136 W model has unused tensor blk.40.nextn.hc_head_norm.weight (size = 32768 bytes) -- ignoring
+0.00.181.138 W model has unused tensor blk.40.nextn.hc_head_down.weight (size = 1441792 bytes) -- ignoring
+0.00.181.145 W model has unused tensor blk.40.nextn.hc_head_up.weight (size = 1441792 bytes) -- ignoring
+0.01.105.393 W llama_context: n_ctx_seq (1048832) > n_ctx_train (1048576) -- possible training context overflow
+0.02.590.193 W resolve_fused_ops: layer 3 is assigned to device MTL0 but Flash Attention over K/V rows is assigned to device CPU (usually due to missing support)
+0.02.590.197 W resolve_fused_ops: Flash Attention over K/V rows not supported, set to disabled
+0.02.632.244 I 
+main: n_len = 1281, n_ctx = 1048800, n_kv_req = 1048832, n_grp = 1, n_batch = 2048, n_junk = 50, i_pos = 25
+0.02.632.251 I 
+0.02.632.251 I prefix tokens: 30
+0.02.632.251 I prompt tokens: 1265
+0.05.495.151 E ggml_metal_synchronize: error: command buffer 0 failed with status 5
+0.05.495.161 E error: Insufficient Memory (00000008:kIOGPUCommandBufferCallbackErrorOutOfMemory)
+0.05.495.786 E ggml_metal_graph_compute: backend is in error state from a previous command buffer failure - recreate the backend to recover
+0.05.495.800 E graph_compute: ggml_backend_sched_graph_compute_async failed with error -1
+0.05.495.801 E process_ubatch: failed to compute graph, compute status: -1
+0.05.495.814 W decode: removing memory module entries for seq_id = 0, pos = [512, +inf)
+0.05.495.898 I main: llama_decode() failed
+src/ggml-metal/ggml-metal-device.m:1047: GGML_ASSERT([rsets->data count] == 0) failed
+WARNING: Using native backtrace. Set GGML_BACKTRACE_LLDB for more info.
+WARNING: GGML_BACKTRACE_LLDB may cause native MacOS Terminal.app to crash.
+See: https://github.com/ggml-org/llama.cpp/pull/17869
+0   libggml-base.1.3.0.dylib            0x0000000102399804 ggml_print_backtrace + 276
+1   libggml-base.1.3.0.dylib            0x00000001023e4cf4 ggml_abort + 156
+2   libggml-metal.so                    0x0000000108536624 ggml_metal_device_id_token + 0
+3   libggml-metal.so                    0x0000000108536d10 ggml_metal_device_free + 40
+4   libggml-metal.so                    0x00000001085417e0 _ZNSt3__110unique_ptrI17ggml_metal_device25ggml_metal_device_deleterE5resetB9nqe210106EPS1_ + 28
+5   libggml-metal.so                    0x0000000108539260 _ZNSt3__16vectorINS_10unique_ptrI17ggml_metal_device25ggml_metal_device_deleterEENS_9allocatorIS4_EEED1B9nqe210106Ev + 60
+6   libsystem_c.dylib                   0x00000001839cc7dc __cxa_finalize_ranges + 416
+7   libsystem_c.dylib                   0x00000001839cc5dc exit + 44
+8   libdyld.dylib                       0x00000001837142e4 _ZNK5dyld416LibSystemHelpers6getenvEPKc + 0
+9   dyld                                0x000000018374c5f0 _ZNK5dyld423LibSystemHelpersWrapper4exitEi + 164
+10  dyld                                0x000000018374c514 start + 7040

@@ -1,0 +1,85 @@
+=== KV CACHE: q4_0 ===
+DATE: 2026-12-20 19:32:02 +0300
+Now drawing from 'AC Power'
+ -InternalBattery-0 (id=21037155)	100%; charged; 0:00 remaining present: true
+---SWAP BEFORE---
+vm.swapusage: total = 0.00M  used = 0.00M  free = 0.00M  (encrypted)
+---LLAMA-BENCH---
+load_backend: loaded BLAS backend from /opt/homebrew/Cellar/ggml/1.3.0/libexec/libggml-blas.so
+ggml_metal_device_init: testing tensor API for f16 support
+ggml_metal_library_compile_pipeline: compiling pipeline: base = 'dummy_kernel', name = 'dummy_kernel'
+ggml_metal_library_compile_pipeline: loaded dummy_kernel                                  0x103fac4e0 | th_max = 1024 | th_width =   32
+ggml_metal_device_init: testing tensor API for bfloat support
+ggml_metal_library_compile_pipeline: compiling pipeline: base = 'dummy_kernel', name = 'dummy_kernel'
+ggml_metal_library_compile_pipeline: loaded dummy_kernel                                  0x103faa060 | th_max = 1024 | th_width =   32
+ggml_metal_library_init: using embedded metal library
+ggml_metal_library_compile_all: compiled 'fa_aux' library in 0.001 sec
+ggml_metal_library_compile_all: compiled 'fa_f8_e4m3' library in 0.000 sec
+ggml_metal_library_compile_all: compiled 'fa_f16' library in 0.002 sec
+ggml_metal_library_compile_all: compiled 'fa_f32' library in 0.015 sec
+ggml_metal_library_compile_all: compiled 'fa_q4_0' library in 0.001 sec
+ggml_metal_library_compile_all: compiled 'fa_q4_1' library in 0.011 sec
+ggml_metal_library_compile_all: compiled 'fa_q5_0' library in 0.001 sec
+ggml_metal_library_compile_all: compiled 'fa_q5_1' library in 0.014 sec
+ggml_metal_library_compile_all: compiled 'fa_q8_0' library in 0.014 sec
+ggml_metal_library_compile_all: compiled 'fa_tensor' library in 0.015 sec
+ggml_metal_library_compile_all: compiled 'fa_vec_f8_e4m3' library in 0.001 sec
+ggml_metal_library_compile_all: compiled 'fa_vec_f16' library in 0.008 sec
+ggml_metal_library_compile_all: compiled 'fa_vec_f32' library in 0.001 sec
+ggml_metal_library_compile_all: compiled 'fa_vec_q4_0' library in 0.005 sec
+ggml_metal_library_compile_all: compiled 'fa_vec_q4_1' library in 0.006 sec
+ggml_metal_library_compile_all: compiled 'fa_vec_q5_0' library in 0.011 sec
+ggml_metal_library_compile_all: compiled 'fa_vec_q5_1' library in 0.010 sec
+ggml_metal_library_compile_all: compiled 'fa_vec_q8_0' library in 0.012 sec
+ggml_metal_library_compile_all: compiled 'mul_mv' library in 0.004 sec
+ggml_metal_library_compile_all: compiled 'mul_mv_mma' library in 0.009 sec
+ggml_metal_library_compile_all: compiled 'mul_mm' library in 0.013 sec
+ggml_metal_library_compile_all: compiled 'mul_mm_tensor' library in 0.003 sec
+ggml_metal_library_compile_all: compiled 'quantize' library in 0.014 sec
+ggml_metal_library_compile_all: compiled 'softmax' library in 0.004 sec
+ggml_metal_library_compile_all: compiled 'norm' library in 0.001 sec
+ggml_metal_library_compile_all: compiled 'unary' library in 0.001 sec
+ggml_metal_library_compile_all: compiled 'binbcast' library in 0.014 sec
+ggml_metal_library_compile_all: compiled 'reduce' library in 0.001 sec
+ggml_metal_library_compile_all: compiled 'tri' library in 0.014 sec
+ggml_metal_library_compile_all: compiled 'ssm' library in 0.003 sec
+ggml_metal_library_compile_all: compiled 'wkv' library in 0.004 sec
+ggml_metal_library_compile_all: compiled 'gated_delta_net' library in 0.006 sec
+ggml_metal_library_compile_all: compiled 'solve_tri' library in 0.001 sec
+ggml_metal_library_compile_all: compiled 'rope' library in 0.010 sec
+ggml_metal_library_compile_all: compiled 'conv' library in 0.006 sec
+ggml_metal_library_compile_all: compiled 'upscale' library in 0.006 sec
+ggml_metal_library_compile_all: compiled 'argsort' library in 0.004 sec
+ggml_metal_library_compile_all: compiled 'pool' library in 0.001 sec
+ggml_metal_library_compile_all: compiled 'misc' library in 0.000 sec
+ggml_metal_library_compile_all: loaded 39 libraries from embedded data in 0.015 sec (max single = 0.015 sec)
+ggml_metal_rsets_init: creating a residency set collection (keep_alive = 180 s)
+ggml_metal_device_init: GPU name:   MTL0 (Apple M5 Pro)
+ggml_metal_device_init: GPU family: MTLGPUFamilyApple10  (1010)
+ggml_metal_device_init: GPU family: MTLGPUFamilyMetal4  (5002)
+ggml_metal_device_init: simdgroup reduction   = true
+ggml_metal_device_init: simdgroup matrix mul. = true
+ggml_metal_device_init: has unified memory    = true
+ggml_metal_device_init: has bfloat            = true
+ggml_metal_device_init: has tensor            = true
+ggml_metal_device_init: use residency sets    = true
+ggml_metal_device_init: use shared buffers    = true
+ggml_metal_device_init: recommendedMaxWorkingSetSize  = 40200.90 MB
+load_backend: loaded MTL backend from /opt/homebrew/Cellar/ggml/1.3.0/libexec/libggml-metal.so
+load_backend: loaded CPU backend from /opt/homebrew/Cellar/ggml/1.3.0/libexec/libggml-cpu-apple_m4.so
+| model                          |       size |     params | backend    | threads | type_k | type_v |  fa |            test |                  t/s |
+| ------------------------------ | ---------: | ---------: | ---------- | ------: | -----: | -----: | --: | --------------: | -------------------: |
+| qwen4exp 35B.A3B Q4_K - Medium |  33.74 GiB |    56.38 B | BLAS,MTL   |       6 |   q4_0 |   q4_0 |   1 |           pp512 |      1325.75 ± 13.98 |
+| qwen4exp 35B.A3B Q4_K - Medium |  33.74 GiB |    56.38 B | BLAS,MTL   |       6 |   q4_0 |   q4_0 |   1 |          pp2048 |       1177.08 ± 5.71 |
+| qwen4exp 35B.A3B Q4_K - Medium |  33.74 GiB |    56.38 B | BLAS,MTL   |       6 |   q4_0 |   q4_0 |   1 |           tg128 |         57.74 ± 0.63 |
+| qwen4exp 35B.A3B Q4_K - Medium |  33.74 GiB |    56.38 B | BLAS,MTL   |       6 |   q4_0 |   q4_0 |   1 |  pp512 @ d16384 |        964.50 ± 3.65 |
+| qwen4exp 35B.A3B Q4_K - Medium |  33.74 GiB |    56.38 B | BLAS,MTL   |       6 |   q4_0 |   q4_0 |   1 | pp2048 @ d16384 |        976.17 ± 4.98 |
+| qwen4exp 35B.A3B Q4_K - Medium |  33.74 GiB |    56.38 B | BLAS,MTL   |       6 |   q4_0 |   q4_0 |   1 |  tg128 @ d16384 |         55.27 ± 1.15 |
+| qwen4exp 35B.A3B Q4_K - Medium |  33.74 GiB |    56.38 B | BLAS,MTL   |       6 |   q4_0 |   q4_0 |   1 |  pp512 @ d32768 |       927.51 ± 10.20 |
+| qwen4exp 35B.A3B Q4_K - Medium |  33.74 GiB |    56.38 B | BLAS,MTL   |       6 |   q4_0 |   q4_0 |   1 | pp2048 @ d32768 |        948.87 ± 2.60 |
+| qwen4exp 35B.A3B Q4_K - Medium |  33.74 GiB |    56.38 B | BLAS,MTL   |       6 |   q4_0 |   q4_0 |   1 |  tg128 @ d32768 |         54.13 ± 0.65 |
+
+build: 7b923e60a (13368)
+---EXIT CODE: 0 | ELAPSED: 100s---
+---SWAP AFTER---
+vm.swapusage: total = 0.00M  used = 0.00M  free = 0.00M  (encrypted)

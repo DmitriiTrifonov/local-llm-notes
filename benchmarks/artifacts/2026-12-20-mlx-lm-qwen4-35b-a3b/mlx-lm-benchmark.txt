@@ -1,0 +1,46 @@
+=== MLX-LM BENCHMARK (OFFLINE) ===
+DATE: 2026-12-20 20:25:56 +0300
+mlx: 0.33.0 | mlx_lm: 0.32.3.dev33+g27402086c
+Now drawing from 'AC Power'
+ -InternalBattery-0 (id=21037155)	100%; charged; 0:00 remaining present: true
+---SWAP BEFORE---
+vm.swapusage: total = 3072.00M  used = 1899.94M  free = 1172.06M  (encrypted)
+=== p=512 g=128 n=3 ===
+Running warmup..
+Timing with prompt_tokens=512, generation_tokens=128, batch_size=1.
+Trial 1:  prompt_tps=1460.515, generation_tps=66.700, peak_memory=32.298, total_time=2.273
+Trial 2:  prompt_tps=1465.705, generation_tps=66.640, peak_memory=32.298, total_time=2.275
+Trial 3:  prompt_tps=1465.992, generation_tps=54.254, peak_memory=32.299, total_time=2.712
+Averages: prompt_tps=1464.071, generation_tps=62.531, peak_memory=32.298
+---rc=0 elapsed=22s | vm.swapusage: total = 4096.00M  used = 3411.19M  free = 684.81M  (encrypted)---
+=== p=2048 g=128 n=3 ===
+Running warmup..
+Timing with prompt_tokens=2048, generation_tokens=128, batch_size=1.
+Trial 1:  prompt_tps=1885.488, generation_tps=58.982, peak_memory=33.418, total_time=3.260
+Trial 2:  prompt_tps=1923.207, generation_tps=60.668, peak_memory=33.418, total_time=3.178
+Trial 3:  prompt_tps=1929.653, generation_tps=60.330, peak_memory=33.419, total_time=3.186
+Averages: prompt_tps=1912.783, generation_tps=59.993, peak_memory=33.418
+---rc=0 elapsed=22s | vm.swapusage: total = 4096.00M  used = 3403.19M  free = 692.81M  (encrypted)---
+=== p=4096 g=128 n=3 ===
+Running warmup..
+Timing with prompt_tokens=4096, generation_tokens=128, batch_size=1.
+Trial 1:  prompt_tps=2003.568, generation_tps=63.623, peak_memory=33.419, total_time=4.060
+Trial 2:  prompt_tps=1997.955, generation_tps=62.074, peak_memory=33.419, total_time=4.116
+Trial 3:  prompt_tps=1988.613, generation_tps=63.190, peak_memory=33.420, total_time=4.089
+Averages: prompt_tps=1996.712, generation_tps=62.962, peak_memory=33.419
+---rc=0 elapsed=25s | vm.swapusage: total = 4096.00M  used = 3403.19M  free = 692.81M  (encrypted)---
+=== p=16384 g=128 n=3 ===
+Running warmup..
+Timing with prompt_tokens=16384, generation_tokens=128, batch_size=1.
+Trial 1:  prompt_tps=1933.418, generation_tps=62.255, peak_memory=33.844, total_time=10.534
+Trial 2:  prompt_tps=1932.394, generation_tps=62.179, peak_memory=33.845, total_time=10.541
+Trial 3:  prompt_tps=1891.650, generation_tps=61.443, peak_memory=33.845, total_time=10.748
+Averages: prompt_tps=1919.154, generation_tps=61.959, peak_memory=33.845
+---rc=0 elapsed=50s | vm.swapusage: total = 4096.00M  used = 3403.19M  free = 692.81M  (encrypted)---
+=== p=32768 g=128 n=2 ===
+Running warmup..
+Timing with prompt_tokens=32768, generation_tokens=128, batch_size=1.
+Trial 1:  prompt_tps=1825.492, generation_tps=60.726, peak_memory=34.460, total_time=20.062
+Trial 2:  prompt_tps=1822.915, generation_tps=60.086, peak_memory=34.460, total_time=20.110
+Averages: prompt_tps=1824.203, generation_tps=60.406, peak_memory=34.460
+---rc=0 elapsed=68s | vm.swapusage: total = 4096.00M  used = 3395.19M  free = 700.81M  (encrypted)---
