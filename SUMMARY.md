@@ -1,0 +1,129 @@
+---
+title: "Сводка исследования: локальные LLM на Apple M5 Pro (48 GB)"
+date: 2026-12-20
+hardware: "Apple M5 Pro (18 CPU / 20 GPU, Metal 4), 48 GB Unified Memory"
+tags: [summary, research, llama-cpp, mlx, strata, qwen4]
+---
+
+# Сводка исследования: локальные LLM на Apple M5 Pro (48 GB)
+
+Итоговый конспект первого цикла исследований (`2026-12-20`): подбор и прямое сравнение полностью приватного open-source стека (`llama.cpp` vs `MLX` vs `Strata`) на эталонной модели `Qwen4-35B-A3B`.
+
+- **Трекер, журнал решений и план следующих шагов:** [RESEARCH.md](./RESEARCH.md)
+- **Профиль стенда:** [MacBook Pro (Apple M5 Pro, 48 GB)](./hardware/macbook-pro-m5-pro-48gb.md) — macOS 26.6 (`25G72`), `MTLGPUFamilyMetal4`, стоковый лимит `MTL0 = 38 338 MiB` (`40.2 GB`), `iogpu.wired_limit_mb = 0`, питание от сети (`AC Power`).
+- **Принцип приватности (подтверждён через `lsof -a`):** только open-source движки без телеметрии и автообновлений, строгий офлайн (`--offline`, `HF_HUB_OFFLINE=1`, `HF_HUB_DISABLE_TELEMETRY=1`), привязка строго к `127.0.0.1:8080`, **0 внешних сетевых соединений** у всех трёх серверов.
+
+---
+
+## 1. Короткий вердикт: какой движок выбирать
+
+| Задача / приоритет | Рекомендуемый движок | Почему | Ограничения |
+| --- | --- | --- | --- |
+| **Максимальная скорость и длинный контекст (`64K–128K`) на `Qwen4-35B-A3B`** | **[Strata](./engines/strata.md)** (`0.1.85-metal`, `q4_lite`) | Быстрее всех на prefill (`1 855 t/s` @ 16K, `1 760 t/s` @ 66K) и генерации (`64–72 t/s`), оставляет **`9.1–11.4 GiB` свободной Metal VRAM** за счёт SSD-стриминга 11.5 GB N-gram таблицы (`--ple-io direct`) | Требует сборки под геометрию (`-DSTRATA_GEOMETRY=q4_lite`) и одноразовой подготовки `trunk40.gguf` (+22 GB на диске) |
+| **Быстрый запуск MLX-моделей без перепаковки и лучший warm prefix cache** | **[MLX / mlx-lm](./engines/mlx-lm.md)** (`mlx 0.33.0`) | Старт за `3s`, prefill в **1.6–2.0x** быстрее `llama.cpp`, минимальный warm `TTFT = 154 ms`, на `4bit-text` (`4.5 bpw`) качество **15/16** — паритет с `UD-Q4_K_XL` | Для `Qwen4-35B-A3B` пока нужна dev-ветка PR `#2140` (`0.32.3.dev33+g27402086c`); нет `/metrics` |
+| **Универсальный релизный стандарт для любого GGUF** | **[llama.cpp](./engines/llama-cpp.md)** (`1.2.0`) | Запускает любой GGUF напрямую без пересборки и перепаковки, компактный RSS (`27.4 GiB`), стабильный `95x` prefix cache (`173 ms`), встроенный Prometheus `/metrics` | Медленнее `Strata` и `MLX` на prefill (`~960–1010 t/s`) и на генерации (`52.4–54.7 t/s`) |
+
+---
+
+## 2. Сводные цифры всех замеров (`Qwen4-35B-A3B`)
+
+### A. Единый HTTP API бенчмарк (`configs/bench-http-api.py --suite standard`, `127.0.0.1:8080`)
+
+Токенизация и начало вывода при `temperature = 0.0` совпали посимвольно на всех трёх движках.
+
+| Сценарий (`Prompt tok`) | `llama-server 1.2.0` (`UD-Q4_K_XL`, `q8_0 KV`) | `mlx_lm.server` (PR `#2140`, `4bit-text`) | `Strata 0.1.85-metal` (`UD-Q4_K_XL`, `int8 KV`, `ple-io direct`) |
+| --- | ---: | ---: | ---: |
+| `short_cold` (`576` tok) `TTFT` / `tg` (`ITL`) | `572.6 ms` / `53.4 t/s` (`18.7 ms`) | `599.5 ms` / **`61.7 t/s`** (`16.2 ms`) | **`457.5 ms`** / `60.4 t/s` (`16.6 ms`) |
+| `medium_cold` (`4 124` tok) `TTFT` / `tg` (`ITL`) | `4 090.6 ms` / `52.6 t/s` (`19.0 ms`) | `2 617.5 ms` / `56.4 t/s` (`17.8 ms`) | **`2 334.3 ms`** / **`64.5 t/s`** (`15.5 ms`) |
+| `long_cold` (`16 188` tok) `TTFT` / `tg` (`ITL`) | `16 852.2 ms` / `52.4 t/s` (`19.1 ms`) | `10 381.0 ms` / `54.8 t/s` (`18.3 ms`) | **`8 726.7 ms` (`1 855 t/s`)** / **`68.0 t/s`** (`14.7 ms`) |
+| `prefix_cache` (`16 150` cold → `16 152` warm) | `16.48s` → `173.1 ms` (**95.2x**) / `52.5 t/s` | `9.79s` → **`154.0 ms`** (**63.6x**) / `57.7 t/s` | `8.83s` → `261.7 ms` (**33.7x**) / **`67.4 t/s`** (пик `72.3`) |
+| Старт / RSS после прогона | `3s` / **`27.4 GiB`** | `3s` / `30.0 GiB` | `5s` / `30.0 GiB` (`strata`) + `0.17 GiB` (`server.py`) |
+| Свободно Metal VRAM (`MTL0 = 40.2 GB`) | `~3.2 GiB` | `~6.4 GB` | **`11.4 GiB`** (`32K`) / **`9.1 GiB`** (`128K`) |
+| Новый swap / сокеты (`lsof -a`) | `0 MB` / `127.0.0.1` only | `0 MB` / `127.0.0.1` only | `0 MB` / `127.0.0.1` only (`strata` = 0 сокетов) |
+
+### B. Микро-бенчмарки, KV-кэш и длинный контекст
+
+| Эксперимент | Ключевой результат | Отчёт |
+| --- | --- | --- |
+| `llama-bench` baseline (`0 / 4K / 16K`, `q8_0 KV`) | `pp512: 1 140 t/s` (`934 t/s` @ 16K), `tg128: 54.4–55.1 t/s` без просадки, swap `0.00M` | [2026-12-20-llama-cpp-qwen4-35b-a3b-baseline.md](./benchmarks/2026-12-20-llama-cpp-qwen4-35b-a3b-baseline.md) |
+| `llama.cpp` `32K` + KV `f16` vs `q8_0` vs `q4_0` + 31K Passkey/NIAH | На `d=32768` **`q8_0` (`54.2 t/s`) быстрее `f16` (`49.4 t/s`) на +9.7%** и экономит 43–46% памяти контекста (`493 MiB` @ 32K, `1 768 MiB` @ 128K); **18/18 PASS (100%)** на `~31K` (`classic` + `varied`, 3 позиции) во всех трёх KV-форматах | [2026-12-20-llama-cpp-kv-cache-and-passkey.md](./benchmarks/2026-12-20-llama-cpp-kv-cache-and-passkey.md) |
+| `mlx_lm.benchmark` vs `llama-bench` (`512` → `32K`) | `MLX` (`4bit-text`): `pp` до **`1 997 t/s`** (`1 824 t/s` @ 32K, **~2.0x** vs `llama-bench`), `tg128: 60.4–63.0 t/s` (+11.5–14.4%), пик памяти `32.3–34.5 GB` | [2026-12-20-llama-cpp-vs-mlx-qwen4-35b-a3b.md](./benchmarks/2026-12-20-llama-cpp-vs-mlx-qwen4-35b-a3b.md) |
+| `Strata` `128K`-окно + реальный `66 382`-токеновый NIAH | **PASS** (`718394` среди 1 300 уникальных записей), prefill **`1 760.1 t/s`** (`37.7s`), генерация **`64.3 t/s`** (`428` tok), **`9.1 GiB` свободной Metal VRAM**, `0 MB` нового свопа | [2026-12-20-strata-vs-llama-cpp-vs-mlx-qwen4-35b-a3b.md](./benchmarks/2026-12-20-strata-vs-llama-cpp-vs-mlx-qwen4-35b-a3b.md) |
+
+### C. Практическая оценка качества ([Eval Suite v1](./prompts/eval-suite-v1.md), 16 автопроверяемых задач)
+
+| Категория | `llama-server` (`UD-Q4_K_XL`, ~4.9 bpw) | `mlx_lm.server` (`4bit-text`, 4.5 bpw) | Вывод |
+| --- | ---: | ---: | --- |
+| `coding` (Python unit-тесты + live SQLite) | **6 / 6 (100%)** | **6 / 6 (100%)** | Отличный локальный кодер |
+| `ifeval` (raw JSON, русский формат, CSV, tool-call) | **4 / 4 (100%)** | **4 / 4 (100%)** | Строгие форматы и русский без сбоев |
+| `extraction` (русское ТЗ, diff конфигов) | **2 / 2 (100%)** | **2 / 2 (100%)** | Без галлюцинаций |
+| `math_logic` (комбинаторика, Байес, логика, trace) | **3 / 4 (75%)** | **3 / 4 (75%)** | Обе упёрлись в `max_tokens=4096` на ручном переборе `math_combinatorics` |
+| **Итого / скорость прохождения** | **15 / 16 (93.8%)** / `4m 28s` (`54.5 t/s`) | **15 / 16 (93.8%)** / **`3m 36s`** (`59.7 t/s`) | **Полный паритет качества**, `MLX` на ~20% быстрее |
+
+Подробно: [2026-12-20-eval-qwen4-llama-vs-mlx.md](./benchmarks/2026-12-20-eval-qwen4-llama-vs-mlx.md) и карточка модели [qwen4-35b-a3b.md](./models/qwen4-35b-a3b.md).
+
+---
+
+## 3. Главные инженерные находки и «грабли»
+
+1. **Архитектура `Qwen4-35B-A3B` объясняет всё поведение памяти:** это гибрид **30 рекуррентных слоёв** (`Gated DeltaNet`, фиксированные `63 MiB`) + **10 слоёв внимания** (`QSA`) + **20B таблица N-gram эмбеддингов** (`~11.5 GB`). Нативный контекст — **`1 048 576` (1M)**, поэтому запуск `llama.cpp` без явного `-c` пытался выделить `~25.6 GiB` KV и сразу падал в Metal OOM, тогда как при явном `-c 32768–131072` KV-кэш занимает всего `0.49–1.77 GiB` (`q8_0`).
+2. **`llama.cpp`:**
+   - Дефолт для `Qwen4`: `-ngl 99 -c 32768 -np 1 -fa on -ctk q8_0 -ctv q8_0 --no-mmproj --offline --metrics`.
+   - `llama-passkey` в `1.2.0` игнорирует `-c 32768` на 1M-моделях (падает в OOM); для NIAH использовать `llama-completion -no-cnv`.
+3. **`MLX` (`mlx-lm`):**
+   - Предпочитать текстовые конвертации со стандартным токенизатором (`mlx-community/Qwen4-35B-A3B-4bit-text`) без `--trust-remote-code`.
+   - Ограничивать встроенный мульти-сессионный кэш флагом `--prompt-cache-size 4`, чтобы не раздувать RSS.
+   - Результаты `Qwen4` сняты на PR `#2140` — нужен повторный контрольный замер после выхода стабильного релиза PyPI.
+4. **`Strata` на Apple Silicon Unified Memory:**
+   - **Обязательно** указывать `--mmap-experts --expert-cache 64 --prefill auto` (PC-флаг `--expert-cache auto` без `--mmap-experts` создаёт две копии экспертов ~44 GB и уводит macOS в `18 GB` swap!).
+   - **Обязательно** выставлять `STRATA_CACHE_MESSAGE_BOUNDARY=1` для `Qwen4` (иначе служебный 13-токеновый turn `Reasoning effort...` отключает дефолтный `prompt_cache_root`).
+   - `--ple-io direct` читает 11.5 GB N-gram таблицу прямо с SSD без загрузки в RAM — главный источник запаса в `9–11 GiB` Metal VRAM.
+5. **Thinking-модели (`Qwen4`):** по умолчанию выводят первые токены в `delta.reasoning_content` (а не в `delta.content`), и на задачах перебора могут расходовать весь `max_tokens`. Для быстрого ответа без длинных рассуждений передавать `chat_template_kwargs: {"enable_thinking": false}` или `{"reasoning_effort": "low"}`.
+
+---
+
+## 4. Шпаргалка запуска (строго офлайн, `127.0.0.1:8080`)
+
+### `Strata` (максимум скорости + `128K` на `Qwen4-35B-A3B`)
+
+```bash
+STRATA_SRC="$HOME/.local/src/Strata"
+WORK="$HOME/.local/share/strata-bench/qwen4-ud-q4_k_xl"
+PYTHONPATH="${STRATA_SRC}/terminal:${STRATA_SRC}/engine/third_party/strata-gguf-py" \
+HF_HUB_OFFLINE=1 HF_HUB_DISABLE_TELEMETRY=1 \
+  "$HOME/.venvs/mlx-lm/bin/python" -m serve.server \
+  --engine strata \
+  --config "${WORK}/strata-32k-int8-mac.json" \
+  --tokenizer "${WORK}/pack-trunk40/tokenizer" \
+  --offline --host 127.0.0.1 --port 8080
+```
+
+### `MLX` (`mlx_lm.server`, быстрый старт без перепаковки)
+
+```bash
+HF_HUB_OFFLINE=1 HF_HUB_DISABLE_TELEMETRY=1 "$HOME/.venvs/mlx-lm/bin/mlx_lm.server" \
+  --model mlx-community/Qwen4-35B-A3B-4bit-text \
+  --host 127.0.0.1 --port 8080 --prompt-cache-size 4 --log-level INFO
+```
+
+### `llama.cpp` (`llama-server`, универсальный релизный GGUF-стандарт)
+
+```bash
+llama-server \
+  -hf unsloth/Qwen4-35B-A3B-GGUF:UD-Q4_K_XL \
+  --offline --host 127.0.0.1 --port 8080 \
+  -ngl 99 -c 32768 -np 1 -fa on -ctk q8_0 -ctv q8_0 --no-mmproj --metrics
+```
+
+---
+
+## 5. Инструменты воспроизводимости в репозитории
+
+- **Единый HTTP API бенчмарк (0 зависимостей, loopback-only):** [configs/bench-http-api.py](./configs/bench-http-api.py)
+- **Автопроверяемый Eval Suite v1 (16 задач):** [configs/eval-quality-suite.py](./configs/eval-quality-suite.py) + описание [prompts/eval-suite-v1.md](./prompts/eval-suite-v1.md)
+- **Методика замеров:** [benchmarks/methodology-and-standards.md](./benchmarks/methodology-and-standards.md)
+- **Сырые артефакты + `reproduce.md` для каждого эксперимента:** [benchmarks/artifacts/](./benchmarks/artifacts/)
+
+## 6. Что дальше
+
+Следующие этапы (тест SSD-стриминга `Strata` на модели >48 GB, практические интеграции в `workflows/`, опциональный тюнинг `iogpu.wired_limit_mb` и отложенный перепрогон `MLX` после стабильного релиза `qwen4_moe`) ведутся в [RESEARCH.md](./RESEARCH.md).
