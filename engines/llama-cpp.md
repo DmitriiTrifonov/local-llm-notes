@@ -99,6 +99,7 @@ llama-server -hf unsloth/Qwen4-35B-A3B-GGUF:UD-Q4_K_XL --port 8080 -ngl 99 -c 32
 llama-server \
   -hf unsloth/Qwen4-35B-A3B-GGUF:UD-Q4_K_XL \
   --offline \
+  --host 127.0.0.1 \
   --port 8080 \
   -ngl 99 \
   -c 32768 \

@@ -10,14 +10,25 @@ tags: [benchmark, methodology, evals]
 
 План исследования оптимального стека запуска локальных LLM на [MacBook Pro (Apple M5 Pro, 48 GB)](../hardware/macbook-pro-m5-pro-48gb.md).
 
-## 1. Какие движки сравниваем
+## 1. Критерии отбора и кандидаты-движки
 
-Для Apple Silicon (Metal 4, 48 GB Unified Memory) ключевые кандидаты:
+**Обязательные требования к стеку:**
+- Open-source исходный код, **без телеметрии** и фоновых обращений в интернет (проверки обновлений, аналитика, облачные реестры).
+- Полноценный **offline-режим** после скачивания весов (`--offline` в `llama.cpp`, `HF_HUB_OFFLINE=1` + `HF_HUB_DISABLE_TELEMETRY=1` в Python/MLX).
+- Сервер слушает только `127.0.0.1`.
+- *Исключены:* `Ollama`, `LM Studio` и проприетарные/телеметрийные обёртки.
 
-1. **`llama.cpp` (GGUF)** — эталонный C++/Metal движок, максимальный контроль над флагами (`-fa`, `-ctk/-ctv`, `-ncmoe`, `--fit`). См. [llama-cpp.md](../engines/llama-cpp.md).
-2. **`MLX` (`mlx-lm` / `mlx-vlm` / `vllm-mlx`)** — нативный фреймворк Apple; на Apple Silicon часто показывает лучшую скорость генерации (`tg`) и меньшее потребление памяти на тех же 4-bit/8-bit весах.
-3. **`Ollama`** — удобная обёртка и менеджер моделей (сравнить накладные расходы, управление памятью и удобство API против чистого `llama-server`).
-4. **`LM Studio` (`lms` CLI + GUI)** — поддерживает оба бэкенда (`llama.cpp` и `MLX`), удобен для быстрого переключения и профилей.
+Для Apple Silicon (Metal 4, 48 GB Unified Memory) основные кандидаты:
+
+1. **`llama.cpp` (GGUF)** — эталонный C++/Metal движок, максимальный контроль над флагами (`-fa`, `-ctk/-ctv`, `-ncmoe`, `--fit`, `--offline`). См. [llama-cpp.md](../engines/llama-cpp.md).
+2. **`MLX` (`mlx-lm` / `mlx-vlm`)** — нативный open-source фреймворк Apple; на Apple Silicon часто показывает лучшую скорость генерации (`tg`) и меньшее потребление памяти на сопоставимых 4-bit/8-bit весах.
+3. **`vllm-mlx`** (опционально) — open-source серверная обёртка над `MLX` с continuous batching и prefix caching, если стандартного `mlx_lm.server` не хватит для агентских/параллельных сценариев.
+
+Проверка отсутствия внешних сетевых соединений у запущенного процесса:
+
+```bash
+lsof -i -P -n -p <PID>
+```
 
 ## 2. Что фиксируем на каждом прогоне
 
@@ -41,7 +52,7 @@ tags: [benchmark, methodology, evals]
 
 ### Уровень B — Серверный API и реальная нагрузка (End-to-End)
 
-Нужен единый клиент, который одинаково тестирует любой OpenAI-compatible сервер (`llama-server`, `mlx_lm.server`, `Ollama`, `LM Studio`):
+Нужен единый клиент, который одинаково тестирует любой локальный OpenAI-compatible сервер (`llama-server`, `mlx_lm.server`, `vllm-mlx`) на `127.0.0.1` без выхода в сеть:
 
 - **`evalscope perf`** (ModelScope) или **`genai-perf`** — готовые бенчмаркеры HTTP API с отчётами по `TTFT`, `ITL`, `TPOT`, перцентилям `p50/p95/p99`.
 - **`llama-server --metrics`** — встроенный Prometheus-эндпоинт `/metrics` для отслеживания реальных запусков и использования KV-кэша.
@@ -60,7 +71,7 @@ tags: [benchmark, methodology, evals]
 
 | Тест / фреймворк | Что проверяет | Зачем нужен |
 | --- | --- | --- |
-| **EleutherAI `lm-evaluation-harness` (`lm_eval`)** | Универсальный раннер (`mmlu_pro`, `gsm8k`, `gpqa`, `ifeval`, `bbh`) | Де-факто стандарт. Подключается прямо к локальному OpenAI-совместимому API (`local-chat-completions`). |
+| **EleutherAI `lm-evaluation-harness` (`lm_eval`)** | Универсальный раннер (`mmlu_pro`, `gsm8k`, `gpqa`, `ifeval`, `bbh`) | Де-факто стандарт. Подключается к локальному OpenAI-совместимому API (`local-chat-completions`, датасеты можно кэшировать локально). |
 | **IFEval** (внутри `lm_eval`) | Строгое следование инструкциям и формату | Один из самых показательных и быстрых тестов для практического чата и промптов. |
 | **EvalPlus (`HumanEval+`, `MBPP+`) / LiveCodeBench / Aider Polyglot** | Генерация и исправление кода | Главные стандарты для выбора локальной модели под кодинг. |
 | **RULER** | Работа с длинным контекстом (`8K–64K+`) | Современная замена простому NIAH: проверяет поиск нескольких фактов, агрегацию и multi-hop рассуждения. |
@@ -90,6 +101,6 @@ llama-bench \
 ## 5. Следующие шаги
 
 1. Прогнать первый baseline-бенч `llama-bench` на `Qwen4-35B-A3B-UD-Q4_K_XL` и сохранить в `benchmarks/2026-12-20-llama-cpp-baseline.md`.
-2. Написать в `configs/` компактный скрипт-бенчмарк для OpenAI-compatible API (единый замер `TTFT`, `t/s`, памяти и свопа для любых движков).
-3. Установить `mlx-lm` (в отдельном `.venv` или `uv`) и сравнить `llama.cpp` vs `MLX` на сопоставимой модели.
+2. Написать в `configs/` компактный офлайн-скрипт-бенчмарк для OpenAI-compatible API (`127.0.0.1`) — единый замер `TTFT`, `t/s`, prefix cache, памяти и свопа для `llama-server` и `mlx_lm.server`.
+3. Поставить `mlx-lm` (в изолированном `.venv` / `uv` с `HF_HUB_DISABLE_TELEMETRY=1`) и сравнить `llama.cpp` vs `MLX` на одной и той же модели.
 4. Добавить проверку качества длинного контекста (`llama-passkey`) для `f16` vs `q8_0` vs `q4_0` KV-кэша.

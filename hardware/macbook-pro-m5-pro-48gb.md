@@ -17,9 +17,9 @@ tags: [hardware, apple-silicon, metal]
 | Модель | MacBook Pro (`Mac17,8`, `MGEC4LL/A`) |
 | Чип | Apple M5 Pro |
 | CPU | 18 ядер (6 Super + 12 Performance) |
-| GPU | 20 ядер, Metal 4 (поддержка tensor API `f16` / `bf16` / `f8_e4m3`) |
+| GPU | 20 ядер, `MTLGPUFamilyApple10` / `MTLGPUFamilyMetal4` (`has tensor = true`, `bfloat`, `f8_e4m3`) |
 | Память (Unified Memory) | 48 GB (`51 539 607 552` байт) |
-| Доступно GPU (Metal по умолчанию) | `38 338 MiB` (~37.4 GiB, устройство `MTL0`) |
+| Доступно GPU (Metal по умолчанию) | `38 338 MiB` (`40 200.90 MB` / ~37.4 GiB, устройство `MTL0`) |
 | `iogpu.wired_limit_mb` | `0` (системный дефолт macOS) |
 | ОС | macOS 26.6 (Build `25G72`) |
 | Внешний дисплей | LG HDR 4K (`3840x2160`, UI `1920x1080 @ 60 Hz`) |
