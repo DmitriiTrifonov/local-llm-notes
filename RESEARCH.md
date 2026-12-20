@@ -9,8 +9,8 @@
 
 ## Сейчас в работе (In Progress)
 
-- [ ] **Этап 5: Условные и опциональные проверки (`Strata` и/или `iogpu.wired_limit_mb`)**
-  - *Текущий фокус:* базовый стек `llama.cpp` vs `MLX` полностью замерен по скорости, длинному контексту и качеству; переходим к следующим пунктам бэклога (`Strata` и опциональный тюнинг памяти macOS).
+- [ ] **Финальный опциональный этап: тюнинг памяти macOS (`iogpu.wired_limit_mb`)**
+  - *Текущий фокус:* все три движка (`llama.cpp`, `MLX`, `Strata`) полностью исследованы и сравнены по скорости, длинному контексту (до `128K` / `66.4K`), памяти и качеству; в активном бэклоге остался только опциональный тест `iogpu.wired_limit_mb`.
 
 ---
 
@@ -26,18 +26,14 @@
 | 2026-12-20 | Единый офлайн-бенчмарк HTTP API + baseline `llama-server` | Написан stdlib-раннер `configs/bench-http-api.py` (строго loopback, `TTFT`/`ITL`/`pp`/`tg`, prefix cache, `lsof -a`, `/metrics`); на `llama-server` (`q8_0`, `-c 32768`): `tg = 52.4–53.4 t/s` (`ITL = 18.7–19.1 ms`), prefix cache на `16K` ускорил `TTFT` в **95.2x** (`16.5s → 173 ms`), `0` внешних сокетов | Скрипт: [bench-http-api.py](./configs/bench-http-api.py)<br>Отчёт: [2026-12-20-llama-server-http-api-baseline.md](./benchmarks/2026-12-20-llama-server-http-api-baseline.md)<br>Артефакты: [artifacts/2026-12-20-llama-server-http-api-baseline/](./benchmarks/artifacts/2026-12-20-llama-server-http-api-baseline/) |
 | 2026-12-20 | Тест `MLX` (`mlx-lm` PR `#2140` / `mlx 0.33.0`) и сравнение `llama.cpp` vs `MLX` на `Qwen4-35B-A3B` | `MLX` быстрее на prefill в **1.6–2.0x** (`1 824–1 997 t/s` в `mlx_lm.benchmark`; `16K` HTTP TTFT `10.4s` vs `16.9s`) и на генерации на **+5–15%** (`60.4–63.0 t/s` micro / `54.8–61.7 t/s` HTTP vs `52.4–53.4 t/s`), warm prefix cache `154 ms` vs `173 ms`, `0` внешних сокетов; ⚠️ использована ветка PR `#2140` (`0.32.3.dev33+g27402086c`), нужен повторный прогон после стабильного релиза | Настройка: [mlx-lm.md](./engines/mlx-lm.md)<br>Отчёт: [2026-12-20-llama-cpp-vs-mlx-qwen4-35b-a3b.md](./benchmarks/2026-12-20-llama-cpp-vs-mlx-qwen4-35b-a3b.md)<br>Артефакты: [artifacts/2026-12-20-mlx-lm-qwen4-35b-a3b/](./benchmarks/artifacts/2026-12-20-mlx-lm-qwen4-35b-a3b/) |
 | 2026-12-20 | Оценка качества (`Eval Suite v1`, 16 автопроверяемых задач): `UD-Q4_K_XL` vs `MLX 4bit-text` | Полный паритет **15/16 (93.8%)** у обоих (`coding` 6/6, `ifeval` 4/4, `extraction` 2/2, `math_logic` 3/4 — оба упёрлись в `max_tokens=4096` на переборе `math_combinatorics`); `MLX` прошёл набор на ~20% быстрее (`3m 36s` / `59.7 t/s` vs `4m 28s` / `54.5 t/s`); оформлена карточка модели | Набор: [eval-suite-v1.md](./prompts/eval-suite-v1.md)<br>Раннер: [eval-quality-suite.py](./configs/eval-quality-suite.py)<br>Отчёт: [2026-12-20-eval-qwen4-llama-vs-mlx.md](./benchmarks/2026-12-20-eval-qwen4-llama-vs-mlx.md)<br>Модель: [qwen4-35b-a3b.md](./models/qwen4-35b-a3b.md)<br>Артефакты: [artifacts/2026-12-20-eval-qwen4-llama-vs-mlx/](./benchmarks/artifacts/2026-12-20-eval-qwen4-llama-vs-mlx/) |
+| 2026-12-20 | Сборка и тест `Strata` (`0.1.85-metal`, коммит `1503ce9`) на `Qwen4-35B-A3B` (32K HTTP + 128K/66.4K NIAH) | Лидер по скорости среди 3 движков: `16K` cold `8.73s` (`1 855 t/s`, 1.93x vs `llama-server`), `tg = 64–68 t/s` (пик `72.3 t/s` с lookup drafting), warm prefix cache `262 ms` (`STRATA_CACHE_MESSAGE_BOUNDARY=1`), `66.4K` NIAH в `128K`-окне: **PASS**, `1 760 t/s` prefill, `64.3 t/s` decode, **`9.1 GiB` свободной Metal VRAM** (`--ple-io direct`), `0 MB` нового свопа с `--mmap-experts --expert-cache 64`, `0` внешних сокетов | Настройка: [strata.md](./engines/strata.md)<br>Отчёт: [2026-12-20-strata-vs-llama-cpp-vs-mlx-qwen4-35b-a3b.md](./benchmarks/2026-12-20-strata-vs-llama-cpp-vs-mlx-qwen4-35b-a3b.md)<br>Артефакты: [artifacts/2026-12-20-strata-qwen4-35b-a3b/](./benchmarks/artifacts/2026-12-20-strata-qwen4-35b-a3b/) |
 
 ---
 
 ## Что делать дальше (Next / Backlog)
 
-1. **Тест `Strata` (`Niko1221/Strata`, с условием)**
-   - *Условие запуска:* если актуален один из двух кейсов — длинный контекст (`64K–128K+`) на тяжёлых MoE впритык к лимиту `MTL0` (`Qwen4-35B-A3B`) или запуск MoE-моделей крупнее 48 GB Unified Memory через SSD-стриминг экспертов.
-   - *Требования проверки:* CLI / сборка из исходников без телеметрии и автообновлений, строгий офлайн на `127.0.0.1`; замер `pp`/`tg`, RAM и `vm.swapusage` (с контролем `--expert-cache`) в лоб против `llama.cpp` и на сверхлимитной MoE.
-   - *Артефакт на выходе:* `engines/strata.md`, сравнительный отчёт в `benchmarks/` + сырые артефакты.
-
-2. **Тюнинг памяти macOS (опционально)**
-   - Проверить влияние `iogpu.wired_limit_mb` (например, `40960`) на стабильность моделей >35 GiB и работу системы под нагрузкой.
+1. **Тюнинг памяти macOS (опционально)**
+   - Проверить влияние `iogpu.wired_limit_mb` (например, `40960`) на стабильность моделей >35 GiB и работу системы под нагрузкой (для `Qwen4-35B-A3B` уже не критично благодаря `Strata --ple-io direct` и гибридному `q8_0` KV, но полезно для плотных 40+ GiB квантов).
 
 ---
 
@@ -63,3 +59,4 @@
 | 2026-12-20 | Использовать `configs/bench-http-api.py` (`--suite standard`) как единый кросс-движковый тест HTTP API | 0 зависимостей, строгий loopback-guard, точный SSE-замер (`reasoning_content` + `content`), тест prefix cache `16K` и авто-проверка сокетов через `lsof -a` |
 | 2026-12-20 | Тестировать `Qwen4-35B-A3B` в `MLX` через `mlx-community/Qwen4-35B-A3B-4bit-text` и PR `#2140` с обязательным перепрогоном после релиза | Текстовая 4-bit модель не требует `trust_remote_code` и сопоставима с `--no-mmproj`; в `mlx-lm 0.32.2` ещё нет `qwen4_moe`, поэтому результаты помечены как pre-release и поставлен follow-up на релиз |
 | 2026-12-20 | Зафиксировать `configs/eval-quality-suite.py` (16 автопроверяемых задач) базовым офлайн-фильтром качества | Подтверждён паритет `UD-Q4_K_XL` vs `MLX 4bit-text` (оба 15/16 = 93.8%, 6/6 кодинг); раннер без зависимостей применим к любым будущим моделям и квантам |
+| 2026-12-20 | Принять трёхдвижковый стек по задачам: `Strata` (скорость и `128K` на `Qwen4`), `MLX` (быстрые MLX-модели без перепаковки), `llama.cpp` (универсальный релизный GGUF-стандарт) | `Strata` с `--mmap-experts --expert-cache 64 --ple-io direct --kv int8` + `STRATA_CACHE_MESSAGE_BOUNDARY=1` обошла оба движка на `Qwen4-35B-A3B` (`1 855 t/s` prefill, `64–72 t/s` decode, `66K` @ `1 760 / 64.3 t/s` с `9.1 GiB` свободной VRAM); `llama.cpp` и `MLX` остаются универсальными для моделей без кастомной геометрии `Strata` |
