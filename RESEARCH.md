@@ -11,9 +11,10 @@
 ## Сейчас в работе (In Progress)
 
 - [x] **Цикл 1 завершён:** полный сравнительный разбор `llama.cpp` vs `MLX` vs `Strata` на `Qwen4-35B-A3B` (скорость, `32K–128K` контекст, память/swap, офлайн-аудит и качество) сведён в [SUMMARY.md](./SUMMARY.md).
-- [ ] **Цикл 2 (в плане):**
-  - Агентские бенчмарки на харнессах **`opencode` (`v2.6.4`)** и **`pi` (`v1.5.2`)** против локальных бекендов (`llama.cpp`, `MLX`, `Strata`).
-  - Расширение пула моделей: **`meta-models/Muse-Glimmer-1.5-30B`** (разные квантизации), **`Gemma 4`** (`26B-A4B` MoE и `31B` dense) и другие кандидаты под 48 GB Unified Memory.
+- [ ] **Цикл 2 (в работе):**
+  - [x] Первый локальный агентский бенчмарк без Docker (`Agent Suite v1`, 6 задач): **`opencode v2.6.4`** vs **`pi v1.5.2`** на `Strata`, `llama-server` и `MLX` (`Qwen4-35B-A3B`).
+  - [ ] Расширение пула моделей: **`meta-models/Muse-Glimmer-1.5-30B`** (разные квантизации), **`Gemma 4`** (`26B-A4B` MoE и `31B` dense) и другие кандидаты под 48 GB Unified Memory.
+  - [ ] Опционально: `Harbor` + фиксированный срез `Terminal-Bench 2.0` / `SWE-bench` (Docker `-n 1`).
 
 ---
 
@@ -30,21 +31,14 @@
 | 2026-12-20 | Тест `MLX` (`mlx-lm` PR `#2140` / `mlx 0.33.0`) и сравнение `llama.cpp` vs `MLX` на `Qwen4-35B-A3B` | `MLX` быстрее на prefill в **1.6–2.0x** (`1 824–1 997 t/s` в `mlx_lm.benchmark`; `16K` HTTP TTFT `10.4s` vs `16.9s`) и на генерации на **+5–15%** (`60.4–63.0 t/s` micro / `54.8–61.7 t/s` HTTP vs `52.4–53.4 t/s`), warm prefix cache `154 ms` vs `173 ms`, `0` внешних сокетов; ⚠️ использована ветка PR `#2140` (`0.32.3.dev33+g27402086c`), нужен повторный прогон после стабильного релиза | Настройка: [mlx-lm.md](./engines/mlx-lm.md)<br>Отчёт: [2026-12-20-llama-cpp-vs-mlx-qwen4-35b-a3b.md](./benchmarks/2026-12-20-llama-cpp-vs-mlx-qwen4-35b-a3b.md)<br>Артефакты: [artifacts/2026-12-20-mlx-lm-qwen4-35b-a3b/](./benchmarks/artifacts/2026-12-20-mlx-lm-qwen4-35b-a3b/) |
 | 2026-12-20 | Оценка качества (`Eval Suite v1`, 16 автопроверяемых задач): `UD-Q4_K_XL` vs `MLX 4bit-text` | Полный паритет **15/16 (93.8%)** у обоих (`coding` 6/6, `ifeval` 4/4, `extraction` 2/2, `math_logic` 3/4 — оба упёрлись в `max_tokens=4096` на переборе `math_combinatorics`); `MLX` прошёл набор на ~20% быстрее (`3m 36s` / `59.7 t/s` vs `4m 28s` / `54.5 t/s`); оформлена карточка модели | Набор: [eval-suite-v1.md](./prompts/eval-suite-v1.md)<br>Раннер: [eval-quality-suite.py](./configs/eval-quality-suite.py)<br>Отчёт: [2026-12-20-eval-qwen4-llama-vs-mlx.md](./benchmarks/2026-12-20-eval-qwen4-llama-vs-mlx.md)<br>Модель: [qwen4-35b-a3b.md](./models/qwen4-35b-a3b.md)<br>Артефакты: [artifacts/2026-12-20-eval-qwen4-llama-vs-mlx/](./benchmarks/artifacts/2026-12-20-eval-qwen4-llama-vs-mlx/) |
 | 2026-12-20 | Сборка и тест `Strata` (`0.1.85-metal`, коммит `1503ce9`) на `Qwen4-35B-A3B` (32K HTTP + 128K/66.4K NIAH) | Лидер по скорости среди 3 движков: `16K` cold `8.73s` (`1 855 t/s`, 1.93x vs `llama-server`), `tg = 64–68 t/s` (пик `72.3 t/s` с lookup drafting), warm prefix cache `262 ms` (`STRATA_CACHE_MESSAGE_BOUNDARY=1`), `66.4K` NIAH в `128K`-окне: **PASS**, `1 760 t/s` prefill, `64.3 t/s` decode, **`9.1 GiB` свободной Metal VRAM** (`--ple-io direct`), `0 MB` нового свопа с `--mmap-experts --expert-cache 64`, `0` внешних сокетов | Настройка: [strata.md](./engines/strata.md)<br>Отчёт: [2026-12-20-strata-vs-llama-cpp-vs-mlx-qwen4-35b-a3b.md](./benchmarks/2026-12-20-strata-vs-llama-cpp-vs-mlx-qwen4-35b-a3b.md)<br>Артефакты: [artifacts/2026-12-20-strata-qwen4-35b-a3b/](./benchmarks/artifacts/2026-12-20-strata-qwen4-35b-a3b/) |
+| 2026-12-21 | Агентские бенчмарки `Agent Suite v1` (6 задач без Docker): `opencode v2.6.4` vs `pi v1.5.2` на `Strata`, `llama-server`, `MLX` (`Qwen4-35B-A3B`) | **`pi` быстрее `opencode` в `3.0–5.1x`** (стартовый промпт `~1.5K` vs `~9.3K` tok); **`Strata`** — единственный с **12/12 (100%) и 0 таймаутов** (`pi`: `137.24s`, `opencode`: `409.40s`, `0 MB` swap); **`llama-server + pi`** — лучшее время **`123.86s` (`6/6`)** и лучший cache hit rate (`87.4%` / `93.3%`); **`MLX + opencode`** ушёл в **`+2 235 MB` swap** и `3` таймаута (`877.91s`), `MLX + pi`: `5/6` (`262.04s`); `0` внешних сокетов | Набор: [agent-suite-v1.md](./prompts/agent-suite-v1.md)<br>Раннер: [bench-agent-suite.py](./configs/bench-agent-suite.py)<br>Отчёт: [2026-12-21-agent-benchmarks-opencode-pi.md](./benchmarks/2026-12-21-agent-benchmarks-opencode-pi.md)<br>Артефакты: [artifacts/2026-12-21-agent-benchmarks-opencode-pi/](./benchmarks/artifacts/2026-12-21-agent-benchmarks-opencode-pi/) |
 
 ---
 
 ## Что делать дальше (Next / Backlog)
 
-1. **Агентские бенчмарки на харнессах `opencode` и `pi` (приоритет, обязательно)**
-   - Использовать локально установленные **`opencode` (`v2.6.4`)** и **`pi` (`v1.5.2`)** как дефолтные агентские харнессы против наших локальных бекендов (`llama-server`, `mlx_lm.server`, `Strata` на `127.0.0.1:8080`).
-   - *Варианты наборов задач (на подумать и выбрать связку):*
-     - **`Harbor` (`harbor-framework/harbor`) + фиксированный срез `Terminal-Bench 2.0` (10–15 задач)** — главный индустриальный стандарт для CLI-агентов (детерминированная `pytest`-проверка итогового состояния контейнера, адаптеры под `opencode` и `pi`; на 48 GB запускать строго в `-n 1` и с лимитом Docker `2–4 GB`).
-     - **Фиксированный срез `SWE-bench Verified` / `Lite` (10–15 задач через `Harbor`)** — реальные многофайловые GitHub-issue и скрытые test suites.
-     - **`Aider Polyglot` (срез 15–30 задач)** — проверка формата правок кода на нескольких языках (`Python`/`TS`/`Go`/`Rust`/`C++`).
-     - **`BFCL`** — быстрый тест чистого tool-calling без Docker (отделяет ошибки модели от багов харнесса).
-     - **Лёгкий без-Docker локальный набор (6–8 задач в `/tmp`)** — для быстрого скрининга квантов (`Muse-Glimmer`, `Gemma 4` и др.) с нулевым оверхедом RAM на Docker и чистым замером `prefix cache` / `vm.swapusage`.
-   - Снимать метрики по парам `(модель × бекенд × харнесс)`: `pass@1`, количество ходов и tool-вызовов, доля битых/невалидных tool calls, общее время wall-clock, реальная эффективность prefix cache в многоходовых сессиях, пик RAM/VRAM и `vm.swapusage`.
-   - *Артефакт на выходе:* сценарий и конфиги подключения в `workflows/` и `configs/`, методика агентского набора в `prompts/`, сравнительная таблица в `benchmarks/YYYY-MM-DD-agent-benchmarks-opencode-pi.md` + сырые артефакты и `reproduce.md`.
+1. **Расширение агентских бенчмарков (опционально, по запросу)**
+   - Базовый офлайн-набор без Docker (`Agent Suite v1`) уже проведён и зафиксирован. При желании добавить индустриальный срез: **`Harbor` + `Terminal-Bench 2.0` (10–15 задач, Docker `-n 1`, лимит 2–4 GB)** или **`SWE-bench Verified/Lite`**, либо проверить влияние `--prompt-cache-size 1` на `MLX + opencode` и `enable_thinking=false` / `reasoning_effort=low` на таймауты.
 
 2. **Исследование `meta-models/Muse-Glimmer-1.5-30B` (сравнение квантизаций и движков)**
    - Источник: [meta-models/Muse-Glimmer-1.5-30B](https://huggingface.co/meta-models/Muse-Glimmer-1.5-30B) (Apache 2.0, `30B`, архитектура `muse_glimmer`).
@@ -98,3 +92,4 @@
 | 2026-12-20 | Зафиксировать `configs/eval-quality-suite.py` (16 автопроверяемых задач) базовым офлайн-фильтром качества | Подтверждён паритет `UD-Q4_K_XL` vs `MLX 4bit-text` (оба 15/16 = 93.8%, 6/6 кодинг); раннер без зависимостей применим к любым будущим моделям и квантам |
 | 2026-12-20 | Принять трёхдвижковый стек по задачам: `Strata` (скорость и `128K` на `Qwen4`), `MLX` (быстрые MLX-модели без перепаковки), `llama.cpp` (универсальный релизный GGUF-стандарт) | `Strata` с `--mmap-experts --expert-cache 64 --ple-io direct --kv int8` + `STRATA_CACHE_MESSAGE_BOUNDARY=1` обошла оба движка на `Qwen4-35B-A3B` (`1 855 t/s` prefill, `64–72 t/s` decode, `66K` @ `1 760 / 64.3 t/s` с `9.1 GiB` свободной VRAM); `llama.cpp` и `MLX` остаются универсальными для моделей без кастомной геометрии `Strata` |
 | 2026-12-20 | Зафиксировать `opencode` (`v2.6.4`) и `pi` (`v1.5.2`) как дефолтные харнессы для агентских бенчмарков | Оба CLI-агента уже установлены локально, работают с локальным OpenAI/Anthropic API и позволяют честно сравнивать связки «модель × бекенд × агент» на реальных задачах с tool-calling и prefix cache |
+| 2026-12-21 | Рекомендовать `pi` + `Strata` (или `llama-server`) дефолтной связкой для локальной агентской работы на 48 GB | По итогам `Agent Suite v1` (`6` задач × `3` бекенда × `2` харнесса) `pi` в `3.0–5.1x` быстрее `opencode` (промпт `~1.5K` vs `~9.3K` tok); `Strata` — единственный бекенд с `12/12` и `0` таймаутов, `llama-server + pi` — лучший wall-clock (`123.86s`, `6/6`) и cache hit rate (`87.4–93.3%`), а `MLX + opencode` с `--prompt-cache-size 4` уходит в `+2.2 GB` swap |
