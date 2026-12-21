@@ -69,7 +69,9 @@ tags: [benchmark, muse-glimmer, llama-cpp, dflash2, quantization, agents]
 
 ---
 
-## 4. Агентский бенчмарк (`Agent Suite v1`, `pi v1.5.2`, 6 задач, `timeout=240s`)
+## 4. Агентский бенчмарк (`Agent Suite v1`, 6 задач)
+
+### 4.1. `pi v1.5.2` (`timeout=240s`)
 
 | Задача | Статус | `wall_s` | Ходы / Tools / Ошибки | Токены `in / out` | Cache read | `swap_d` |
 | --- | :---: | ---: | :---: | ---: | ---: | ---: |
@@ -85,11 +87,30 @@ tags: [benchmark, muse-glimmer, llama-cpp, dflash2, quantization, agents]
 
 Сырые данные: [agent-pi-ud-q6kxl-dflash/results.jsonl](./artifacts/2026-12-21-muse-glimmer-1.5-30b/agent-pi-ud-q6kxl-dflash/results.jsonl).
 
+### 4.2. `opencode v2.6.4` (`timeout=480s`)
+
+| Задача | Статус | `wall_s` | Ходы / Tools / Ошибки | Токены `in / out` | Cache read | `swap_d` |
+| --- | :---: | ---: | :---: | ---: | ---: | ---: |
+| `fix_bug_pytest` | **PASS** | `179.14s` | `11 / 11 / 0` | `12 629 / 1 716` | `121 529` | `-96.0 MB` |
+| `multifile_refactor` | **PASS** | `236.93s` | `12 / 21 / 0` | `13 719 / 3 304` | `147 129` | `-8.0 MB` |
+| `log_analysis_cli` | **PASS** | `171.99s` | `6 / 5 / 0` | `22 254 / 1 274` | `58 367` | `-24.0 MB` |
+| `implement_from_spec` | **PASS** | `250.12s` | `8 / 7 / 0` | `11 427 / 2 912` | `87 714` | `-120.0 MB` |
+| `git_history_fix` | **PASS** | `88.64s` | `5 / 7 / 0` | `11 775 / 1 522` | `46 779` | `-24.0 MB` |
+| `json_schema_migration` | **PASS** | `95.07s` | `6 / 9 / 0` | `11 590 / 1 660` | `57 789` | `-160.0 MB` |
+| **ИТОГО (`UD-Q6_K_XL + DFlash-2`)** | **6 / 6 (100%)** | **`1 021.89s`** | **`48 / 60 / 0`** | `83 394 / 12 388` | **`519 307` (`86.2%`)** | **`≤ 0.0 MB`** |
+| *Справочно:* `Qwen4-35B-A3B` (`Strata + opencode`) | `6 / 6 (100%)` | `409.40s` | `47 / 49 / 0` | `92 789 / 8 780` | `458 592` (`83.2%`) | `0.0 MB` |
+| *Справочно:* `Qwen4-35B-A3B` (`llama-server + opencode`) | `5 / 6 (83.3%)` | `632.67s` | `52 / 55 / 0` | `40 314 / 24 253` | `561 588` (`93.3%`) | `0.0 MB` |
+
+- **5 из 6 задач уложились в `240s`** (`implement_from_spec` — `250.12s`, `0` таймаутов при лимите `480s`).
+- **DFlash-2 по 58 запросам:** `draft acceptance` мин `15.7%` / ср `45.5%` / макс `100.0%` (`mean len = 10.06–16.00`, ср `13.10`).
+- **Проверка сети (`lsof -a -p 89468`):** исключительно `TCP 127.0.0.1:8080 (LISTEN)` ([lsof-listen.txt](./artifacts/2026-12-21-muse-glimmer-1.5-30b/agent-opencode-ud-q6kxl-dflash/lsof-listen.txt)).
+- **Сырые данные:** [agent-opencode-ud-q6kxl-dflash/results.jsonl](./artifacts/2026-12-21-muse-glimmer-1.5-30b/agent-opencode-ud-q6kxl-dflash/results.jsonl).
+
 ---
 
 ## Выводы
 
 1. **DFlash-2 — обязательный флаг для `Muse-Glimmer-1.5-30B` на Apple Silicon.** Без него dense 30B даёт `9.9–16.0 t/s`; с ним — `23–52 t/s` (`2.0–4.7×`) при `+2.2 GiB` памяти и без потери качества.
-2. **На 48 GB Unified Memory оптимальный квант — `UD-Q6_K_XL + DFlash-2`.** Он даёт `15/16` (`6/6` кодинг) в `Eval Suite v1` и `6/6` (`0` ошибок tool-calling!) в `Agent Suite v1`, отставая от 4-битного `INT4-Q4_K` всего на ~19%. Минус — `27.9 GiB` RSS оставляет меньше запаса под тяжёлые фоновые приложения (на последней задаче отмечен `swap_d = +773 MB`).
-3. **Сравнение с `Qwen4-35B-A3B` (MoE):** `Muse-Glimmer-1.5-30B` сильнее по дисциплине tool-calling (`0` ошибок vs `2–3` у `Qwen4`), но в **3.5–3.9× медленнее** по wall-clock в агентском цикле (`487s` vs `124–137s`) из-за dense-архитектуры (`pp ~300–376 t/s` vs `~1 140–1 855 t/s` и `tg ~25 t/s` vs `~53–68 t/s`).
+2. **На 48 GB Unified Memory оптимальный квант — `UD-Q6_K_XL + DFlash-2`.** Он даёт `15/16` (`6/6` кодинг) в `Eval Suite v1` и **`12/12 (100%)` с `0 / 102` ошибок tool-calling** в `Agent Suite v1` (`6/6` на `pi` + `6/6` на `opencode`), отставая от 4-битного `INT4-Q4_K` всего на ~19%.
+3. **Сравнение с `Qwen4-35B-A3B` (MoE):** `Muse-Glimmer-1.5-30B` сильнее по дисциплине tool-calling на `pi` (`0` ошибок vs `2–3` у `Qwen4`) и стабильнее на `llama-server + opencode` (`6/6` vs `5/6` у `Qwen4`), но медленнее по wall-clock: на `pi` в `3.5–3.9×` (`487s` vs `124–137s`), на `opencode` — в `1.6–2.5×` (`1 022s` vs `409–633s`, т.к. `Muse-Glimmer` не зацикливалась в таймауты).
 4. **Примечание по температуре:** для честного сравнения с `Qwen4` тесты шли при `temperature=0.0` (дефолт Meta — `temperature=1.0`, `top_p=0.95`, `top_k=64`, `reasoning_effort=xhigh`).

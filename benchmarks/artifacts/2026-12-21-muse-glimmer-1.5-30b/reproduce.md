@@ -84,6 +84,13 @@ python3 configs/bench-agent-suite.py \
   --base-url http://127.0.0.1:8080/v1 \
   --timeout 240 \
   --out "$ART/agent-pi-ud-q6kxl-dflash"
+
+# Agent Suite v1 (opencode v2.6.4, timeout 480s)
+python3 configs/bench-agent-suite.py \
+  --harness opencode --backend llama-muse-q6 \
+  --base-url http://127.0.0.1:8080/v1 \
+  --timeout 480 \
+  --out "$ART/agent-opencode-ud-q6kxl-dflash"
 ```
 
 ## 5. Проверка сети и свопа

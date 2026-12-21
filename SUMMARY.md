@@ -121,9 +121,27 @@ llama-server \
 
 - **Единый HTTP API бенчмарк (0 зависимостей, loopback-only):** [configs/bench-http-api.py](./configs/bench-http-api.py)
 - **Автопроверяемый Eval Suite v1 (16 задач):** [configs/eval-quality-suite.py](./configs/eval-quality-suite.py) + описание [prompts/eval-suite-v1.md](./prompts/eval-suite-v1.md)
+- **Агентский бенчмарк Agent Suite v1 (6 задач без Docker, `opencode` / `pi`):** [configs/bench-agent-suite.py](./configs/bench-agent-suite.py) + описание [prompts/agent-suite-v1.md](./prompts/agent-suite-v1.md)
 - **Методика замеров:** [benchmarks/methodology-and-standards.md](./benchmarks/methodology-and-standards.md)
 - **Сырые артефакты + `reproduce.md` для каждого эксперимента:** [benchmarks/artifacts/](./benchmarks/artifacts/)
 
-## 6. Что дальше
+## 6. Дополнения из Цикла 2
 
-Следующие этапы (агентские бенчмарки на харнессах `opencode` и `pi`, исследование `meta-models/Muse-Glimmer-1.5-30B` в разных квантизациях, линейка `Gemma 4` (`26B-A4B` MoE и `31B` dense) и другие кандидаты под 48 GB, SSD-стриминг `Strata` >48 GB, интеграции в `workflows/` и отложенный перепрогон `MLX` после релиза `qwen4_moe`) ведутся в [RESEARCH.md](./RESEARCH.md).
+### Агентские бенчмарки (`Agent Suite v1`, `opencode v2.6.4` vs `pi v1.5.2`)
+
+- **`pi` быстрее `opencode` в `3.0–5.1×` на `Qwen4-35B-A3B`** (стартовый промпт `~1.5K` vs `~9.3K` tok).
+- **`Strata`:** единственный бекенд с **`12/12 (100%)` и `0` таймаутов** (`pi`: `137.24s`, `opencode`: `409.40s`, `0.0 MB` swap).
+- **`llama-server + pi`:** лучшее время **`123.86s` (`6/6`)** и лучший cache hit rate (`87.4%` / `93.3%`).
+- **`MLX + opencode`:** с `--prompt-cache-size 4` ушёл в `+2 235 MB` swap и `3` таймаута (`877.91s`).
+- Подробнее: [2026-12-21-agent-benchmarks-opencode-pi.md](./benchmarks/2026-12-21-agent-benchmarks-opencode-pi.md).
+
+### `meta-models/Muse-Glimmer-1.5-30B` (dense 27.85B, GGUF + **DFlash-2**)
+
+- Без drafter упирается в память (`9.92–16.01 t/s`, `pp 286–376 t/s`); **DFlash-2 (`1.9 GB`)** ускоряет `UD-Q6_K_XL` в **`2.5–4.7×`** (`24.7 t/s` avg на `Eval Suite v1`, пик `46.8 t/s`, `+2.2 GiB` RSS).
+- **`UD-Q6_K_XL + DFlash-2`:** **`15/16 (93.8%)`** (`coding 6/6`) в `Eval Suite v1` и **`12/12 (100%)`** с **`0/102` ошибок tool-calling** в `Agent Suite v1` (`pi`: `486.98s`, cache `84.3%`; `opencode`: `1 021.89s`, `5/6 ≤ 240s`, cache `86.2%`, `swap_d ≤ 0`).
+- По скорости в агентском цикле уступает MoE `Qwen4-35B-A3B` (`3.5–3.9×` на `pi`, `1.6–2.5×` на `opencode`), но превосходит по дисциплине tool-calling.
+- Подробнее: [2026-12-21-muse-glimmer-1.5-30b-quants-dflash.md](./benchmarks/2026-12-21-muse-glimmer-1.5-30b-quants-dflash.md) и карточка [models/muse-glimmer-1.5-30b.md](./models/muse-glimmer-1.5-30b.md).
+
+## 7. Что дальше
+
+Следующие этапы (линейка `Gemma 4` (`26B-A4B` MoE и `31B` dense) и другие кандидаты под 48 GB, опциональное MLX-сравнение для `Muse-Glimmer-1.5-30B`, SSD-стриминг `Strata` >48 GB, интеграции в `workflows/`, замер питания/температуры лидеров и отложенный перепрогон `MLX` после релиза `qwen4_moe`) ведутся в [RESEARCH.md](./RESEARCH.md).
