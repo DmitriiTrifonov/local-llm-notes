@@ -13,7 +13,8 @@
 - [x] **Цикл 1 завершён:** полный сравнительный разбор `llama.cpp` vs `MLX` vs `Strata` на `Qwen4-35B-A3B` (скорость, `32K–128K` контекст, память/swap, офлайн-аудит и качество) сведён в [SUMMARY.md](./SUMMARY.md).
 - [ ] **Цикл 2 (в работе):**
   - [x] Первый локальный агентский бенчмарк без Docker (`Agent Suite v1`, 6 задач): **`opencode v2.6.4`** vs **`pi v1.5.2`** на `Strata`, `llama-server` и `MLX` (`Qwen4-35B-A3B`).
-  - [ ] Расширение пула моделей: **`meta-models/Muse-Glimmer-1.5-30B`** (разные квантизации), **`Gemma 4`** (`26B-A4B` MoE и `31B` dense) и другие кандидаты под 48 GB Unified Memory.
+  - [x] Исследование **`meta-models/Muse-Glimmer-1.5-30B`** (GGUF кванты `INT4-Q4_K`, `UD-Q4_K_XL`, `UD-Q6_K_XL` + `DFlash-2`, `Eval Suite v1`, `Agent Suite v1` на `pi`).
+  - [ ] Расширение пула моделей: **`Gemma 4`** (`26B-A4B` MoE и `31B` dense) и другие кандидаты под 48 GB Unified Memory (плюс опционально MLX-сравнение и `opencode` для `Muse-Glimmer-1.5-30B`).
   - [ ] Опционально: `Harbor` + фиксированный срез `Terminal-Bench 2.0` / `SWE-bench` (Docker `-n 1`).
 
 ---
@@ -32,6 +33,7 @@
 | 2026-12-20 | Оценка качества (`Eval Suite v1`, 16 автопроверяемых задач): `UD-Q4_K_XL` vs `MLX 4bit-text` | Полный паритет **15/16 (93.8%)** у обоих (`coding` 6/6, `ifeval` 4/4, `extraction` 2/2, `math_logic` 3/4 — оба упёрлись в `max_tokens=4096` на переборе `math_combinatorics`); `MLX` прошёл набор на ~20% быстрее (`3m 36s` / `59.7 t/s` vs `4m 28s` / `54.5 t/s`); оформлена карточка модели | Набор: [eval-suite-v1.md](./prompts/eval-suite-v1.md)<br>Раннер: [eval-quality-suite.py](./configs/eval-quality-suite.py)<br>Отчёт: [2026-12-20-eval-qwen4-llama-vs-mlx.md](./benchmarks/2026-12-20-eval-qwen4-llama-vs-mlx.md)<br>Модель: [qwen4-35b-a3b.md](./models/qwen4-35b-a3b.md)<br>Артефакты: [artifacts/2026-12-20-eval-qwen4-llama-vs-mlx/](./benchmarks/artifacts/2026-12-20-eval-qwen4-llama-vs-mlx/) |
 | 2026-12-20 | Сборка и тест `Strata` (`0.1.85-metal`, коммит `1503ce9`) на `Qwen4-35B-A3B` (32K HTTP + 128K/66.4K NIAH) | Лидер по скорости среди 3 движков: `16K` cold `8.73s` (`1 855 t/s`, 1.93x vs `llama-server`), `tg = 64–68 t/s` (пик `72.3 t/s` с lookup drafting), warm prefix cache `262 ms` (`STRATA_CACHE_MESSAGE_BOUNDARY=1`), `66.4K` NIAH в `128K`-окне: **PASS**, `1 760 t/s` prefill, `64.3 t/s` decode, **`9.1 GiB` свободной Metal VRAM** (`--ple-io direct`), `0 MB` нового свопа с `--mmap-experts --expert-cache 64`, `0` внешних сокетов | Настройка: [strata.md](./engines/strata.md)<br>Отчёт: [2026-12-20-strata-vs-llama-cpp-vs-mlx-qwen4-35b-a3b.md](./benchmarks/2026-12-20-strata-vs-llama-cpp-vs-mlx-qwen4-35b-a3b.md)<br>Артефакты: [artifacts/2026-12-20-strata-qwen4-35b-a3b/](./benchmarks/artifacts/2026-12-20-strata-qwen4-35b-a3b/) |
 | 2026-12-21 | Агентские бенчмарки `Agent Suite v1` (6 задач без Docker): `opencode v2.6.4` vs `pi v1.5.2` на `Strata`, `llama-server`, `MLX` (`Qwen4-35B-A3B`) | **`pi` быстрее `opencode` в `3.0–5.1x`** (стартовый промпт `~1.5K` vs `~9.3K` tok); **`Strata`** — единственный с **12/12 (100%) и 0 таймаутов** (`pi`: `137.24s`, `opencode`: `409.40s`, `0 MB` swap); **`llama-server + pi`** — лучшее время **`123.86s` (`6/6`)** и лучший cache hit rate (`87.4%` / `93.3%`); **`MLX + opencode`** ушёл в **`+2 235 MB` swap** и `3` таймаута (`877.91s`), `MLX + pi`: `5/6` (`262.04s`); `0` внешних сокетов | Набор: [agent-suite-v1.md](./prompts/agent-suite-v1.md)<br>Раннер: [bench-agent-suite.py](./configs/bench-agent-suite.py)<br>Отчёт: [2026-12-21-agent-benchmarks-opencode-pi.md](./benchmarks/2026-12-21-agent-benchmarks-opencode-pi.md)<br>Артефакты: [artifacts/2026-12-21-agent-benchmarks-opencode-pi/](./benchmarks/artifacts/2026-12-21-agent-benchmarks-opencode-pi/) |
+| 2026-12-21 | Исследование `meta-models/Muse-Glimmer-1.5-30B` (`llama.cpp 1.2.0`): `INT4-Q4_K`, `UD-Q4_K_XL`, `UD-Q6_K_XL` + **DFlash-2** | Без drafter dense 27.85B упирается в память (`9.92–16.01 t/s`, `pp 286–376 t/s`). **DFlash-2 (`1.9 GB`)** работает со всеми 3 квантами и ускоряет `UD-Q6_K_XL` в **`2.5–4.7×`** (`24.7 t/s` avg на `Eval Suite v1`, пик `46.8 t/s`, `+2.2 GiB` RSS). **`UD-Q6_K_XL + DFlash-2`**: **`15/16 (93.8%)`** (`coding 6/6`) и **`6/6 (100%)` в `Agent Suite v1` (`pi`, `0` tool errors, `486.98s`, cache `84.3%`)** vs `INT4-Q4_K`: `14/16` (`29.8 t/s`) | Модель: [muse-glimmer-1.5-30b.md](./models/muse-glimmer-1.5-30b.md)<br>Отчёт: [2026-12-21-muse-glimmer-1.5-30b-quants-dflash.md](./benchmarks/2026-12-21-muse-glimmer-1.5-30b-quants-dflash.md)<br>Артефакты: [artifacts/2026-12-21-muse-glimmer-1.5-30b/](./benchmarks/artifacts/2026-12-21-muse-glimmer-1.5-30b/) |
 
 ---
 
@@ -40,11 +42,8 @@
 1. **Расширение агентских бенчмарков (опционально, по запросу)**
    - Базовый офлайн-набор без Docker (`Agent Suite v1`) уже проведён и зафиксирован. При желании добавить индустриальный срез: **`Harbor` + `Terminal-Bench 2.0` (10–15 задач, Docker `-n 1`, лимит 2–4 GB)** или **`SWE-bench Verified/Lite`**, либо проверить влияние `--prompt-cache-size 1` на `MLX + opencode` и `enable_thinking=false` / `reasoning_effort=low` на таймауты.
 
-2. **Исследование `meta-models/Muse-Glimmer-1.5-30B` (сравнение квантизаций и движков)**
-   - Источник: [meta-models/Muse-Glimmer-1.5-30B](https://huggingface.co/meta-models/Muse-Glimmer-1.5-30B) (Apache 2.0, `30B`, архитектура `muse_glimmer`).
-   - Сравнить разные квантизации GGUF (`unsloth/Muse-Glimmer-1.5-30B-GGUF`, `meta-models/Muse-Glimmer-1.5-30B-GGUF`, `ggml-org/Muse-Glimmer-1.5-30B-GGUF` — например, `Q4_K_M` / `UD-Q4_K_XL` vs `Q6_K` / `Q8_0`) и MLX (`mlx-community/Muse-Glimmer-1.5-30B-MLX-4bit` / `oQ4e`).
-   - Прогнать `llama-bench` / `mlx_lm.benchmark`, [bench-http-api.py](./configs/bench-http-api.py), [eval-quality-suite.py](./configs/eval-quality-suite.py) и агентский бенч на `opencode` / `pi`.
-   - *Артефакт на выходе:* карточка модели `models/muse-glimmer-1.5-30b.md`, отчёт сравнения квантов и движков в `benchmarks/` + сырые артефакты и `reproduce.md`.
+2. **Дополнительные проверки `meta-models/Muse-Glimmer-1.5-30B` (опционально)**
+   - Базовое сравнение GGUF-квантов (`INT4-Q4_K`, `UD-Q4_K_XL`, `UD-Q6_K_XL` + `DFlash-2`), `Eval Suite v1` и `Agent Suite v1` (`pi`) завершены. При желании: сравнить с **MLX** (`mlx-community/Muse-Glimmer-1.5-30B-MLX-4bit` / `oQ4e` через `mlx-vlm`), прогнать `Eval Suite v1` на `UD-Q4_K_XL` и `Agent Suite v1` на `opencode`, а также проверить `temperature=1.0` / `reasoning_effort=medium`.
 
 3. **Исследование линейки `Gemma` и других моделей под 48 GB Unified Memory**
    - **`Gemma 4`:** `google/gemma-4-26B-A4B-it` (MoE 26B / 4B активных — `unsloth/gemma-4-26B-A4B-it-GGUF`) и `google/gemma-4-31B-it` (dense 31B — прямое сравнение dense vs MoE по скорости, памяти и агентскому качеству на 48 GB).
@@ -65,6 +64,10 @@
 
 7. **Тюнинг памяти macOS (`iogpu.wired_limit_mb`, опционально)**
    - Проверить влияние `iogpu.wired_limit_mb` (например, `40960`) на стабильность плотных моделей >35–40 GiB (актуально для `Q8_0` 30B или dense 31B моделей).
+
+8. **Повторный прогон лидеров с замером питания, CPU/GPU и температуры**
+   - Перепрогнать всех лидеров исследования (после отбора лучших связок «модель × движок × квант») с одновременной телеметрией энергопотребления, загрузки процессора/GPU и нагрева: мощность пакета (`CPU` / `GPU` / `ANE` W, `J/token`), загрузка CPU/GPU, thermal pressure и температура (например, через `powermetrics` / системные сенсоры macOS).
+   - *Артефакт на выходе:* сравнительный отчёт энергоэффективности и нагрева в `benchmarks/` + сырые артефакты и `reproduce.md`.
 
 ---
 
@@ -93,3 +96,4 @@
 | 2026-12-20 | Принять трёхдвижковый стек по задачам: `Strata` (скорость и `128K` на `Qwen4`), `MLX` (быстрые MLX-модели без перепаковки), `llama.cpp` (универсальный релизный GGUF-стандарт) | `Strata` с `--mmap-experts --expert-cache 64 --ple-io direct --kv int8` + `STRATA_CACHE_MESSAGE_BOUNDARY=1` обошла оба движка на `Qwen4-35B-A3B` (`1 855 t/s` prefill, `64–72 t/s` decode, `66K` @ `1 760 / 64.3 t/s` с `9.1 GiB` свободной VRAM); `llama.cpp` и `MLX` остаются универсальными для моделей без кастомной геометрии `Strata` |
 | 2026-12-20 | Зафиксировать `opencode` (`v2.6.4`) и `pi` (`v1.5.2`) как дефолтные харнессы для агентских бенчмарков | Оба CLI-агента уже установлены локально, работают с локальным OpenAI/Anthropic API и позволяют честно сравнивать связки «модель × бекенд × агент» на реальных задачах с tool-calling и prefix cache |
 | 2026-12-21 | Рекомендовать `pi` + `Strata` (или `llama-server`) дефолтной связкой для локальной агентской работы на 48 GB | По итогам `Agent Suite v1` (`6` задач × `3` бекенда × `2` харнесса) `pi` в `3.0–5.1x` быстрее `opencode` (промпт `~1.5K` vs `~9.3K` tok); `Strata` — единственный бекенд с `12/12` и `0` таймаутов, `llama-server + pi` — лучший wall-clock (`123.86s`, `6/6`) и cache hit rate (`87.4–93.3%`), а `MLX + opencode` с `--prompt-cache-size 4` уходит в `+2.2 GB` swap |
+| 2026-12-21 | Для `Muse-Glimmer-1.5-30B` на 48 GB всегда включать **DFlash-2** и использовать `UD-Q6_K_XL` как основной квант | DFlash-2 (`1.9 GB`) совместим со всеми 3 квантами и превращает `UD-Q6_K_XL` из `9.9 t/s` в `24.7 t/s` avg (`46.8 t/s` пик) при `+2.2 GiB` RSS; `UD-Q6_K_XL` даёт `15/16` (`6/6` кодинг) и `6/6` (`0` tool errors) в `Agent Suite v1` всего на ~19% медленнее 4-битного `INT4-Q4_K` (`14/16`). Для максимальной скорости агентов основным выбором остаётся MoE `Qwen4-35B-A3B` (`3.5–3.9×` быстрее по wall-clock) |
