@@ -17,7 +17,8 @@
   - [x] Расширение пула моделей (`llama.cpp 1.2.0`): **`Gemma 4 26B-A4B-it`**, **`Gemma 4 31B-it` (+ MTP)**, **`Inkling-2-Mini`** и **`Qwen3.6-35B-A3B`**.
   - [x] **SSD-стриминг `Strata` (>48 GB):** `Qwen3.8-Flash-Next Gyro-S` (`58.5 GB`, `0 MB` swap, `31–35 t/s`, `13/16`, `6/6` в `pi`).
   - [x] **Пресеты и гайды (`configs/` + `workflows/`):** `serve-strata-qwen4.sh`, `serve-llama-preset.sh`, `serve-mlx-qwen4.sh`, `workflows/local-coding-agents.md`.
-  - [ ] Опционально: `Muse-Glimmer-1.5-30B` на MLX (`mlx-vlm`) и замеры питания/CPU/GPU/температуры для лидеров.
+  - [x] **Питание, CPU/GPU и температура лидеров (без `sudo`):** `libIOReport` (`GPU Energy nJ`) + `CPU/GPU Stats` + `IOHID` (`PMU tdie*`, `NAND CH0`).
+  - [ ] Опционально: `Muse-Glimmer-1.5-30B` на MLX (`mlx-vlm`).
   - [ ] Опционально: `Harbor` + фиксированный срез `Terminal-Bench 2.0` / `SWE-bench` (Docker `-n 1`).
 
 ---
@@ -41,6 +42,7 @@
 | 2026-12-22 | `Gemma 4 26B-A4B-it` + **MTP** (`461.8 MB`, `llama.cpp 1.2.0`) | Рекорд скорости среди MoE на `llama-server`: `short` `53.9 →` **`95.4 t/s`** (пик **`101.0`**, warmup `108.3`), `4K` **`79.9 t/s`** (`1 575 t/s` pp), `17K` `55–64 t/s`, RSS `17.3–19.8 GiB` (`+0.3 GiB`), `0 MB` swap; `Eval`: `10/16` (2× быстрее, те же 6× `length`); `pi`: **`6/6`** за **`288.16s`** (−25%) | Артефакты: [gemma-4-26b-a4b-ud-q4kxl-mtp/](./benchmarks/artifacts/2026-12-22-model-pool/gemma-4-26b-a4b-ud-q4kxl-mtp/) |
 | 2026-12-22 | **SSD-стриминг `Strata`** (`flash_next`) на `Qwen3.8-Flash-Next Gyro-S` (`58.5 GB`) | **`STRATA_METAL_STREAM=1`** (без `--spec 2` и `--expert-cache 64`) работает без сбоев и **без свопа**: `short` `31.4 t/s`, `4K–16K` **`710–712 t/s` prefill / `33.1–33.4 t/s` decode**, warm `612 ms` (`37.4×`); `Eval`: **`13/16 (81.2%)`** (0 обрезок!); `pi`: **`6/6`** за **`452.73s`** (`2` errs, быстрее dense 30B/31B) | Модель: [qwen3.8-flash-next-gyro-s.md](./models/qwen3.8-flash-next-gyro-s.md)<br>Отчёт: [2026-12-22-strata-ssd-streaming-gyro-s.md](./benchmarks/2026-12-22-strata-ssd-streaming-gyro-s.md)<br>Артефакты: [artifacts/2026-12-22-strata-gyro-s/](./benchmarks/artifacts/2026-12-22-strata-gyro-s/) |
 | 2026-12-22 | Оформлены переносимые пресеты запуска (`configs/`) и гайд агентов (`workflows/`) | Добавлены офлайн-скрипты `serve-strata-qwen4.sh`, `serve-llama-preset.sh`, `serve-mlx-qwen4.sh` и гайд подключения `pi` / `opencode` | [configs/](./configs/), [local-coding-agents.md](./workflows/local-coding-agents.md) |
+| 2026-12-22 | Замер питания GPU, CPU/GPU-активности и температуры 7 лидеров (без `sudo`) | `bench-power-telemetry.py` (`libIOReport` `GPU Energy nJ` + `IOHID`). MoE в **`4–10×` экономичнее dense**: decode **`0.197–0.383`** vs `1.482–1.901 J/tok`, prefill **`20.6–41.8`** vs `121.2–158.0 J/1K`; лидеры — `MLX` (`11.8 W`, `0.197 J/tok`), `Strata` (`0.290 J/tok`, `3.68 tok/s/W`), `Gyro-S` SSD (`9.2 W` decode, `NAND max 33°C`, пик `69.3 W` prefill); макс. нагрев `Gemma 4 31B MTP` (`72.0°C`); `swap_delta = 0.0 MB` у всех | Скрипт: [bench-power-telemetry.py](./configs/bench-power-telemetry.py)<br>Отчёт: [2026-12-22-power-and-telemetry-leaders.md](./benchmarks/2026-12-22-power-and-telemetry-leaders.md)<br>Артефакты: [artifacts/2026-12-22-power-telemetry/](./benchmarks/artifacts/2026-12-22-power-telemetry/) |
 
 ---
 
@@ -52,29 +54,15 @@
 2. **Дополнительные проверки `meta-models/Muse-Glimmer-1.5-30B` (опционально)**
    - Базовое сравнение GGUF-квантов (`INT4-Q4_K`, `UD-Q4_K_XL`, `UD-Q6_K_XL` + `DFlash-2`), `Eval Suite v1` и `Agent Suite v1` (`pi` + `opencode`: **`12/12`, `0/102` tool errors**) завершены. При желании: сравнить с **MLX** (`mlx-community/Muse-Glimmer-1.5-30B-MLX-4bit` / `oQ4e` через `mlx-vlm`), прогнать `Eval Suite v1` на `UD-Q4_K_XL`, а также проверить `temperature=1.0` / `reasoning_effort=medium`.
 
-3. **Исследование линейки `Gemma` и других моделей под 48 GB Unified Memory**
-   - **`Gemma 4`:** `google/gemma-4-26B-A4B-it` (MoE 26B / 4B активных — `unsloth/gemma-4-26B-A4B-it-GGUF`) и `google/gemma-4-31B-it` (dense 31B — прямое сравнение dense vs MoE по скорости, памяти и агентскому качеству на 48 GB).
-   - **Другие кандидаты под 48 GB:** сравнить на той же линейке (HTTP API + `Eval Suite v1` + агентские задачи `opencode`/`pi`) перспективные локальные модели кодинга/агентов (например, `Inkling-2-Mini`, `Qwen3.6-35B-A3B` / `Qwen3.8-Flash-Next` и др.).
-   - *Артефакт на выходе:* карточки моделей в `models/`, сводные сравнения в `benchmarks/` + сырые артефакты и `reproduce.md`.
-
-4. **Тест SSD-стриминга экспертов `Strata` на модели крупнее 48 GB Unified Memory**
-   - Проверить реальную скорость (`pp`/`tg`), `vm.swapusage` и качество (`eval-quality-suite.py` + агентские задачи) при запуске крупной MoE-модели >48 GB (например, `Qwen3.8-Flash-Next` или `Tencent Hy4-Flash`) в режиме `STRATA_METAL_STREAM=1` с `--mmap-experts` и experts-копией на внутреннем SSD.
-   - *Артефакт на выходе:* отчёт в `benchmarks/YYYY-MM-DD-strata-ssd-streaming.md`, карточка модели в `models/` + сырые артефакты и `reproduce.md`.
-
-5. **Интеграция локального API в рабочие флоу (`workflows/` и `configs/`)**
-   - Оформить переносимые скрипты запуска выбранных пресетов (`Strata` / `MLX` / `llama-server`) в `configs/` и практические гайды подключения локального `127.0.0.1:8080` к `opencode` и `pi` в `workflows/` (OpenAI + Anthropic `/v1/messages` API, управление `reasoning_effort` / `enable_thinking`, настройка prefix cache).
-   - *Артефакт на выходе:* скрипты в `configs/` и сценарии в `workflows/`.
-
-6. **Дополнительная проверка качества `Strata` и длинных eval-наборов (опционально)**
+3. **Дополнительная проверка качества `Strata` и длинных eval-наборов (опционально)**
    - Прогнать [eval-quality-suite.py](./configs/eval-quality-suite.py) против `Strata` (в т.ч. с `enable_thinking=false` / `reasoning_effort=low` для измерения скорости без overthinking) и при желании сравнить с общепринятыми тестами (`llama-perplexity`, `IFEval` через `lm-evaluation-harness`).
    - *Артефакт на выходе:* сравнительный отчёт в `benchmarks/` + артефакты и `reproduce.md`.
 
-7. **Тюнинг памяти macOS (`iogpu.wired_limit_mb`, опционально)**
+4. **Тюнинг памяти macOS (`iogpu.wired_limit_mb`, опционально)**
    - Проверить влияние `iogpu.wired_limit_mb` (например, `40960`) на стабильность плотных моделей >35–40 GiB (актуально для `Q8_0` 30B или dense 31B моделей).
 
-8. **Повторный прогон лидеров с замером питания, CPU/GPU и температуры**
-   - Перепрогнать всех лидеров исследования (после отбора лучших связок «модель × движок × квант») с одновременной телеметрией энергопотребления, загрузки процессора/GPU и нагрева: мощность пакета (`CPU` / `GPU` / `ANE` W, `J/token`), загрузка CPU/GPU, thermal pressure и температура (например, через `powermetrics` / системные сенсоры macOS).
-   - *Артефакт на выходе:* сравнительный отчёт энергоэффективности и нагрева в `benchmarks/` + сырые артефакты и `reproduce.md`.
+5. **Полный пакет питания через `sudo powermetrics` (опционально)**
+   - При необходимости дополнить GPU-телеметрию ([2026-12-22-power-and-telemetry-leaders.md](./benchmarks/2026-12-22-power-and-telemetry-leaders.md)) каналами `CPU` / `ANE` / `DRAM` (на macOS 26.6 они обновляются только под `root`).
 
 ---
 

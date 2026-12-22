@@ -17,6 +17,11 @@
 | **Dense с короткими рассуждениями** | **`Gemma 4 31B-it` (`UD-Q4_K_XL` + `MTP`)** | MTP **`1.7–2.5×`**, `13/16`, `6/6` в `pi` (`1` err), RSS до `30.2 GiB` |
 | **Чего избегать** | `Qwen3.6-35B-A3B`, `MLX + opencode`, `Inkling-2-Mini` на `16K` | Overthinking (`8/16`, `5/6`), `+2.2 GB` swap у `MLX + opencode`, `60 t/s` prefill на `15K` у `Inkling` |
 
+**Питание и температура GPU ([отчёт](./benchmarks/2026-12-22-power-and-telemetry-leaders.md), без `sudo`):**
+- MoE в **`4–10×` экономичнее dense**: `0.197–0.383` vs `1.482–1.901 J/tok` на `decode` (`20.6–41.8` vs `121.2–158.0 J/1K` на `prefill`).
+- Лидеры на `Qwen4-35B-A3B`: **`MLX`** (`11.8 W`, `0.197 J/tok`) и **`Strata`** (`0.290 J/tok`, `3.68 tok/s/W`); **`Gemma 4 26B MTP`** — самая холодная (`38.2/40.9°C`).
+- **`Gyro-S` SSD-стриминг:** **`9.2 W`** на `decode`, `NAND` до **`33.0°C`**; пиковый нагрев — **`Gemma 4 31B MTP`** (`72.0°C` на `16K` prefill).
+
 Готовые офлайн-скрипты запуска лежат в [`configs/`](./configs/), гайд по подключению `pi` и `opencode` — в [`workflows/local-coding-agents.md`](./workflows/local-coding-agents.md).
 
 ## Структура проекта
