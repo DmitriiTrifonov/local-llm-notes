@@ -22,7 +22,8 @@ tags: [summary, research, llama-cpp, mlx, strata, qwen4]
 | **Дефолт на каждый день (агенты + кодинг)** | **`Qwen4-35B-A3B` (`UD-Q4_K_XL`) + `pi v1.5.2`** на **`Strata`** *(или `llama-server`)* | Лучший баланс всего: **`15/16`**, **`12/12` (`Strata`)**, **`123.86–137.24s`** в `pi`, `0 MB` swap, нет просадки на длинном контексте |
 | **Максимум скорости и `64K–128K` контекст** | **`Qwen4-35B-A3B` (`UD-Q4_K_XL`) + `Strata 0.1.85-metal`** | Prefill **`1 855 t/s` @ 16K** / `1 760 t/s` @ 66K, decode **`64–72 t/s`**, **`9.1–11.4 GiB`** свободной Metal VRAM |
 | **Минимум ошибок tool-calling (качество > скорость)** | **`Muse-Glimmer-1.5-30B` (`UD-Q6_K_XL` + `DFlash-2`) + `llama-server`** | **`15/16`** (`coding 6/6`) и **`12/12` с `0/102` tool errors** (`pi` + `opencode`), `0 MB` swap; но в `3.5–3.9×` медленнее `Qwen4` в `pi` |
-| **Минимальный след в памяти на `32K`** | **`Gemma 4 26B-A4B-it` (`UD-Q4_K_XL`) + `llama-server`** | Всего **`16.9–19.5 GiB` RSS**, `42–54 t/s`, `6/6` в `pi` (`382.46s`, `0 MB` swap), но в thinking-режиме нужен `max_tokens > 4096` |
+| **Самый быстрый лёгкий MoE (`17–20 GiB` RSS)** | **`Gemma 4 26B-A4B-it` (`UD-Q4_K_XL` + `MTP`) + `llama-server`** | **`95.4 t/s` (`short`, пик `101 t/s`)**, **`1 575 t/s`** @ `4K`, `17.3–19.8 GiB` RSS, **`6/6`** в `pi` (`288.16s`), `0 MB` swap |
+| **Запуск модели >48 GB (SSD-стриминг)** | **`Qwen3.8-Flash-Next Gyro-S` (`58.5 GB`) + `Strata` (`STRATA_METAL_STREAM=1`)** | **`31–35 t/s` decode**, `712 t/s` prefill @ `16K`, **`13/16`** (0 обрезок), **`6/6`** в `pi` (`452.73s`, `2` errs), **`0 MB` swap** |
 | **Лучшая dense-модель с короткими рассуждениями** | **`Gemma 4 31B-it` (`UD-Q4_K_XL` + `MTP`) + `llama-server`** | MTP ускоряет в `1.7–2.5×`, **`13/16`**, **`6/6`** в `pi` (всего `1` err), но RSS до `30.2 GiB` |
 | **Лучшая экономичность шагов (только короткий контекст)** | **`Inkling-2-Mini` (`IQ4_NL`) + `llama-server`** | **`14/16`** (0 неверных ответов) и рекордные **`36` turns / `32` tools** в `pi`, но на `15.3K` cold падает до **`60.1 t/s` (`TTFT = 254.6s`)** |
 | **Не выбирать** | `Qwen3.6-35B-A3B` (`UD-Q4_K_XL`), `MLX + opencode` (`--prompt-cache-size 4`) | `Qwen3.6` быстрая (`64.7 t/s`), но тонет в overthinking (`8/16`) и ошибается в `pi` (`5/6`, `14` errs). `MLX + opencode` уходит в `+2.2 GB` swap и `3` таймаута |
@@ -35,7 +36,9 @@ tags: [summary, research, llama-cpp, mlx, strata, qwen4]
 | **`Qwen4-35B-A3B` × `llama-server`** (`UD-Q4_K_XL`, `q8_0 KV`) | **`15/16 (93.8%)`** | **`6/6`**, **`123.86s`** | `5/6`–`6/6`* | `~960–1 010` / `52.4 t/s` | `53.4 t/s` | `27.4 GiB` / **`0 MB`** |
 | **`Qwen4-35B-A3B` × `MLX`** (`4bit-text`, PR `#2140`) | **`15/16 (93.8%)`** | `5/6`, `262.04s` | `3` таймаута, `877.91s` | `~1 560` / `54.8 t/s` | **`61.7 t/s`** | `30.0 GiB` / **`+2.2 GB` (opencode)** |
 | **`Muse-Glimmer-1.5-30B` × `llama-server`** (`UD-Q6_K_XL` + `DFlash-2`) | **`15/16 (93.8%)`** | **`6/6`**, `486.98s`, **`0` errs** | **`6/6`**, `1 021.89s`, **`0` errs** | — / `24.7 t/s` avg | пик `46.8 t/s` | `+2.2 GiB` drafter / **`0 MB`** |
-| **`Gemma 4 26B-A4B-it` × `llama-server`** (`UD-Q4_K_XL`, `q8_0 KV`) | `10/16 (62.5%)`† | **`6/6`**, `382.46s`, `5` errs | *не прогон.* | `1 195` / `42.3 t/s` | `53.9 t/s` | **`16.9–19.5 GiB`** / **`0 MB`** |
+| **`Gemma 4 26B-A4B-it` × `llama-server`** (`UD-Q4_K_XL` + `MTP`, `q8_0 KV`) | `10/16 (62.5%)`† | **`6/6`**, `288.16s`, `7` errs | *не прогон.* | `1 380` / `55–64 t/s` | **`95.4 t/s`** | **`17.3–19.8 GiB`** / **`0 MB`** |
+| **`Gemma 4 26B-A4B-it` × `llama-server`** (`UD-Q4_K_XL`, без MTP) | `10/16 (62.5%)`† | **`6/6`**, `382.46s`, `5` errs | *не прогон.* | `1 195` / `42.3 t/s` | `53.9 t/s` | `16.9–19.5 GiB` / **`0 MB`** |
+| **`Qwen3.8-Flash-Next Gyro-S` × `Strata`** (`58.5 GB`, `STRATA_METAL_STREAM=1`) | `13/16 (81.2%)` | **`6/6`**, `452.73s`, `2` errs | *не прогон.* | `712` / `33.4 t/s` | `31.4 t/s` | *SSD-stream* / **`0 MB`** |
 | **`Gemma 4 31B-it` × `llama-server`** (`UD-Q4_K_XL` + `MTP`, `q8_0 KV`) | `13/16 (81.2%)` | **`6/6`**, `502.30s`, **`1` err** | *не прогон.* | `261` / `17.2 t/s` | `29.3 t/s` | `20.8–30.2 GiB` / `1.5→6.8G` |
 | **`Inkling-2-Mini` × `llama-server`** (`IQ4_NL`, `q8_0 KV`) | **`14/16 (87.5%)`** | **`6/6`**, `802.06s`, **`36` turns** | *не прогон.* | `60.1` / `8.0 t/s` | `19.7 t/s` | `17.5–20.2 GiB` / **`0 MB`** |
 | **`Qwen3.6-35B-A3B` × `llama-server`** (`UD-Q4_K_XL`, `q8_0 KV`) | `8/16 (50.0%)`† | `5/6`, `262.80s`, `14` errs | *не прогон.* | `1 339` / `52.3 t/s` | **`64.7 t/s`** | `21.7–23.9 GiB` / **`0 MB`** |
@@ -187,6 +190,18 @@ llama-server \
 
 - **Вывод по пулу:** **`Qwen4-35B-A3B`** (`Strata` / `llama-server`) остаётся лучшим универсальным выбором на 48 GB (максимум скорости без просадки + `15/16` + `123.86s` в `pi`). **`Qwen3.6-35B-A3B`** даже быстрее на `llama-server` (`64.7 t/s` short, `1 339 t/s` @ 16K), но тонет в overthinking (`8/16`) и ошибается в `pi` (`5/6`, `14` errs) — огромный шаг вперёд у `Qwen4`. Для dense **`Gemma 4 31B-it`** drafter **MTP (`514.7 MB`)** обязателен (ускоряет в **`1.7–2.5×`**, `13/16`, всего `1` tool error в `pi`). **`Gemma 4 26B-A4B-it`** — самая лёгкая (`16.9–19.5 GiB`, `42–54 t/s`, `6/6` за `382.46s`), но требует большего лимита `max_tokens`. **`Inkling-2-Mini`** показала отличное качество (`14/16`, рекордные `36` turns в `pi`), но на `15.3K` cold prompt в `llama.cpp 1.2.0` проседает до `60.1 t/s` prefill (`TTFT = 254.6s`).
 - Подробнее: [2026-12-22-model-pool-gemma4-and-inkling2.md](./benchmarks/2026-12-22-model-pool-gemma4-and-inkling2.md).
+
+### `Gemma 4 26B-A4B-it` + MTP (`461.8 MB`, `llama.cpp 1.2.0`)
+
+- **Рекорд скорости MoE на `llama-server`:** `short` `53.9 →` **`95.4 t/s`** (пик **`101.0 t/s`**, warmup **`108.3 t/s`**), `4K`: **`79.9 t/s`** (`1 575 t/s` pp), `17K`: **`55–64 t/s`**, RSS `17.3–19.8 GiB` (`+0.3 GiB`), `0 MB` swap.
+- **`Eval Suite v1`:** `10/16` (те же 6× `finish=length` на `4096` tok, но **~2× быстрее**); **`Agent Suite v1` (`pi`):** **`6/6`** за **`288.16s`** (−25% к времени без MTP, `swap_d ≤ 0`).
+- Артефакты: [gemma-4-26b-a4b-ud-q4kxl-mtp/](./benchmarks/artifacts/2026-12-22-model-pool/gemma-4-26b-a4b-ud-q4kxl-mtp/).
+
+### SSD-стриминг `Strata` (>48 GB): `Qwen3.8-Flash-Next Gyro-S` (`58.5 GB`)
+
+- **`STRATA_METAL_STREAM=1`** (без `--spec 2` и `--expert-cache 64`) работает **без свопа** (`0.0 MB` нового): `short` `31.4 t/s`, `4K–16K` **`710–712 t/s` prefill / `33.1–33.4 t/s` decode**, prefix cache `37.4×` (`612 ms`).
+- **`Eval Suite v1`:** **`13/16 (81.2%)`** (**0 обрезок `finish=length`**); **`Agent Suite v1` (`pi`):** **`6/6`** за **`452.73s`** (`53` turns, `49` tools, `2` errs, `swap_d ≤ 0`).
+- Подробнее: [2026-12-22-strata-ssd-streaming-gyro-s.md](./benchmarks/2026-12-22-strata-ssd-streaming-gyro-s.md) и карточка [models/qwen3.8-flash-next-gyro-s.md](./models/qwen3.8-flash-next-gyro-s.md).
 
 ## 7. Что дальше
 

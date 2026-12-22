@@ -1,0 +1,73 @@
+#!/usr/bin/env bash
+# Переносимый офлайн-запуск llama-server (1.2.0+) с проверенными пресетами под 48 GB Unified Memory.
+# Использование:
+#   ./configs/serve-llama-preset.sh <preset> [PORT] [CTX]
+# Пресеты:
+#   qwen4          — Qwen4-35B-A3B UD-Q4_K_XL (дефолт на каждый день, 15/16, 6/6 pi)
+#   muse-q6        — Muse-Glimmer-1.5-30B UD-Q6_K_XL + DFlash-2 (15/16, 0/102 tool errors)
+#   gemma4-26b-mtp — Gemma 4 26B-A4B-it UD-Q4_K_XL + MTP (лёгкий RSS, до ~95-101 t/s)
+#   gemma4-31b-mtp — Gemma 4 31B-it UD-Q4_K_XL + MTP (dense, 13/16, 1 err в pi)
+set -euo pipefail
+
+PRESET="${1:-qwen4}"
+PORT="${2:-8080}"
+CTX="${3:-32768}"
+HF_HUB="${HF_HUB_CACHE:-$HOME/.cache/huggingface/hub}"
+
+latest_file() {
+  local pattern="$1"
+  local found
+  found=$(ls -t $pattern 2>/dev/null | head -n 1 || true)
+  if [ -z "$found" ]; then
+    echo "Ошибка: не найден файл по шаблону: $pattern" >&2
+    exit 1
+  fi
+  echo "$found"
+}
+
+export HF_HUB_OFFLINE=1
+export HF_HUB_DISABLE_TELEMETRY=1
+
+EXTRA_ARGS=()
+MODEL_PATH=""
+
+case "$PRESET" in
+  qwen4)
+    MODEL_PATH="$(latest_file "$HF_HUB/models--unsloth--Qwen4-35B-A3B-GGUF/snapshots/*/UD-Q4_K_XL/Qwen4-35B-A3B-UD-Q4_K_XL-00001-of-00002.gguf")"
+    EXTRA_ARGS+=(--no-mmproj)
+    ;;
+  muse-q6)
+    MODEL_PATH="$(latest_file "$HF_HUB/models--unsloth--Muse-Glimmer-1.5-30B-GGUF/snapshots/*/Muse-Glimmer-1.5-30B-UD-Q6_K_XL.gguf")"
+    DRAFT_PATH="$(latest_file "$HF_HUB/models--meta-models--Muse-Glimmer-1.5-30B-GGUF/snapshots/*/dflash-Muse-Glimmer-1.5-30B-INT4-Q4_K.gguf")"
+    EXTRA_ARGS+=(--model-draft "$DRAFT_PATH" --spec-type draft-dflash2 --spec-draft-n-max 15 -ngld 999)
+    ;;
+  gemma4-26b-mtp)
+    MODEL_PATH="$(latest_file "$HF_HUB/models--unsloth--gemma-4-26B-A4B-it-GGUF/snapshots/*/gemma-4-26B-A4B-it-UD-Q4_K_XL.gguf")"
+    DRAFT_PATH="$(latest_file "$HF_HUB/models--unsloth--gemma-4-26B-A4B-it-GGUF/snapshots/*/mtp-gemma-4-26B-A4B-it.gguf")"
+    EXTRA_ARGS+=(--no-mmproj --model-draft "$DRAFT_PATH" --spec-type draft-mtp -ngld 999)
+    ;;
+  gemma4-31b-mtp)
+    MODEL_PATH="$(latest_file "$HF_HUB/models--unsloth--gemma-4-31B-it-GGUF/snapshots/*/gemma-4-31B-it-UD-Q4_K_XL.gguf")"
+    DRAFT_PATH="$(latest_file "$HF_HUB/models--unsloth--gemma-4-31B-it-GGUF/snapshots/*/mtp-gemma-4-31B-it.gguf")"
+    EXTRA_ARGS+=(--no-mmproj --model-draft "$DRAFT_PATH" --spec-type draft-mtp -ngld 999)
+    ;;
+  *)
+    echo "Неизвестный пресет: $PRESET" >&2
+    echo "Доступные: qwen4 | muse-q6 | gemma4-26b-mtp | gemma4-31b-mtp" >&2
+    exit 1
+    ;;
+esac
+
+exec llama-server \
+  -m "$MODEL_PATH" \
+  --offline \
+  --host 127.0.0.1 \
+  --port "$PORT" \
+  -ngl 99 \
+  -c "$CTX" \
+  -np 1 \
+  -fa on \
+  -ctk q8_0 \
+  -ctv q8_0 \
+  --metrics \
+  "${EXTRA_ARGS[@]}"
