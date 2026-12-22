@@ -3,7 +3,7 @@
 - **Железо:** Apple M5 Pro (18 CPU / 20 GPU, Metal 4), 48 GB Unified Memory (`recommendedMaxWorkingSetSize = 40 200.90 MB`)
 - **Движок:** `llama.cpp 1.2.0` (build `13368`, commit `7b923e60a`, Homebrew)
 - **Окружение:** полностью офлайн (`--offline --host 127.0.0.1 --port 8080`)
-- **Состояние пула:** `Qwen3.6-35B-A3B-UD-Q4_K_XL.gguf` скачана, но прогон отложен (свободного места на диске после всех загрузок — `318 GiB`).
+- **Состояние пула:** все 4 модели (`Gemma 4 26B-A4B-it`, `Gemma 4 31B-it`, `Inkling-2-Mini`, `Qwen3.6-35B-A3B`) прогнаны (свободно `318 GiB`).
 
 ## 1. Загрузка моделей
 
@@ -57,6 +57,11 @@ llama-server -m "$G31_DIR/gemma-4-31B-it-UD-Q4_K_XL.gguf" \
 
 # Inkling-2-Mini (IQ4_NL)
 llama-server -m "$INK_DIR/Inkling-2-Mini-IQ4_NL.gguf" \
+  --offline --host 127.0.0.1 --port 8080 \
+  -ngl 99 -c 32768 -np 1 -fa on -ctk q8_0 -ctv q8_0 --no-mmproj --metrics
+
+# Qwen3.6-35B-A3B (UD-Q4_K_XL)
+llama-server -m "$Q36_DIR/Qwen3.6-35B-A3B-UD-Q4_K_XL.gguf" \
   --offline --host 127.0.0.1 --port 8080 \
   -ngl 99 -c 32768 -np 1 -fa on -ctk q8_0 -ctv q8_0 --no-mmproj --metrics
 ```

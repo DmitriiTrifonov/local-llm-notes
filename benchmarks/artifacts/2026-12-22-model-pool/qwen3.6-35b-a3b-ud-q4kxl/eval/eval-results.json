@@ -1,0 +1,249 @@
+{
+  "meta": {
+    "started_at": "2026-12-22T16:16:31+03:00",
+    "finished_at": "2026-12-22T16:29:22+03:00",
+    "engine_label": "llama-server 1.2.0 — Qwen3.6-35B-A3B-UD-Q4_K_XL (q8_0 KV, -c 32768)",
+    "base_url": "http://127.0.0.1:8080",
+    "model": "/Users/comanche_ak/.cache/huggingface/hub/models--unsloth--Qwen3.6-35B-A3B-GGUF/snapshots/a483e9e6cbd595906af30beda3187c2663a1118c/Qwen3.6-35B-A3B-UD-Q4_K_XL.gguf",
+    "max_tokens": 4096,
+    "temperature": 0.0,
+    "disable_thinking": false
+  },
+  "overall": {
+    "passed": 8,
+    "total": 16,
+    "pct": 50.0
+  },
+  "by_category": {
+    "coding": {
+      "passed": 2,
+      "total": 6,
+      "pct": 33.3
+    },
+    "ifeval": {
+      "passed": 3,
+      "total": 4,
+      "pct": 75.0
+    },
+    "math_logic": {
+      "passed": 1,
+      "total": 4,
+      "pct": 25.0
+    },
+    "extraction": {
+      "passed": 2,
+      "total": 2,
+      "pct": 100.0
+    }
+  },
+  "runs": [
+    {
+      "task_id": "code_lru_cache",
+      "category": "coding",
+      "passed": false,
+      "detail": "    c = LRUCache(2) |         ^^^^^^^^ | NameError: name 'LRUCache' is not defined",
+      "elapsed_ms": 70083.9,
+      "prompt_tokens": 138,
+      "completion_tokens": 4096,
+      "finish_reason": "length",
+      "reasoning_chars": 16049,
+      "content": "",
+      "reasoning_preview": "The user wants an implementation of an LRU (Least Recently Used) Cache in Python with O(1) time complexity for both `get` and `put` operations.\n\nTo achieve O(1) for both operations, I need to use a combination of a Hash Map (Dictionary in P"
+    },
+    {
+      "task_id": "code_merge_intervals",
+      "category": "coding",
+      "passed": true,
+      "detail": "ok",
+      "elapsed_ms": 60309.2,
+      "prompt_tokens": 155,
+      "completion_tokens": 3734,
+      "finish_reason": "stop",
+      "reasoning_chars": 11091,
+      "content": "```python\ndef merge_and_gaps(intervals: list[tuple[int, int]]) -> tuple[list[tuple[int, int]], list[tuple[int, int]]]:\n    if not intervals:\n        return [], []\n        \n    sorted_intervals = sorted(intervals, key=lambda x: x[0])\n    merged = [sorted_intervals[0]]\n    \n    for start, end in sorted_intervals[1:]:\n        last_start, last_end = merged[-1]\n        if start <= last_end:\n            merged[-1] = (last_start, max(last_end, end))\n        else:\n            merged.append((start, end))\n            \n    gaps = [(merged[i][1], merged[i+1][0]) for i in range(len(merged) - 1)]\n    return merged, gaps\n```",
+      "reasoning_preview": "The user wants a function `merge_and_gaps` that takes a list of intervals (tuples of integers) and returns two lists:\n1. `merged`: The merged intervals where overlapping or touching/adjacent intervals are combined.\n2. `gaps`: The gaps betwe"
+    },
+    {
+      "task_id": "code_expr_eval",
+      "category": "coding",
+      "passed": false,
+      "detail": "    got = eval_expr(expr) |           ^^^^^^^^^ | NameError: name 'eval_expr' is not defined",
+      "elapsed_ms": 64529.0,
+      "prompt_tokens": 107,
+      "completion_tokens": 4096,
+      "finish_reason": "length",
+      "reasoning_chars": 15744,
+      "content": "",
+      "reasoning_preview": "The user wants a function `eval_expr(s: str) -> float` that evaluates arithmetic expressions.\nThe expression can contain:\n- `+`, `-`, `*`, `/`\n- Parentheses `()`\n- Spaces\n- Integers and floats\n- Unary minus `-` (including cases like `--4` o"
+    },
+    {
+      "task_id": "code_topo_sort",
+      "category": "coding",
+      "passed": false,
+      "detail": "    assert lex_toposort([\"c\", \"a\", \"b\"], [(\"b\", \"a\")]) == [\"b\", \"a\", \"c\"] |            ^^^^^^^^^^^^ | NameError: name 'lex_toposort' is not defined",
+      "elapsed_ms": 66497.9,
+      "prompt_tokens": 113,
+      "completion_tokens": 4096,
+      "finish_reason": "length",
+      "reasoning_chars": 14572,
+      "content": "",
+      "reasoning_preview": "The problem asks us to implement a function `lex_toposort` that takes a list of nodes and a list of edges, and returns the lexicographically smallest topological sort of the nodes, or `None` if there's a cycle.\n\nKey requirements:\n1. Each ed"
+    },
+    {
+      "task_id": "code_bugfix_billing",
+      "category": "coding",
+      "passed": false,
+      "detail": "    assert calculate_total_cents(items, coupons) == 1800 |            ^^^^^^^^^^^^^^^^^^^^^ | NameError: name 'calculate_total_cents' is not defined",
+      "elapsed_ms": 63524.3,
+      "prompt_tokens": 300,
+      "completion_tokens": 4096,
+      "finish_reason": "length",
+      "reasoning_chars": 14586,
+      "content": "",
+      "reasoning_preview": "The user wants me to fix a buggy Python function `calculate_total_cents(items, coupons=None)` based on a specific specification.\n\nLet's analyze the specification and the buggy code:\n\n**Specification:**\n1. Do NOT mutate `items`, `coupons`, o"
+    },
+    {
+      "task_id": "code_sql_analytics",
+      "category": "coding",
+      "passed": true,
+      "detail": "ok",
+      "elapsed_ms": 51586.4,
+      "prompt_tokens": 160,
+      "completion_tokens": 3338,
+      "finish_reason": "stop",
+      "reasoning_chars": 10632,
+      "content": "WITH CustomerTotals AS (\n    SELECT\n        o.region,\n        c.name AS customer_name,\n        SUM(o.amount) AS total_amount\n    FROM orders o\n    JOIN customers c ON o.customer_id = c.id\n    WHERE c.tier = 'pro'\n      AND strftime('%Y', o.created_at) = '2026'\n    GROUP BY o.region, c.id, c.name\n),\nRanked AS (\n    SELECT\n        region,\n        customer_name,\n        total_amount,\n        ROW_NUMBER() OVER (PARTITION BY region ORDER BY total_amount DESC, customer_name ASC) as rn\n    FROM CustomerTotals\n)\nSELECT region, customer_name, total_amount\nFROM Ranked\nWHERE rn = 1\nORDER BY region ASC;",
+      "reasoning_preview": "The user wants a SQLite query to find the top customer by total amount for each region.\nConstraints:\n- Only consider orders in year '2026'.\n- Only consider customers with `tier = 'pro'`.\n- Group by region.\n- For each region, find the custom"
+    },
+    {
+      "task_id": "ifeval_strict_json",
+      "category": "ifeval",
+      "passed": true,
+      "detail": "ok",
+      "elapsed_ms": 30644.8,
+      "prompt_tokens": 151,
+      "completion_tokens": 1894,
+      "finish_reason": "stop",
+      "reasoning_chars": 5397,
+      "content": "[{\"name\":\"web-node-1\",\"cores\":4,\"ram_gb\":64,\"tags\":[\"production\",\"frontend\"]},{\"name\":\"db-node-1\",\"cores\":8,\"ram_gb\":64,\"tags\":[\"production\",\"database\"]},{\"name\":\"cache-node-1\",\"cores\":16,\"ram_gb\":64,\"tags\":[\"production\",\"caching\"]}]",
+      "reasoning_preview": "Thinking Process:\n1.  **Analyze User Input:**\n   - Output format: Raw valid JSON array ONLY. No markdown fences, no prose.\n   - Exactly 3 server objects.\n   - Each object must have exactly 4 keys: `name` (non-empty string), `cores` (integer"
+    },
+    {
+      "task_id": "ifeval_russian_constraints",
+      "category": "ifeval",
+      "passed": false,
+      "detail": "expected 5 non-empty lines (4 bullets + Итог:), got 1",
+      "elapsed_ms": 63500.3,
+      "prompt_tokens": 210,
+      "completion_tokens": 4096,
+      "finish_reason": "length",
+      "reasoning_chars": 11905,
+      "content": "- Квантование KV-кэша снижает потребление видео",
+      "reasoning_preview": "Here's a thinking process:\n\n1.  **Analyze User Input:**\n   - **Role:** Technical editor.\n   - **Task:** Write a short technical note in Russian about KV-cache quantization for local LLM running.\n   - **Constraints:**\n     1. Exactly 5 non-e"
+    },
+    {
+      "task_id": "ifeval_csv_transform",
+      "category": "ifeval",
+      "passed": true,
+      "detail": "ok",
+      "elapsed_ms": 18772.3,
+      "prompt_tokens": 152,
+      "completion_tokens": 1219,
+      "finish_reason": "stop",
+      "reasoning_chars": 2847,
+      "content": "sku,qty,unit_price,total\nGPU-02,2,1200,2400\nRAM-04,4,450,1800\nSSD-01,5,210,1050\nFAN-03,6,40,240",
+      "reasoning_preview": "Here's a thinking process:\n\n1.  **Analyze User Input:**\n   - **Input Data:** Order notes with items, quantities, and unit prices.\n     - SSD-01: 5 units at 210 each\n     - FAN-03: 6 units at 40 each\n     - GPU-02: 2 units at 1200 each\n     "
+    },
+    {
+      "task_id": "ifeval_tool_call",
+      "category": "ifeval",
+      "passed": true,
+      "detail": "ok",
+      "elapsed_ms": 3910.6,
+      "prompt_tokens": 180,
+      "completion_tokens": 240,
+      "finish_reason": "stop",
+      "reasoning_chars": 623,
+      "content": "{\"tool\": \"query_metrics\", \"arguments\": {\"service\": \"auth-api\", \"metric\": \"latency_p95\", \"window_minutes\": 30, \"step_seconds\": 60}}",
+      "reasoning_preview": "The user wants to check the 95th percentile latency for the service `auth-api` over the last 30 minutes with a step of 1 minute.\n\n1.  **Identify the tool**: The request involves querying metrics (latency). The available tool is `query_metri"
+    },
+    {
+      "task_id": "math_combinatorics",
+      "category": "math_logic",
+      "passed": false,
+      "detail": "missing 'FINAL: <int>'",
+      "elapsed_ms": 65316.9,
+      "prompt_tokens": 86,
+      "completion_tokens": 4096,
+      "finish_reason": "length",
+      "reasoning_chars": 7871,
+      "content": "",
+      "reasoning_preview": "The problem asks for the number of 4-digit integers $n$ such that $1000 \\le n \\le 9999$, $n \\equiv 0 \\pmod 7$, and the sum of the digits of $n$ is 14.\n\nLet $n$ be a 4-digit integer. We can write $n$ as $d_3 d_2 d_1 d_0$ in base 10, where $d"
+    },
+    {
+      "task_id": "math_bayes",
+      "category": "math_logic",
+      "passed": false,
+      "detail": "missing 'FINAL: a/b'",
+      "elapsed_ms": 63461.7,
+      "prompt_tokens": 114,
+      "completion_tokens": 4096,
+      "finish_reason": "length",
+      "reasoning_chars": 9369,
+      "content": "",
+      "reasoning_preview": "Here's a thinking process to solve the problem:\n\n1.  **Understand the Goal:** The objective is to calculate the probability that a GPU memory chip is truly faulty given that the diagnostic test detected it as faulty (positive test result). "
+    },
+    {
+      "task_id": "logic_constraints",
+      "category": "math_logic",
+      "passed": true,
+      "detail": "ok",
+      "elapsed_ms": 36262.3,
+      "prompt_tokens": 236,
+      "completion_tokens": 2337,
+      "finish_reason": "stop",
+      "reasoning_chars": 6059,
+      "content": "{\"Алиса\": {\"engine\": \"MLX\", \"quant\": \"Q4\"}, \"Борис\": {\"engine\": \"llama.cpp\", \"quant\": \"Q8\"}, \"Вера\": {\"engine\": \"Strata\", \"quant\": \"Q6\"}, \"Глеб\": {\"engine\": \"vLLM\", \"quant\": \"Q5\"}}",
+      "reasoning_preview": "Here's a thinking process:\n\n1.  **Analyze User Input:**\n   - **Entities:** 4 Engineers (Алиса, Борис, Вера, Глеб)\n   - **Engines:** `llama.cpp`, `MLX`, `Strata`, `vLLM`\n   - **Quants:** `Q4`, `Q5`, `Q6`, `Q8`\n   - **Constraints:**\n     1. `"
+    },
+    {
+      "task_id": "logic_code_trace",
+      "category": "math_logic",
+      "passed": false,
+      "detail": "missing 'FINAL: [...]'",
+      "elapsed_ms": 62092.7,
+      "prompt_tokens": 134,
+      "completion_tokens": 4096,
+      "finish_reason": "length",
+      "reasoning_chars": 10309,
+      "content": "Here is the step-by-step trace of the code execution:\n\n1.  **`funcs = [lambda x, i=k: x + i for k in range(3)]`**\n    *   This list comprehension creates three lambda functions.\n    *   The loop variable `k` takes values",
+      "reasoning_preview": "Here's a thinking process that leads to the solution:\n\n1.  **Analyze the Request:** The user wants to know the exact output of a specific Python code snippet. The output must be in the format `FINAL: [...]`.\n\n2.  **Analyze the Code:**\n\n    "
+    },
+    {
+      "task_id": "extract_ru_spec",
+      "category": "extraction",
+      "passed": true,
+      "detail": "ok",
+      "elapsed_ms": 19749.9,
+      "prompt_tokens": 270,
+      "completion_tokens": 1216,
+      "finish_reason": "stop",
+      "reasoning_chars": 3088,
+      "content": "{\n  \"host\": \"127.0.0.1\",\n  \"port\": 8089,\n  \"ctx_size\": 65536,\n  \"kv_type\": \"q8_0\",\n  \"wired_limit_mb\": 40960\n}",
+      "reasoning_preview": "Here's a thinking process:\n\n1.  **Analyze User Input:**\n   - **Task:** Extract parameters for the target production environment from the provided text.\n   - **Constraints:** Ignore old/test values. Output ONLY a JSON object.\n   - **Required"
+    },
+    {
+      "task_id": "extract_config_diff",
+      "category": "extraction",
+      "passed": true,
+      "detail": "ok",
+      "elapsed_ms": 29644.5,
+      "prompt_tokens": 255,
+      "completion_tokens": 1923,
+      "finish_reason": "stop",
+      "reasoning_chars": 5669,
+      "content": "{\n  \"changed\": [\"cache_type_k\", \"ctx_size\", \"port\", \"threads\"],\n  \"added_in_b\": [\"no_mmproj\"],\n  \"removed_in_b\": [\"verbose\"]\n}",
+      "reasoning_preview": "Here's a thinking process:\n\n1.  **Understand the Goal**: The user wants to compare two configuration snippets (Config A and Config B) and output a JSON object with three specific keys: `changed`, `added_in_b`, and `removed_in_b`. The output"
+    }
+  ]
+}
