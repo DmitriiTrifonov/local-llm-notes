@@ -142,6 +142,21 @@ llama-server \
 - По скорости в агентском цикле уступает MoE `Qwen4-35B-A3B` (`3.5–3.9×` на `pi`, `1.6–2.5×` на `opencode`), но превосходит по дисциплине tool-calling.
 - Подробнее: [2026-12-21-muse-glimmer-1.5-30b-quants-dflash.md](./benchmarks/2026-12-21-muse-glimmer-1.5-30b-quants-dflash.md) и карточка [models/muse-glimmer-1.5-30b.md](./models/muse-glimmer-1.5-30b.md).
 
+### Расширение пула моделей (`llama.cpp 1.2.0`, `q8_0 KV`, `-c 32768`, `--no-mmproj`)
+
+| Модель (квант / режим) | Тип | `15–17K` (`pp` / `tg`) | `Short` `tg` | RSS (старт / пик) | `Eval Suite v1` | `Agent Suite v1` (`pi`, 6 задач) |
+| --- | --- | ---: | ---: | ---: | ---: | --- |
+| **`Qwen4-35B-A3B`** (`UD-Q4_K_XL`, референс) | MoE `35B/3B` | `~960–1 010` / **`52.4 t/s`** | **`53.4 t/s`** | `27.4 GiB` | **`15/16 (93.8%)`** | **`6/6`**, **`123.86s`**, `0 MB` swap |
+| **`Muse-Glimmer-1.5-30B`** (`UD-Q6_K_XL` + `DFlash-2`, референс) | Dense `27.9B` | — / `24.7 t/s` avg | пик `46.8 t/s` | `+2.2 GiB` drafter | **`15/16 (93.8%)`** | **`6/6`**, `486.98s`, **`0` errs**, `0 MB` swap |
+| **`Gemma 4 26B-A4B-it`** (`UD-Q4_K_XL`) | MoE `26B/4B` | **`1 194.8`** / `42.3 t/s` | `53.9 t/s` | **`16.9 / 19.5 GiB`** | `10/16 (62.5%)*` | **`6/6`**, `382.46s`, `5` errs, `0 MB` swap |
+| **`Gemma 4 31B-it`** (`UD-Q4_K_XL` + **MTP**) | Dense `31B` + MTP | `260.8` / `17.2 t/s` | `29.3 t/s` | `20.8 / 30.2 GiB` | `13/16 (81.2%)` | **`6/6`**, `502.30s`, **`1` err**, `swap 1.5→6.8G` |
+| **`Inkling-2-Mini`** (`IQ4_NL`) | Looped MoE `26.4B/3.4B` | **`60.1`** / **`8.0 t/s`** | `19.7 t/s` | `17.5 / 20.2 GiB` | **`14/16 (87.5%)`** | **`6/6`**, `802.06s`, **`36` turns / `32` tools**, `0 MB` swap |
+
+*\*Все 6 провалов `Gemma 4 26B-A4B-it` — обрезка `finish=length` на `4096` tok (overthinking).*
+
+- **Вывод по пулу:** **`Qwen4-35B-A3B`** (`Strata` / `llama-server`) остаётся лучшим универсальным выбором на 48 GB (максимум скорости + `15/16` + `123.86s` в `pi`). Для dense **`Gemma 4 31B-it`** drafter **MTP (`514.7 MB`)** обязателен (ускоряет в **`1.7–2.5×`**, `13/16`, всего `1` tool error в `pi`). **`Gemma 4 26B-A4B-it`** — самая лёгкая и быстрая среди новых (`16.9–19.5 GiB`, `42–54 t/s`, `6/6` за `382.46s`), но требует большего лимита `max_tokens` из-за overthinking. **`Inkling-2-Mini`** показала отличное качество (`14/16`, рекордные `36` turns в `pi`), но на `15.3K` cold prompt в `llama.cpp 1.2.0` проседает до `60.1 t/s` prefill (`TTFT = 254.6s`).
+- Подробнее: [2026-12-22-model-pool-gemma4-and-inkling2.md](./benchmarks/2026-12-22-model-pool-gemma4-and-inkling2.md).
+
 ## 7. Что дальше
 
-Следующие этапы (линейка `Gemma 4` (`26B-A4B` MoE и `31B` dense) и другие кандидаты под 48 GB, опциональное MLX-сравнение для `Muse-Glimmer-1.5-30B`, SSD-стриминг `Strata` >48 GB, интеграции в `workflows/`, замер питания/температуры лидеров и отложенный перепрогон `MLX` после релиза `qwen4_moe`) ведутся в [RESEARCH.md](./RESEARCH.md).
+Следующие этапы (`Qwen3.6-35B-A3B` уже скачана на диск, прогон отложен; опционально `Gemma 4 26B-A4B-it` с MTP / `--max-tokens 8192`, MLX-сравнение для `Muse-Glimmer-1.5-30B`, SSD-стриминг `Strata` >48 GB, интеграции в `workflows/`, замер питания/температуры лидеров и отложенный перепрогон `MLX` после релиза `qwen4_moe`) ведутся в [RESEARCH.md](./RESEARCH.md).
