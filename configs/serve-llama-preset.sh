@@ -11,7 +11,7 @@ set -euo pipefail
 
 PRESET="${1:-qwen4}"
 PORT="${2:-8080}"
-CTX="${3:-32768}"
+CTX="${3:-65536}"
 HF_HUB="${HF_HUB_CACHE:-$HOME/.cache/huggingface/hub}"
 
 latest_file() {
