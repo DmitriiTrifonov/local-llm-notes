@@ -28,7 +28,9 @@ lsof -nP -iTCP -sTCP:LISTEN -a -p "$(pgrep -f '127.0.0.1.*8080|llama-server|serv
 sysctl vm.swapusage
 ```
 
-## 3. Подключение `pi` (`v1.5.2`) — рекомендуемый харнесс
+## 3. Подключение `pi` (`v1.11.0`) — рекомендуемый харнесс
+
+*(Обновлено с `v1.5.2` 2026-12-24; прошлые замеры `Agent Suite v1` и первый прогон `ezh` выполнены на `v1.5.2`.)*
 
 По замерам [Agent Suite v1](../benchmarks/2026-12-21-agent-benchmarks-opencode-pi.md) `pi` в **`3.0–5.1×` быстрее `opencode`** (стартовый промпт `~1.5K` vs `~9.3K` tok).
 
