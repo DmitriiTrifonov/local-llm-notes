@@ -49,20 +49,25 @@
 
 ## Что делать дальше (Next / Backlog)
 
-1. **Расширение агентских бенчмарков (опционально, по запросу)**
+1. **Замеры на реальных задачах (`pi` / `opencode`)**
+   - Прогнать серию реальных рабочих задач (многошаговый рефакторинг, отладка, правка нескольких файлов) на длинных сессиях (`32K–64K–128K` контекста) и сравнить ключевые пресеты (`Strata`, `llama-server` `Qwen4-35B-A3B`, `Muse-Glimmer-1.5-30B UD-Q6_K_XL + DFlash-2`, `Gemma 4 26B/31B + MTP`).
+   - Фиксировать: wall-clock, `pp`/`tg t/s`, cache hit rate, число `tool errors`, поведение на `80–95%` от `n_ctx` (проверка раннего `eval = 1 token / 0.00 ms` / `preserving reasoning`), потребление памяти и `vm.swapusage`.
+   - *Артефакт на выходе:* отчёт в `benchmarks/YYYY-MM-DD-real-tasks.md` + сырые артефакты и `reproduce.md`.
+
+2. **Расширение агентских бенчмарков (опционально, по запросу)**
    - Базовый офлайн-набор без Docker (`Agent Suite v1`) уже проведён и зафиксирован. При желании добавить индустриальный срез: **`Harbor` + `Terminal-Bench 2.0` (10–15 задач, Docker `-n 1`, лимит 2–4 GB)** или **`SWE-bench Verified/Lite`**, либо проверить влияние `--prompt-cache-size 1` на `MLX + opencode` и `enable_thinking=false` / `reasoning_effort=low` на таймауты.
 
-2. **Дополнительные проверки `meta-models/Muse-Glimmer-1.5-30B` (опционально)**
+3. **Дополнительные проверки `meta-models/Muse-Glimmer-1.5-30B` (опционально)**
    - Базовое сравнение GGUF-квантов (`INT4-Q4_K`, `UD-Q4_K_XL`, `UD-Q6_K_XL` + `DFlash-2`), `Eval Suite v1` и `Agent Suite v1` (`pi` + `opencode`: **`12/12`, `0/102` tool errors**) завершены. При желании: сравнить с **MLX** (`mlx-community/Muse-Glimmer-1.5-30B-MLX-4bit` / `oQ4e` через `mlx-vlm`), прогнать `Eval Suite v1` на `UD-Q4_K_XL`, а также проверить `temperature=1.0` / `reasoning_effort=medium`.
 
-3. **Дополнительная проверка качества `Strata` и длинных eval-наборов (опционально)**
+4. **Дополнительная проверка качества `Strata` и длинных eval-наборов (опционально)**
    - Прогнать [eval-quality-suite.py](./configs/eval-quality-suite.py) против `Strata` (в т.ч. с `enable_thinking=false` / `reasoning_effort=low` для измерения скорости без overthinking) и при желании сравнить с общепринятыми тестами (`llama-perplexity`, `IFEval` через `lm-evaluation-harness`).
    - *Артефакт на выходе:* сравнительный отчёт в `benchmarks/` + артефакты и `reproduce.md`.
 
-4. **Тюнинг памяти macOS (`iogpu.wired_limit_mb`, опционально)**
+5. **Тюнинг памяти macOS (`iogpu.wired_limit_mb`, опционально)**
    - Проверить влияние `iogpu.wired_limit_mb` (например, `40960`) на стабильность плотных моделей >35–40 GiB (актуально для `Q8_0` 30B или dense 31B моделей).
 
-5. **Полный пакет питания через `sudo powermetrics` (опционально)**
+6. **Полный пакет питания через `sudo powermetrics` (опционально)**
    - При необходимости дополнить GPU-телеметрию ([2026-12-22-power-and-telemetry-leaders.md](./benchmarks/2026-12-22-power-and-telemetry-leaders.md)) каналами `CPU` / `ANE` / `DRAM` (на macOS 26.6 они обновляются только под `root`).
 
 ---
