@@ -1,0 +1,10 @@
+| model                          |       size |     params | backend    | threads | type_k | type_v |  fa |            test |                  t/s |
+| ------------------------------ | ---------: | ---------: | ---------- | ------: | -----: | -----: | --: | --------------: | -------------------: |
+| gpt-oss 20B MXFP4 MoE          |  11.27 GiB |    20.91 B | BLAS,MTL   |       6 |   q8_0 |   q8_0 |   1 |           pp512 |       2002.81 ± 8.73 |
+| gpt-oss 20B MXFP4 MoE          |  11.27 GiB |    20.91 B | BLAS,MTL   |       6 |   q8_0 |   q8_0 |   1 |          pp4096 |       1894.84 ± 1.25 |
+| gpt-oss 20B MXFP4 MoE          |  11.27 GiB |    20.91 B | BLAS,MTL   |       6 |   q8_0 |   q8_0 |   1 |           tg128 |         88.21 ± 0.05 |
+| gpt-oss 20B MXFP4 MoE          |  11.27 GiB |    20.91 B | BLAS,MTL   |       6 |   q8_0 |   q8_0 |   1 |  pp512 @ d16384 |       1189.43 ± 3.04 |
+| gpt-oss 20B MXFP4 MoE          |  11.27 GiB |    20.91 B | BLAS,MTL   |       6 |   q8_0 |   q8_0 |   1 | pp4096 @ d16384 |       1147.37 ± 0.27 |
+| gpt-oss 20B MXFP4 MoE          |  11.27 GiB |    20.91 B | BLAS,MTL   |       6 |   q8_0 |   q8_0 |   1 |  tg128 @ d16384 |         70.61 ± 1.66 |
+
+build: 7b923e60a (13368)

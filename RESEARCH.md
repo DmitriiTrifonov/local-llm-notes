@@ -48,6 +48,7 @@
 | 2026-12-25 | Реальная задача в `ezh` + `pi` на `Muse-Glimmer-1.5-30B UD-Q6_K_XL + DFlash-2` (`-c 65536`) + пресет `muse-q4` | **FAIL (2ч 35м 50с, `9 349.5s`)**: на контексте `30K–50K` acceptance DFlash-2 упал до **`10.1–16%`** (`6.8–8.3 t/s`, медленнее голой модели `9.9 t/s`), cold prefill `240–280 t/s` (`112–152s`), пик `50 037` tok, 2 LRU-вытеснения кэша (макс. запрос **`748.3s`** / `8 192` tok), **`+829.44 MB` swap**; добавлены `bench-ezh-pi-muse.sh`, пресет `muse-q4` и проброс TTY в `bench-ezh-pi.py` | Скрипт: [bench-ezh-pi-muse.sh](./configs/bench-ezh-pi-muse.sh)<br>Отчёт: [2026-12-25-ezh-pi-muse-q6.md](./benchmarks/2026-12-25-ezh-pi-muse-q6.md)<br>Артефакты: [artifacts/2026-12-25-ezh-pi-muse-q6/](./benchmarks/artifacts/2026-12-25-ezh-pi-muse-q6/) |
 | 2026-12-25 | Реальная задача в `ezh` + `pi` на `Muse-Glimmer-1.5-30B UD-Q4_K_XL + DFlash-2` (`-c 65536`) | **PASS** (`6ec4c8c..c1a02de`, `8` файлов, `+583/-12`): **`-216.0 MB` swap** (без роста), `79` задач / `0` отмен / `0` truncated, чистая фаза **`64м 37с`** (`50.7 min` активной LLM; с оговоркой о случайном старте на DeepSeek `~7м 13с`), `pp 305.07 t/s`, `tg 19.59` weighted / **`25.96 t/s`** median (`22.16 t/s` @ `40–50K`), DFlash-2 `acc 24.24%`, худший запрос `305.3s` | Отчёт: [2026-12-25-ezh-pi-muse-q4.md](./benchmarks/2026-12-25-ezh-pi-muse-q4.md)<br>Артефакты: [artifacts/2026-12-25-ezh-pi-muse-q4/](./benchmarks/artifacts/2026-12-25-ezh-pi-muse-q4/) |
 | 2026-12-25 | Контрольный прогон `MLX + opencode` (`--prompt-cache-size 1` vs `2` vs `4`) | **`cache=1`** полностью убрал новый swap (**`0.0 MB`** vs `+1 777.4 MB` @ `2` и `+2 235.3 MB` @ `4`), `6/6`, `875.21s`, но снизил cache hit **`86.6% → 72.7%`** (`in`: `66.1K → 180.3K`). Таймауты `240s` (`11–12.5K` out) остались даже без swap — проблема в связке модели и промпта `opencode`, а не в памяти | Отчёт: [2026-12-25-mlx-opencode-prompt-cache.md](./benchmarks/2026-12-25-mlx-opencode-prompt-cache.md)<br>Артефакты: [artifacts/2026-12-25-mlx-opencode-prompt-cache/](./benchmarks/artifacts/2026-12-25-mlx-opencode-prompt-cache/) |
+| 2026-12-25 | Тест **`gpt-oss-20b` (`MXFP4`, `11.27 GiB`)** на `llama.cpp 1.2.0` | **Очень быстрая и лёгкая:** `12.3–12.9 GiB` RSS (`swap_d ≤ 0`), `pp512` **`2 003 t/s`**, HTTP `85.3` / `74.0 t/s` @ `16K` (warm **`44.5×`**), **`Eval 15/16 (93.8%)`**, `pi`: **`6/6` за `178.75s`**, но **`17/91` ошибок инструментов** (`97` ходов). `-md eagle3-Q8_0` прироста не дал | Модель: [gpt-oss-20b.md](./models/gpt-oss-20b.md)<br>Отчёт: [2026-12-25-gpt-oss-20b-mxfp4.md](./benchmarks/2026-12-25-gpt-oss-20b-mxfp4.md)<br>Артефакты: [artifacts/2026-12-25-gpt-oss-20b-mxfp4/](./benchmarks/artifacts/2026-12-25-gpt-oss-20b-mxfp4/) |
 
 ---
 
@@ -82,10 +83,10 @@
 9. **Прямой замер `GPU J per successful task` на агентской сессии**
    - Для первичной оценки добавлен автогенератор сводных таблиц [build-summary-tables.py](./configs/build-summary-tables.py) (считает оценку по отдельным замерам `power-telemetry` × токенам `Agent Suite v1`). Следующий шаг — при желании встроить сбор `libIOReport` прямо в [bench-agent-suite.py](./configs/bench-agent-suite.py) / [bench-ezh-pi.py](./configs/bench-ezh-pi.py).
 
-10. **Новые архитектуры для теста на 48 GB (после `mlx-cache2`)**
-    - **В первую очередь (место на диске есть, `251 GiB` свободно):**
-      1. **`gpt-oss-20b`** (`21B / 3.6B active`, нативный `MXFP4`, Harmony format) — сравнить нативный `MXFP4` и Metal-реализацию с `llama.cpp` / `MLX` (`Eval Suite v1`, `Agent Suite v1`, `power`).
-      2. **`Devstral Small 2 24B`** (dense, Apache 2.0, кодинг/инструменты) — контрольная модель для `Agent Suite v1` и `ezh + pi` против MoE `Qwen4-35B-A3B`.
+10. **Новые архитектуры для теста на 48 GB**
+    - **В первую очередь (место на диске есть, `~223 GiB` свободно):**
+      1. ~~**`gpt-oss-20b`** (`21B / 3.6B active`, нативный `MXFP4`)~~ — ✅ выполнено ([2026-12-25-gpt-oss-20b-mxfp4.md](./benchmarks/2026-12-25-gpt-oss-20b-mxfp4.md)).
+      2. **`Devstral Small 2 24B`** (`UD-Q4_K_XL` уже скачан, dense, Apache 2.0, кодинг/инструменты) — контрольная модель для `Agent Suite v1` и `ezh + pi` против MoE `Qwen4-35B-A3B`.
     - *(Опционально добавить метрику `tok/s / GiB RSS` в [build-summary-tables.py](./configs/build-summary-tables.py).)*
 
 ---
