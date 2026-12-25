@@ -30,6 +30,8 @@ AGENT_TO_POWER: dict[str, str] = {
     "2026-12-21-agent-benchmarks-opencode-pi/strata-opencode/summary.json": "qwen4-strata",
     "2026-12-21-agent-benchmarks-opencode-pi/mlx-pi/summary.json": "qwen4-mlx",
     "2026-12-21-agent-benchmarks-opencode-pi/mlx-opencode/summary.json": "qwen4-mlx",
+    "2026-12-25-mlx-opencode-prompt-cache/cache-1/summary.json": "qwen4-mlx",
+    "2026-12-25-mlx-opencode-prompt-cache/cache-2/summary.json": "qwen4-mlx",
     "2026-12-21-muse-glimmer-1.5-30b/agent-pi-ud-q6kxl-dflash/summary.json": "muse-q6-dflash2",
     "2026-12-21-muse-glimmer-1.5-30b/agent-opencode-ud-q6kxl-dflash/summary.json": "muse-q6-dflash2",
     "2026-12-22-model-pool/gemma-4-26b-a4b-ud-q4kxl-mtp/agent-pi/summary.json": "gemma4-26b-mtp",

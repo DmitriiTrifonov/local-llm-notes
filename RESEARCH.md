@@ -47,6 +47,7 @@
 | 2026-12-24 | Первый замер на реальной задаче через `ezh` + `pi --mode rpc` (`Qwen4-35B-A3B`, `-c 65536`) | Написан прозрачный офлайн-шим [bench-ezh-pi.py](./configs/bench-ezh-pi.py). Сессия в `$HOME/Developer/ezh` (`2` промпта, фича + релиз с тегом): **`30` ходов**, **`35/35` tool calls (`0` ошибок)**, **`96.6%` cache hit** (сохранился после `95.4s` паузы), пик **`42 066` tok** (`64.2%` от `64K`), **`41.87 t/s`** эфф. скорость, **`0.0 MB` swap delta**. Найдено: `thinkingLevel: "off"` в `pi` не отключает `thinking` в `llama-server` (`29K` vs `4.4K` символов) | Скрипт: [bench-ezh-pi.py](./configs/bench-ezh-pi.py)<br>Отчёт: [2026-12-24-ezh-pi-real-task.md](./benchmarks/2026-12-24-ezh-pi-real-task.md)<br>Артефакты: [artifacts/2026-12-24-ezh-pi-my-real-task/](./benchmarks/artifacts/2026-12-24-ezh-pi-my-real-task/) |
 | 2026-12-25 | Реальная задача в `ezh` + `pi` на `Muse-Glimmer-1.5-30B UD-Q6_K_XL + DFlash-2` (`-c 65536`) + пресет `muse-q4` | **FAIL (2ч 35м 50с, `9 349.5s`)**: на контексте `30K–50K` acceptance DFlash-2 упал до **`10.1–16%`** (`6.8–8.3 t/s`, медленнее голой модели `9.9 t/s`), cold prefill `240–280 t/s` (`112–152s`), пик `50 037` tok, 2 LRU-вытеснения кэша (макс. запрос **`748.3s`** / `8 192` tok), **`+829.44 MB` swap**; добавлены `bench-ezh-pi-muse.sh`, пресет `muse-q4` и проброс TTY в `bench-ezh-pi.py` | Скрипт: [bench-ezh-pi-muse.sh](./configs/bench-ezh-pi-muse.sh)<br>Отчёт: [2026-12-25-ezh-pi-muse-q6.md](./benchmarks/2026-12-25-ezh-pi-muse-q6.md)<br>Артефакты: [artifacts/2026-12-25-ezh-pi-muse-q6/](./benchmarks/artifacts/2026-12-25-ezh-pi-muse-q6/) |
 | 2026-12-25 | Реальная задача в `ezh` + `pi` на `Muse-Glimmer-1.5-30B UD-Q4_K_XL + DFlash-2` (`-c 65536`) | **PASS** (`6ec4c8c..c1a02de`, `8` файлов, `+583/-12`): **`-216.0 MB` swap** (без роста), `79` задач / `0` отмен / `0` truncated, чистая фаза **`64м 37с`** (`50.7 min` активной LLM; с оговоркой о случайном старте на DeepSeek `~7м 13с`), `pp 305.07 t/s`, `tg 19.59` weighted / **`25.96 t/s`** median (`22.16 t/s` @ `40–50K`), DFlash-2 `acc 24.24%`, худший запрос `305.3s` | Отчёт: [2026-12-25-ezh-pi-muse-q4.md](./benchmarks/2026-12-25-ezh-pi-muse-q4.md)<br>Артефакты: [artifacts/2026-12-25-ezh-pi-muse-q4/](./benchmarks/artifacts/2026-12-25-ezh-pi-muse-q4/) |
+| 2026-12-25 | Контрольный прогон `MLX + opencode` (`--prompt-cache-size 1` vs `2` vs `4`) | **`cache=1`** полностью убрал новый swap (**`0.0 MB`** vs `+1 777.4 MB` @ `2` и `+2 235.3 MB` @ `4`), `6/6`, `875.21s`, но снизил cache hit **`86.6% → 72.7%`** (`in`: `66.1K → 180.3K`). Таймауты `240s` (`11–12.5K` out) остались даже без swap — проблема в связке модели и промпта `opencode`, а не в памяти | Отчёт: [2026-12-25-mlx-opencode-prompt-cache.md](./benchmarks/2026-12-25-mlx-opencode-prompt-cache.md)<br>Артефакты: [artifacts/2026-12-25-mlx-opencode-prompt-cache/](./benchmarks/artifacts/2026-12-25-mlx-opencode-prompt-cache/) |
 
 ---
 
@@ -73,8 +74,7 @@
 6. **Полный пакет питания через `sudo powermetrics` (опционально)**
    - При необходимости дополнить GPU-телеметрию ([2026-12-22-power-and-telemetry-leaders.md](./benchmarks/2026-12-22-power-and-telemetry-leaders.md)) каналами `CPU` / `ANE` / `DRAM` (на macOS 26.6 они обновляются только под `root`).
 
-7. **Контрольный прогон `MLX + opencode` с `--prompt-cache-size 1` и `2`**
-   - Отделить эффект переполнения памяти/свопа (`+2 235 MB` при `--prompt-cache-size 4`) от поведения модели и движка; обновить статус сравнения `Best stack` vs `Controlled`.
+7. ~~**Контрольный прогон `MLX + opencode` с `--prompt-cache-size 1` и `2`**~~ — ✅ выполнено ([2026-12-25-mlx-opencode-prompt-cache.md](./benchmarks/2026-12-25-mlx-opencode-prompt-cache.md)).
 
 8. **Повторяемость (`n=3`, median + min/max) на коротких замерах**
    - Прогнать по 3 повтора для `decode`, `16K` cold/warm prefill и `bench-power-telemetry.py`, чтобы исключить единичные выбросы холодного page-in (как `673.8` vs `1 855 t/s` у `Strata`).
@@ -82,9 +82,20 @@
 9. **Прямой замер `GPU J per successful task` на агентской сессии**
    - Для первичной оценки добавлен автогенератор сводных таблиц [build-summary-tables.py](./configs/build-summary-tables.py) (считает оценку по отдельным замерам `power-telemetry` × токенам `Agent Suite v1`). Следующий шаг — при желании встроить сбор `libIOReport` прямо в [bench-agent-suite.py](./configs/bench-agent-suite.py) / [bench-ezh-pi.py](./configs/bench-ezh-pi.py).
 
+10. **Новые архитектуры для теста на 48 GB (после `mlx-cache2`)**
+    - **В первую очередь (место на диске есть, `251 GiB` свободно):**
+      1. **`gpt-oss-20b`** (`21B / 3.6B active`, нативный `MXFP4`, Harmony format) — сравнить нативный `MXFP4` и Metal-реализацию с `llama.cpp` / `MLX` (`Eval Suite v1`, `Agent Suite v1`, `power`).
+      2. **`Devstral Small 2 24B`** (dense, Apache 2.0, кодинг/инструменты) — контрольная модель для `Agent Suite v1` и `ezh + pi` против MoE `Qwen4-35B-A3B`.
+    - *(Опционально добавить метрику `tok/s / GiB RSS` в [build-summary-tables.py](./configs/build-summary-tables.py).)*
+
 ---
 
 ## Планы на будущее (Deferred / Future)
+
+- **Крупные / дополнительные архитектуры (когда освободится место на диске)**
+  - **`Qwen3-Coder-Next`** (`80B / 3B active`, ~`48.4 GB` Q4_K_M) — кандидат №1 на SSD-стриминг в `Strata` после `Gyro-S` (при наличии поддержки архитектуры в `Strata`).
+  - **`Qwen3.8-27B`** (dense hybrid `DeltaNet + Attention` + MTP) — сравнение с dense `Gemma 4 31B + MTP` и MoE `Qwen4-35B-A3B`.
+  - *(Не планируются из-за непрактичной полосы NVMe / отсутствия поддержки: `MiniMax-M3` 428B/23B active; `Mistral Small 4` / `Mistral 5 Nano` — только если появится поддержка в `Strata`.)*
 
 - **Повторный замер `MLX` после выхода стабильного релиза `mlx-lm` с поддержкой `qwen4_moe`**
   - *Триггер:* слияние [`ml-explore/mlx-lm#2140`](https://github.com/ml-explore/mlx-lm/pull/2140) и выход официального релиза `mlx-lm` в PyPI.
@@ -115,3 +126,4 @@
 | 2026-12-24 | Обновить `pi` с `1.5.2` до `1.11.0` для следующих замеров | Исторические отчёты (`Agent Suite v1`, первый прогон `ezh`) оставлены на `v1.5.2`; на новых прогонах через `bench-ezh-pi.py` сверим стартовый контекст, проброс `thinkingLevel: "off"` / `enable_thinking` и формат RPC-событий |
 | 2026-12-25 | Для `Muse-Glimmer-1.5-30B` на 48 GB в длинных агентских сессиях (`30K–50K`) использовать **`muse-q4` (`UD-Q4_K_XL + DFlash-2`)** вместо `muse-q6`; основным выбором для `ezh` + `pi` остаётся MoE `Qwen4-35B-A3B` | `muse-q6` уходит в swap (`+829.4 MB`) и деградирует до `6.8–8.3 t/s` (`acc 10.1–16%`, FAIL за `2ч 36м`); `muse-q4` идёт без свопа (`-216.0 MB`), держит `22.2 t/s` med на `40–50K` (`acc 24.2%`, `79/0/0`) и доводит задачу до коммита за `~65 min` чистой фазы (но всё ещё уступает MoE `Qwen4-35B-A3B` @ `41.87 t/s`) |
 | 2026-12-25 | Добавить автогенерацию сводных таблиц и оценки `GPU J per successful task` через [build-summary-tables.py](./configs/build-summary-tables.py) | По итогам внешнего разбора методологии: убрать риск ручного рассинхрона цифр и перейти от голых `J/tok` к оценке стоимости решённой агентской задачи |
+| 2026-12-25 | Для `MLX + opencode` на 48 GB рекомендовать `--prompt-cache-size 1` | Единственный режим без нового swap (`0.0 MB` vs `+1.78 GB` @ `2` и `+2.24 GB` @ `4`) при том же wall-clock (`875.2s` vs `877.9s`), хотя cache hit снижается (`86.6% → 72.7%`). Таймауты `240s` вызваны не свопом, а связкой `Qwen4-4bit-text` + промпт `opencode` |
