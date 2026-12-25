@@ -4,6 +4,8 @@
 #   ./configs/serve-llama-preset.sh <preset> [PORT] [CTX]
 # Пресеты:
 #   qwen4          — Qwen4-35B-A3B UD-Q4_K_XL (дефолт на каждый день, 15/16, 6/6 pi)
+#   qwen4-low      — Qwen4-35B-A3B UD-Q4_K_XL (короткий thinking: low + budget 1024 + no-preserve)
+#   qwen4-nothink  — Qwen4-35B-A3B UD-Q4_K_XL (без thinking: --reasoning off + no-preserve)
 #   muse-q6        — Muse-Glimmer-1.5-30B UD-Q6_K_XL + DFlash-2 (15/16, 0/102 tool errors)
 #   muse-q4        — Muse-Glimmer-1.5-30B UD-Q4_K_XL + DFlash-2 (~18 GiB RSS, запас под 64K)
 #   gemma4-26b-mtp — Gemma 4 26B-A4B-it UD-Q4_K_XL + MTP (лёгкий RSS, до ~95-101 t/s)
@@ -37,6 +39,14 @@ case "$PRESET" in
     MODEL_PATH="$(latest_file "$HF_HUB/models--unsloth--Qwen4-35B-A3B-GGUF/snapshots/*/UD-Q4_K_XL/Qwen4-35B-A3B-UD-Q4_K_XL-00001-of-00002.gguf")"
     EXTRA_ARGS+=(--no-mmproj)
     ;;
+  qwen4-low)
+    MODEL_PATH="$(latest_file "$HF_HUB/models--unsloth--Qwen4-35B-A3B-GGUF/snapshots/*/UD-Q4_K_XL/Qwen4-35B-A3B-UD-Q4_K_XL-00001-of-00002.gguf")"
+    EXTRA_ARGS+=(--no-mmproj --reasoning-effort low --reasoning-budget 1024 --no-reasoning-preserve)
+    ;;
+  qwen4-nothink)
+    MODEL_PATH="$(latest_file "$HF_HUB/models--unsloth--Qwen4-35B-A3B-GGUF/snapshots/*/UD-Q4_K_XL/Qwen4-35B-A3B-UD-Q4_K_XL-00001-of-00002.gguf")"
+    EXTRA_ARGS+=(--no-mmproj --reasoning off --no-reasoning-preserve)
+    ;;
   muse-q6)
     MODEL_PATH="$(latest_file "$HF_HUB/models--unsloth--Muse-Glimmer-1.5-30B-GGUF/snapshots/*/Muse-Glimmer-1.5-30B-UD-Q6_K_XL.gguf")"
     DRAFT_PATH="$(latest_file "$HF_HUB/models--meta-models--Muse-Glimmer-1.5-30B-GGUF/snapshots/*/dflash-Muse-Glimmer-1.5-30B-INT4-Q4_K.gguf")"
@@ -59,7 +69,7 @@ case "$PRESET" in
     ;;
   *)
     echo "Неизвестный пресет: $PRESET" >&2
-    echo "Доступные: qwen4 | muse-q6 | muse-q4 | gemma4-26b-mtp | gemma4-31b-mtp" >&2
+    echo "Доступные: qwen4 | qwen4-low | qwen4-nothink | muse-q6 | muse-q4 | gemma4-26b-mtp | gemma4-31b-mtp" >&2
     exit 1
     ;;
 esac

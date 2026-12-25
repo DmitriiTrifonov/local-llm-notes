@@ -10,7 +10,7 @@
 #   ./configs/llm-ctl.sh status [PORT]
 #
 # Targets:
-#   qwen4 | muse-q6 | muse-q4 | gemma4-26b-mtp | gemma4-31b-mtp  (ARG = CTX, по умолчанию 65536)
+#   qwen4 | qwen4-low | qwen4-nothink | muse-q6 | muse-q4 | gemma4-26b-mtp | gemma4-31b-mtp  (ARG = CTX, по умолчанию 65536)
 #   strata                                              (ARG = путь к CONFIG_JSON)
 #   mlx                                                 (ARG = CACHE_SIZE, по умолчанию 2)
 set -euo pipefail
@@ -29,7 +29,7 @@ usage() {
   ./configs/llm-ctl.sh status [PORT]
 
 Targets:
-  qwen4 | muse-q6 | muse-q4 | gemma4-26b-mtp | gemma4-31b-mtp   (ARG = CTX, default: 65536)
+  qwen4 | qwen4-low | qwen4-nothink | muse-q6 | muse-q4 | gemma4-26b-mtp | gemma4-31b-mtp   (ARG = CTX, default: 65536)
   strata                                               (ARG = CONFIG_JSON)
   mlx                                                  (ARG = CACHE_SIZE, default: 2)
 
@@ -65,7 +65,7 @@ build_cmd() {
   local port="$2"
   local arg="${3:-}"
   case "$target" in
-    qwen4|muse-q6|muse-q4|gemma4-26b-mtp|gemma4-31b-mtp)
+    qwen4|qwen4-low|qwen4-nothink|muse-q6|muse-q4|gemma4-26b-mtp|gemma4-31b-mtp)
       local ctx="${arg:-65536}"
       echo "$SCRIPT_DIR/serve-llama-preset.sh" "$target" "$port" "$ctx"
       ;;
@@ -82,7 +82,7 @@ build_cmd() {
       ;;
     *)
       echo "Ошибка: неизвестный target '$target'" >&2
-      echo "Доступные: qwen4 | muse-q6 | muse-q4 | gemma4-26b-mtp | gemma4-31b-mtp | strata | mlx" >&2
+      echo "Доступные: qwen4 | qwen4-low | qwen4-nothink | muse-q6 | muse-q4 | gemma4-26b-mtp | gemma4-31b-mtp | strata | mlx" >&2
       exit 1
       ;;
   esac
