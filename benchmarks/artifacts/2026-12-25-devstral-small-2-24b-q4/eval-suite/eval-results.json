@@ -1,0 +1,249 @@
+{
+  "meta": {
+    "started_at": "2026-12-25T23:33:09+03:00",
+    "finished_at": "2026-12-25T23:40:19+03:00",
+    "engine_label": "Devstral Small 2 24B UD-Q4_K_XL (llama.cpp 1.2.0)",
+    "base_url": "http://127.0.0.1:8080",
+    "model": "/Users/comanche_ak/.cache/huggingface/hub/models--unsloth--Devstral-Small-2-24B-Instruct-2512-GGUF/snapshots/6e458b8add42681bfd023de5eab93637694aaf82/Devstral-Small-2-24B-Instruct-2512-UD-Q4_K_XL.gguf",
+    "max_tokens": 3072,
+    "temperature": 0.0,
+    "disable_thinking": false
+  },
+  "overall": {
+    "passed": 11,
+    "total": 16,
+    "pct": 68.8
+  },
+  "by_category": {
+    "coding": {
+      "passed": 5,
+      "total": 6,
+      "pct": 83.3
+    },
+    "ifeval": {
+      "passed": 3,
+      "total": 4,
+      "pct": 75.0
+    },
+    "math_logic": {
+      "passed": 2,
+      "total": 4,
+      "pct": 50.0
+    },
+    "extraction": {
+      "passed": 1,
+      "total": 2,
+      "pct": 50.0
+    }
+  },
+  "runs": [
+    {
+      "task_id": "code_lru_cache",
+      "category": "coding",
+      "passed": true,
+      "detail": "ok",
+      "elapsed_ms": 24065.9,
+      "prompt_tokens": 125,
+      "completion_tokens": 429,
+      "finish_reason": "stop",
+      "reasoning_chars": 0,
+      "content": "```python\nclass LRUCache:\n    class Node:\n        def __init__(self, key=0, value=0):\n            self.key = key\n            self.value = value\n            self.prev = None\n            self.next = None\n\n    def __init__(self, capacity: int):\n        self.capacity = capacity\n        self.size = 0\n        self.cache = {}\n        self.head = self.Node()  # dummy head\n        self.tail = self.Node()  # dummy tail\n        self.head.next = self.tail\n        self.tail.prev = self.head\n\n    def _add_node(self, node: Node) -> None:\n        node.prev = self.head\n        node.next = self.head.next\n        self.head.next.prev = node\n        self.head.next = node\n\n    def _remove_node(self, node: Node) -> None:\n        prev_node = node.prev\n        next_node = node.next\n        prev_node.next = next_node\n        next_node.prev = prev_node\n\n    def _move_to_head(self, node: Node) -> None:\n        self._remove_node(node)\n        self._add_node(node)\n\n    def _pop_tail(self) -> Node:\n        node = self.tail.prev\n        self._remove_node(node)\n        return node\n\n    def get(self, key: int) -> int:\n        if key not in self.cache:\n            return -1\n        node = self.cache[key]\n        self._move_to_head(node)\n        return node.value\n\n    def put(self, key: int, value: int) -> None:\n        if key in self.cache:\n            node = self.cache[key]\n            node.value = value\n            self._move_to_head(node)\n        else:\n            node = self.Node(key, value)\n            self.cache[key] = node\n            self._add_node(node)\n            self.size += 1\n            if self.size > self.capacity:\n                tail = self._pop_tail()\n                del self.cache[tail.key]\n                self.size -= 1\n```",
+      "reasoning_preview": ""
+    },
+    {
+      "task_id": "code_merge_intervals",
+      "category": "coding",
+      "passed": true,
+      "detail": "ok",
+      "elapsed_ms": 13555.4,
+      "prompt_tokens": 149,
+      "completion_tokens": 235,
+      "finish_reason": "stop",
+      "reasoning_chars": 0,
+      "content": "```python\ndef merge_and_gaps(intervals: list[tuple[int, int]]) -> tuple[list[tuple[int, int]], list[tuple[int, int]]]:\n    if not intervals:\n        return ([], [])\n\n    # Sort intervals by start time\n    intervals.sort(key=lambda x: x[0])\n\n    merged = []\n    for interval in intervals:\n        if not merged:\n            merged.append(list(interval))\n        else:\n            last = merged[-1]\n            if interval[0] <= last[1]:\n                # Overlapping or adjacent, merge them\n                last[1] = max(last[1], interval[1])\n            else:\n                merged.append(list(interval))\n\n    # Convert back to tuples\n    merged = [tuple(interval) for interval in merged]\n\n    # Calculate gaps\n    gaps = []\n    for i in range(1, len(merged)):\n        prev_end = merged[i-1][1]\n        next_start = merged[i][0]\n        if prev_end < next_start:\n            gaps.append((prev_end, next_start))\n\n    return (merged, gaps)\n```",
+      "reasoning_preview": ""
+    },
+    {
+      "task_id": "code_expr_eval",
+      "category": "coding",
+      "passed": true,
+      "detail": "ok",
+      "elapsed_ms": 33843.1,
+      "prompt_tokens": 97,
+      "completion_tokens": 606,
+      "finish_reason": "stop",
+      "reasoning_chars": 0,
+      "content": "Here's a Python implementation of `eval_expr` that evaluates arithmetic expressions without using `eval`, `exec`, `compile`, or `ast.literal_eval`:\n\n```python\ndef eval_expr(s: str) -> float:\n    def tokenize(s):\n        tokens = []\n        i = 0\n        n = len(s)\n        while i < n:\n            c = s[i]\n            if c == ' ':\n                i += 1\n                continue\n            if c in '()+-*/':\n                tokens.append(c)\n                i += 1\n            elif c.isdigit() or c == '.':\n                j = i\n                while j < n and (s[j].isdigit() or s[j] == '.'):\n                    j += 1\n                tokens.append(s[i:j])\n                i = j\n            else:\n                raise ValueError(f\"Invalid character: {c}\")\n        return tokens\n\n    def parse_expression(tokens):\n        return parse_add_sub(tokens)\n\n    def parse_add_sub(tokens):\n        left = parse_mul_div(tokens)\n        while tokens and tokens[0] in '+-':\n            op = tokens.pop(0)\n            right = parse_mul_div(tokens)\n            if op == '+':\n                left += right\n            else:\n                left -= right\n        return left\n\n    def parse_mul_div(tokens):\n        left = parse_unary(tokens)\n        while tokens and tokens[0] in '*/':\n            op = tokens.pop(0)\n            right = parse_unary(tokens)\n            if op == '*':\n                left *= right\n            else:\n                if right == 0:\n                    raise ZeroDivisionError(\"division by zero\")\n                left /= right\n        return left\n\n    def parse_unary(tokens):\n        if tokens and tokens[0] == '-':\n            tokens.pop(0)\n            return -parse_unary(tokens)\n        return parse_primary(tokens)\n\n    def parse_primary(tokens):\n        if not tokens:\n            raise ValueError(\"Unexpected end of input\")\n        token = tokens.pop(0)\n        if token == '(':\n            expr = parse_expression(tokens)\n            if not tokens or tokens.pop(0) != ')':\n                raise ValueError(\"Missing closing parenthesis\")\n            return expr\n        else:\n            try:\n                return float(token)\n            except ValueError:\n                raise ValueError(f\"Invalid number: {token}\")\n\n    tokens = tokenize(s)\n    return parse_expression(tokens)\n```\n\nThis implementation:\n1. Tokenizes the input string into numbers, operators, and parentheses\n2. Uses recursive descent parsing to handle operator precedence and parentheses\n3. Supports unary minus (both `--4` and `-(1+2)`)\n4. Handles spaces between tokens\n5. Raises appropriate errors for invalid expressions or division by zero\n\nThe parsing follows the standard operator precedence: parentheses first, then unary minus, then multiplication/division, then addition/subtraction.",
+      "reasoning_preview": ""
+    },
+    {
+      "task_id": "code_topo_sort",
+      "category": "coding",
+      "passed": false,
+      "detail": "    assert lex_toposort([\"c\", \"a\", \"b\"], [(\"b\", \"a\")]) == [\"b\", \"a\", \"c\"] |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ | AssertionError",
+      "elapsed_ms": 14234.2,
+      "prompt_tokens": 102,
+      "completion_tokens": 254,
+      "finish_reason": "stop",
+      "reasoning_chars": 0,
+      "content": "```python\nfrom collections import defaultdict, deque\n\ndef lex_toposort(nodes: list[str], edges: list[tuple[str, str]]) -> list[str] | None:\n    # Build adjacency list and in-degree count\n    adj = defaultdict(set)\n    in_degree = {node: 0 for node in nodes}\n    for u, v in edges:\n        if u != v and v not in adj[u]:\n            adj[u].add(v)\n            in_degree[v] += 1\n\n    # Initialize queue with nodes having zero in-degree, sorted lexicographically\n    queue = deque(sorted([node for node in nodes if in_degree[node] == 0]))\n    result = []\n\n    while queue:\n        # Process nodes in lexicographical order\n        current = queue.popleft()\n        result.append(current)\n\n        for neighbor in sorted(adj[current]):\n            in_degree[neighbor] -= 1\n            if in_degree[neighbor] == 0:\n                queue.append(neighbor)\n\n    # Check if all nodes were processed (no cycle)\n    if len(result) == len(nodes):\n        return result\n    else:\n        return None\n```",
+      "reasoning_preview": ""
+    },
+    {
+      "task_id": "code_bugfix_billing",
+      "category": "coding",
+      "passed": true,
+      "detail": "ok",
+      "elapsed_ms": 13004.6,
+      "prompt_tokens": 284,
+      "completion_tokens": 219,
+      "finish_reason": "stop",
+      "reasoning_chars": 0,
+      "content": "```python\nfrom decimal import Decimal, ROUND_HALF_UP\n\ndef calculate_total_cents(items, coupons=None):\n    if coupons is None:\n        coupons = []\n\n    # Calculate subtotal without mutating items\n    subtotal = sum(item['price_cents'] * item['qty'] for item in items)\n\n    # Apply fixed coupons first\n    remaining = Decimal(subtotal)\n    for coupon in coupons:\n        if coupon['type'] == 'fixed':\n            remaining -= Decimal(coupon['value'])\n            if remaining < 0:\n                remaining = Decimal(0)\n\n    # Apply percent coupons sequentially\n    for coupon in coupons:\n        if coupon['type'] == 'percent':\n            remaining *= (Decimal(100) - Decimal(coupon['value'])) / Decimal(100)\n\n    # Round to nearest integer cent using ROUND_HALF_UP\n    total = int(remaining.quantize(Decimal('1'), rounding=ROUND_HALF_UP))\n    return total\n```",
+      "reasoning_preview": ""
+    },
+    {
+      "task_id": "code_sql_analytics",
+      "category": "coding",
+      "passed": true,
+      "detail": "ok",
+      "elapsed_ms": 10283.2,
+      "prompt_tokens": 146,
+      "completion_tokens": 177,
+      "finish_reason": "stop",
+      "reasoning_chars": 0,
+      "content": "```sql\nWITH pro_orders_2026 AS (\n  SELECT\n    o.region,\n    c.name AS customer_name,\n    SUM(o.amount) AS total_amount\n  FROM orders o\n  JOIN customers c ON o.customer_id = c.id\n  WHERE c.tier = 'pro'\n    AND strftime('%Y', o.created_at) = '2026'\n  GROUP BY o.region, c.id, c.name\n),\nranked_customers AS (\n  SELECT\n    region,\n    customer_name,\n    total_amount,\n    ROW_NUMBER() OVER (PARTITION BY region ORDER BY total_amount DESC, customer_name ASC) AS rank\n  FROM pro_orders_2026\n)\nSELECT region, customer_name, total_amount\nFROM ranked_customers\nWHERE rank = 1\nORDER BY region ASC;\n```",
+      "reasoning_preview": ""
+    },
+    {
+      "task_id": "ifeval_strict_json",
+      "category": "ifeval",
+      "passed": true,
+      "detail": "ok",
+      "elapsed_ms": 5277.2,
+      "prompt_tokens": 142,
+      "completion_tokens": 86,
+      "finish_reason": "stop",
+      "reasoning_chars": 0,
+      "content": "[{\"name\":\"web01\",\"cores\":4,\"ram_gb\":64,\"tags\":[\"web\",\"primary\"]},{\"name\":\"db01\",\"cores\":8,\"ram_gb\":64,\"tags\":[\"database\",\"secondary\"]},{\"name\":\"cache01\",\"cores\":16,\"ram_gb\":64,\"tags\":[\"cache\",\"tertiary\"]}]",
+      "reasoning_preview": ""
+    },
+    {
+      "task_id": "ifeval_russian_constraints",
+      "category": "ifeval",
+      "passed": false,
+      "detail": "word count=102, expected 45..95",
+      "elapsed_ms": 13414.6,
+      "prompt_tokens": 227,
+      "completion_tokens": 233,
+      "finish_reason": "stop",
+      "reasoning_chars": 0,
+      "content": "- Квантизация KV-кэша уменьшает объем памяти, необходимый для хранения ключей и значений в attention-механизме, что критически важно при локальном запуске больших языковых моделей.\n- Использование 8-битной квантизации позволяет сократить использование памяти в 2 раза по сравнению с 16-битным форматом без значительной потери точности.\n- В сочетании с оптимизациями вроде Flash Attention квантизация KV-кэша ускоряет вычисления attention, снижая накладные расходы на обработку больших последовательностей.\n- Для локального развертывания рекомендуется применять квантизацию совместно с оптимизированными библиотеками, такими как CUDA или DirectML, чтобы максимизировать производительность на ограниченных ресурсах.\n\nИтог: Квантизация KV-кэша в сочетании с Flash Attention и аппаратными ускорителями значительно улучшает эффективность локального запуска LLM.",
+      "reasoning_preview": ""
+    },
+    {
+      "task_id": "ifeval_csv_transform",
+      "category": "ifeval",
+      "passed": true,
+      "detail": "ok",
+      "elapsed_ms": 4670.3,
+      "prompt_tokens": 137,
+      "completion_tokens": 75,
+      "finish_reason": "stop",
+      "reasoning_chars": 0,
+      "content": "sku,qty,unit_price,total\nGPU-02,2,1200,2400\nRAM-04,4,450,1800\nSSD-01,5,210,1050\nFAN-03,6,40,240",
+      "reasoning_preview": ""
+    },
+    {
+      "task_id": "ifeval_tool_call",
+      "category": "ifeval",
+      "passed": true,
+      "detail": "ok",
+      "elapsed_ms": 3915.3,
+      "prompt_tokens": 175,
+      "completion_tokens": 61,
+      "finish_reason": "stop",
+      "reasoning_chars": 0,
+      "content": "```json\n{\n  \"tool\": \"query_metrics\",\n  \"arguments\": {\n    \"service\": \"auth-api\",\n    \"metric\": \"latency_p95\",\n    \"window_minutes\": 30,\n    \"step_seconds\": 60\n  }\n}\n```",
+      "reasoning_preview": ""
+    },
+    {
+      "task_id": "math_combinatorics",
+      "category": "math_logic",
+      "passed": false,
+      "detail": "missing 'FINAL: <int>'",
+      "elapsed_ms": 171702.9,
+      "prompt_tokens": 77,
+      "completion_tokens": 3072,
+      "finish_reason": "length",
+      "reasoning_chars": 0,
+      "content": "Alright, I have a problem to solve:\n\n**How many 4-digit integers from 1000 to 9999 inclusive are divisible by 7 AND have the sum of their decimal digits equal to 14?**\n\n### Understanding the Problem\nFirst, I need to find all 4-digit numbers (from 1000 to 9999) that meet two conditions:\n1. Divisible by 7.\n2. The sum of their digits is 14.\n\n### Step 1: Find the Range of 4-Digit Numbers Divisible by 7\nThe range is from 1000 to 9999.\n\n- The smallest 4-digit number divisible by 7 is 1001 (since 1000 ÷ 7 ≈ 142.857, so next whole number is 143 × 7 = 1001).\n- The largest 4-digit number divisible by 7 is 9996 (since 9999 ÷ 7 ≈ 1428.428, so largest whole number is 1428 × 7 = 9996).\n\n### Step 2: Find the Total Number of 4-Digit Numbers Divisible by 7\nThe number of terms in this arithmetic sequence can be found using the formula:\n\\[ \\text{Number of terms} = \\frac{\\text{Last term} - \\text{First term}}{\\text{Common difference}} + 1 \\]\n\nPlugging in the numbers:\n\\[ \\frac{9996 - 1001}{7} + 1 = \\frac{8995}{7} + 1 = 1285 + 1 = 1286 \\]\n\nBut enumerating all 1286 numbers is tedious. I need a better approach.\n\n### Step 3: Find Numbers with Digit Sum of 14\nI need to find all 4-digit numbers ABCD (where A is from 1 to 9, B, C, D from 0 to 9) such that A + B + C + D = 14.\n\nThis is a problem of finding the number of solutions to the equation:\n\\[ A + B + C + D = 14 \\]\nwith the constraints:\n- \\(1 \\leq A \\leq 9\\)\n- \\(0 \\leq B, C, D \\leq 9\\)\n\n### Step 4: Use Stars and Bars Method\nFirst, I can transform the problem to make A start from 0:\nLet \\( A' = A - 1 \\), so \\( A' \\) ranges from 0 to 8.\n\nThe equation becomes:\n\\[ A' + B + C + D = 13 \\]\n\nNow, I need to find non-negative integer solutions to this equation with \\( A' \\leq 8 \\) and \\( B, C, D \\leq 9 \\).\n\n#### Total Solutions Without Constraints\nThe number of non-negative solutions to \\( A' + B + C + D = 13 \\) is given by the stars and bars theorem:\n\\[ C(13 + 4 - 1, 4 - 1) = C(16, 3) = 560 \\]\n\n#### Subtract Invalid Solutions\nBut we have constraints:\n1. \\( A' \\leq 8 \\)\n2. \\( B, C, D \\leq 9 \\)\n\n**Constraint 1: A' > 8**\nIf \\( A' \\geq 9 \\), let \\( A'' = A' - 9 \\). The equation becomes:\n\\[ A'' + B + C + D = 4 \\]\nNumber of solutions: \\( C(4 + 4 - 1, 4 - 1) = C(7, 3) = 35 \\)\n\n**Constraint 2: B, C, or D > 9**\nFor any one of B, C, D, say B, if \\( B \\geq 10 \\), let \\( B' = B - 10 \\). The equation becomes:\n\\[ A' + B' + C + D = 3 \\]\nNumber of solutions: \\( C(3 + 4 - 1, 4 - 1) = C(6, 3) = 20 \\)\n\nSince there are three variables (B, C, D), total solutions for any one exceeding 9 is \\( 3 \\times 20 = 60 \\).\n\n**Overlap Cases**\n- Two variables exceed 9, e.g., B and C ≥ 10.\n  \\[ A' + B' + C' + D = -3 \\] → No solutions since RHS is negative.\n- All three exceed 9 → No solutions.\n\nThus, total invalid solutions = 35 (A' > 8) + 60 (B, C, or D > 9) = 95.\n\n**Valid Solutions**\nTotal solutions - invalid solutions = 560 - 95 = 465.\n\nBut, I need to ensure that no two constraints are violated simultaneously. However, as seen, the overlap cases have no solutions, so the above calculation is correct.\n\n### Step 5: Find Numbers Divisible by 7 and Digit Sum 14\nNow, I need to find numbers that satisfy both conditions. Enumerating all 465 numbers is complex, but perhaps I can find a pattern or use a programmatic approach.\n\nBut since I don't have a computer, I need a smarter way.\n\n### Step 6: Find Range and Check\nGiven the range is from 1001 to 9996, and the digit sum condition is restrictive, perhaps I can find numbers with digit sum 14 and then check divisibility by 7.\n\nBut enumerating all 465 is still tedious. Maybe I can find a pattern.\n\n### Step 7: Find All 4-Digit Numbers with Digit Sum 14\nI need to find all combinations of A, B, C, D such that A + B + C + D = 14.\n\nGiven A is from 1 to 9, and B, C, D from 0 to 9.\n\nI can iterate A from 1 to 9 and find B, C, D combinations.\n\n#### Case A=5\n- B + C + D = 9\n- Number of non-negative solutions: C(9 + 3 - 1, 3 - 1) = C(11, 2) = 55\n- But need to ensure B, C, D ≤ 9. Since 9 ≤ 9, no need to subtract.\n\n#### Case A=6\n- B + C + D = 8\n- C(10, 2) = 45\n\n#### Case A=7\n- B + C + D = 7\n- C(9, 2) = 36\n\n#### Case A=8\n- B + C + D = 6\n- C(8, 2) = 28\n\n#### Case A=9\n- B + C + D = 5\n- C(7, 2) = 21\n\n#### Case A=4\n- B + C + D = 10\n- C(12, 2) = 66\n- But need to subtract cases where any of B, C, D > 9.\n  - If B ≥ 10, B' = B - 10 → B' + C + D = 0 → C(2, 2) = 1\n  - Similarly for C and D → 3 × 1 = 3\n- Valid solutions: 66 - 3 = 63\n\n#### Case A=3\n- B + C + D = 11\n- C(13, 2) = 78\n- Subtract cases where any of B, C, D > 9.\n  - B ≥ 10 → B' + C + D = 1 → C(3, 2) = 3\n  - Similarly for C and D → 3 × 3 = 9\n- Valid solutions: 78 - 9 = 69\n\n#### Case A=2\n- B + C + D = 12\n- C(14, 2) = 91\n- Subtract cases where any of B, C, D > 9.\n  - B ≥ 10 → B' + C + D = 2 → C(4, 2) = 6\n  - Similarly for C and D → 3 × 6 = 18\n- Valid solutions: 91 - 18 = 73\n\n#### Case A=1\n- B + C + D = 13\n- C(15, 2) = 105\n- Subtract cases where any of B, C, D > 9.\n  - B ≥ 10 → B' + C + D = 3 → C(5, 2) = 10\n  - Similarly for C and D → 3 × 10 = 30\n- Valid solutions: 105 - 30 = 75\n\nNow, add them all up:\n- A=1: 75\n- A=2: 73\n- A=3: 69\n- A=4: 63\n- A=5: 55\n- A=6: 45\n- A=7: 36\n- A=8: 28\n- A=9: 21\nTotal = 75 + 73 = 148; 148 + 69 = 217; 217 + 63 = 280; 280 + 55 = 335; 335 + 45 = 380; 380 + 36 = 416; 416 + 28 = 444; 444 + 21 = 465.\n\nThis matches the previous calculation, which is good.\n\n### Step 8: Find Numbers Divisible by 7\nNow, I need to find numbers in this list that are divisible by 7.\n\nGiven the range is large, perhaps I can find a pattern or use the fact that numbers divisible by 7 are periodic.\n\nBut enumerating all 465 numbers is complex. Maybe I can find a few examples and see if a pattern emerges.\n\n#### Example 1: 1002\n- Sum: 1 + 0 + 0 + 2 = 3 → Not 14.\n\n#### Example 2: 1008\n- Sum: 1 + 0 + 0 + 8 = 9 → Not 14.\n\n#### Example 3: 1015\n- Sum: 1 + 0 + 1 + 5 = 7 → Not 14.\n\nThis trial and error is inefficient. Maybe I need a better approach.\n\n### Step 9: Use Programming Approach (Conceptually)\nSince manual enumeration is tedious, I can think about how a program would approach this.\n\n1. Iterate through all numbers from 1001 to 9996 in steps of 7 (since they must be divisible by 7).\n2. For each number, extract the digits and sum them.\n3. Check if the sum is 14.\n\nBut since I can't write a program, I need to find a pattern or use known results.\n\n### Step 10: Find Numbers with Digit Sum 14 and Divisible by 7\nI recall that numbers with a digit sum of 14 are congruent to 0 modulo 9, because 14 mod 9 is 5.\n\nBut numbers divisible by 7 must satisfy n ≡ 0 mod 7.\n\nThus, I need numbers n such that:\n1. n ≡ 0 mod 7\n2. n ≡ 5 mod 9\n\nThis is a system of congruences. I can use the Chinese Remainder Theorem to find numbers that satisfy both.\n\n#### Find n ≡ 0 mod 7 and n ≡ 5 mod 9\nLet n = 7k.\n\nThen, 7k ≡ 5 mod 9 → k ≡ 5 × 7^{-1} mod 9.\n\nFirst, find the inverse of 7 mod 9.\n7 × 4 = 28 ≡ 1 mod 9 → 7^{-1} ≡ 4 mod 9.\n\nThus, k ≡ 5 × 4 ≡ 20 ≡ 2 mod 9.\n\nSo, k = 9m + 2 for some integer m.\n\nThus, n = 7 × (9m + 2) = 63m + 14.\n\nTherefore, numbers divisible by 7 and with digit sum 14 must be congruent to 14 mod 63.\n\n### Step 11: Find All Numbers in Range 1000-9999 ≡ 14 mod 63\nThe general form is n = 63m + 14.\n\nFind the range of m:\n- Lower bound: 63m + 14 ≥ 1000 → 63m ≥ 986 → m ≥ 986/63 ≈ 15.65 → m ≥ 16\n- Upper bound: 63m + 14 ≤ 9999 → 63m ≤ 9985 → m ≤ 9985/63 ≈ 158.49 → m ≤ 158\n\nThus, m ranges from 16 to 158.\n\nTotal numbers: 158 - 16 + 1 = 143.\n\n### Step 12: Check Digit Sum Condition\nNow, I need to find numbers in the form n = 63m + 14, m from 16 to 158, whose digits sum to 14.\n\nThis is still a",
+      "reasoning_preview": ""
+    },
+    {
+      "task_id": "math_bayes",
+      "category": "math_logic",
+      "passed": true,
+      "detail": "ok (96/341)",
+      "elapsed_ms": 68125.3,
+      "prompt_tokens": 105,
+      "completion_tokens": 1225,
+      "finish_reason": "stop",
+      "reasoning_chars": 0,
+      "content": "Alright, let's tackle this problem step by step. I'm going to break it down to understand what's being asked and how to find the solution.\n\n### Understanding the Problem\n\nWe have a hardware diagnostic test for GPU memory chips. Here's what we know:\n\n1. **Sensitivity (True Positive Rate)**: 96%\n   - This means that if a chip is actually faulty, the test correctly identifies it as faulty 96% of the time.\n\n2. **False Positive Rate**: 5%\n   - This means that if a chip is actually healthy, the test incorrectly identifies it as faulty 5% of the time.\n\n3. **Prevalence of Faulty Chips**: 2%\n   - This means that in the population of chips, 2% are actually faulty, and thus 98% are healthy.\n\nWe need to find: **The probability that a chip testing positive is truly faulty.**\n\nIn other words, if a chip tests positive (i.e., the test says it's faulty), what's the chance that it's actually faulty?\n\nThis is a classic example of applying **Bayes' Theorem**, where we're updating our belief about the probability of a chip being faulty given that it tested positive.\n\n### Defining the Terms\n\nLet's define some terms to make this clearer:\n\n- Let **F** be the event that a chip is **Faulty**.\n- Let **H** be the event that a chip is **Healthy**.\n- Let **P** be the event that the test is **Positive** (i.e., the test says the chip is faulty).\n\nGiven:\n\n- P(F) = 2% = 0.02 (prevalence of faulty chips)\n- P(H) = 1 - P(F) = 0.98\n- P(P | F) = 96% = 0.96 (sensitivity: probability of testing positive given the chip is faulty)\n- P(P | H) = 5% = 0.05 (false positive rate: probability of testing positive given the chip is healthy)\n\nWe need to find P(F | P), the probability that the chip is faulty given that it tested positive.\n\n### Applying Bayes' Theorem\n\nBayes' Theorem states:\n\n\\[ P(F | P) = \\frac{P(P | F) \\cdot P(F)}{P(P)} \\]\n\nHere, \\( P(P) \\) is the total probability of testing positive, which can happen in two ways:\n\n1. The chip is faulty, and the test correctly identifies it as faulty: \\( P(P | F) \\cdot P(F) \\)\n2. The chip is healthy, but the test incorrectly identifies it as faulty: \\( P(P | H) \\cdot P(H) \\)\n\nSo,\n\n\\[ P(P) = P(P | F) \\cdot P(F) + P(P | H) \\cdot P(H) \\]\n\nNow, let's plug in the numbers.\n\n### Calculating P(P)\n\n\\[ P(P) = (0.96 \\times 0.02) + (0.05 \\times 0.98) \\]\n\\[ P(P) = 0.0192 + 0.049 \\]\n\\[ P(P) = 0.0682 \\]\n\n### Calculating P(F | P)\n\nNow, plug \\( P(P) \\) back into Bayes' Theorem:\n\n\\[ P(F | P) = \\frac{0.96 \\times 0.02}{0.0682} \\]\n\\[ P(F | P) = \\frac{0.0192}{0.0682} \\]\n\n### Simplifying the Fraction\n\nNow, let's simplify \\( \\frac{0.0192}{0.0682} \\).\n\nFirst, to eliminate decimals, multiply numerator and denominator by 10000:\n\n\\[ \\frac{192}{682} \\]\n\nNow, find the greatest common divisor (GCD) of 192 and 682.\n\nLet's find the GCD:\n\n- Prime factors of 192:\n  - 192 ÷ 2 = 96\n  - 96 ÷ 2 = 48\n  - 48 ÷ 2 = 24\n  - 24 ÷ 2 = 12\n  - 12 ÷ 2 = 6\n  - 6 ÷ 2 = 3\n  - 3 ÷ 3 = 1\n  - So, 192 = \\( 2^6 \\times 3 \\)\n\n- Prime factors of 682:\n  - 682 ÷ 2 = 341\n  - 341 ÷ 11 = 31\n  - 31 is a prime number.\n  - So, 682 = \\( 2 \\times 11 \\times 31 \\)\n\nThe common prime factor is 2.\n\nSo, GCD is 2.\n\nNow, divide numerator and denominator by 2:\n\n\\[ \\frac{192 ÷ 2}{682 ÷ 2} = \\frac{96}{341} \\]\n\n### Verifying the Fraction\n\nLet's check if 96 and 341 have any common divisors other than 1.\n\n- 96: factors are 2^5 × 3\n- 341: 11 × 31\n\nNo common factors, so \\( \\frac{96}{341} \\) is in simplest form.\n\n### Final Answer\n\nThe exact probability that a chip testing positive is truly faulty is \\( \\frac{96}{341} \\).\n\nFINAL: 96/341",
+      "reasoning_preview": ""
+    },
+    {
+      "task_id": "logic_constraints",
+      "category": "math_logic",
+      "passed": false,
+      "detail": "got {'Алиса': {'engine': 'vLLM', 'quant': 'Q8'}, 'Борис': {'engine': 'llama.cpp', 'quant': 'Q5'}, 'Вера': {'engine': 'Strata', 'quant': 'Q6'}, 'Глеб': {'engine': 'MLX', 'quant': 'Q4'}}",
+      "elapsed_ms": 5477.5,
+      "prompt_tokens": 238,
+      "completion_tokens": 88,
+      "finish_reason": "stop",
+      "reasoning_chars": 0,
+      "content": "```json\n{\n  \"Алиса\": {\"engine\": \"vLLM\", \"quant\": \"Q8\"},\n  \"Борис\": {\"engine\": \"llama.cpp\", \"quant\": \"Q5\"},\n  \"Вера\": {\"engine\": \"Strata\", \"quant\": \"Q6\"},\n  \"Глеб\": {\"engine\": \"MLX\", \"quant\": \"Q4\"}\n}\n```",
+      "reasoning_preview": ""
+    },
+    {
+      "task_id": "logic_code_trace",
+      "category": "math_logic",
+      "passed": true,
+      "detail": "ok",
+      "elapsed_ms": 40371.3,
+      "prompt_tokens": 122,
+      "completion_tokens": 716,
+      "finish_reason": "stop",
+      "reasoning_chars": 0,
+      "content": "Let's trace the Python code step by step:\n\n1. **Lambda Functions Creation**:\n   ```python\n   funcs = [lambda x, i=k: x + i for k in range(3)]\n   ```\n   - This creates a list of 3 lambda functions where each lambda captures the current value of `k` in its closure.\n   - The values of `k` are 0, 1, and 2 respectively.\n   - So, `funcs` becomes:\n     - `funcs[0]`: `lambda x, i=0: x + i`\n     - `funcs[1]`: `lambda x, i=1: x + i`\n     - `funcs[2]`: `lambda x, i=2: x + i`\n\n2. **Base List Creation**:\n   ```python\n   base = [f(10) for f in funcs]\n   ```\n   - This calls each lambda function with `x=10`.\n   - `base` becomes:\n     - `base[0]`: `10 + 0 = 10`\n     - `base[1]`: `10 + 1 = 11`\n     - `base[2]`: `10 + 2 = 12`\n   - So, `base = [10, 11, 12]`.\n\n3. **Alias and Copy**:\n   ```python\n   alias = base\n   copy_list = base[:]\n   ```\n   - `alias` is just another reference to the same list as `base` (no new list is created).\n   - `copy_list` is a shallow copy of `base`, so it gets its own list but the elements are the same objects (though in this case, the elements are immutable integers, so it doesn't matter).\n\n4. **Modifying Base**:\n   ```python\n   base[0] = 99\n   ```\n   - This changes the first element of `base` to `99`.\n   - Since `alias` refers to the same list as `base`, `alias[0]` is now `99`.\n   - `copy_list` is unaffected because it is a separate list (even though it was a shallow copy, the integers are immutable, so the change to `base` doesn't propagate to `copy_list`).\n\n5. **Result Construction**:\n   ```python\n   res = [x + 2 for x in copy_list] + [alias[0]]\n   ```\n   - `copy_list` is still `[10, 11, 12]` (unchanged by the modification to `base`).\n   - `[x + 2 for x in copy_list]` becomes `[12, 13, 14]`.\n   - `alias[0]` is `99` (because `base[0]` was changed to `99` and `alias` refers to `base`).\n   - So, `res = [12, 13, 14] + [99] = [12, 13, 14, 99]`.\n\n6. **Final Output**:\n   ```python\n   print(res)\n   ```\n   - This prints `[12, 13, 14, 99]`.\n\nFINAL: [12, 13, 14, 99]",
+      "reasoning_preview": ""
+    },
+    {
+      "task_id": "extract_ru_spec",
+      "category": "extraction",
+      "passed": true,
+      "detail": "ok",
+      "elapsed_ms": 4753.3,
+      "prompt_tokens": 276,
+      "completion_tokens": 70,
+      "finish_reason": "stop",
+      "reasoning_chars": 0,
+      "content": "```json\n{\n  \"host\": \"127.0.0.1\",\n  \"port\": 8089,\n  \"ctx_size\": 65536,\n  \"kv_type\": \"q8_0\",\n  \"wired_limit_mb\": 40960\n}\n```",
+      "reasoning_preview": ""
+    },
+    {
+      "task_id": "extract_config_diff",
+      "category": "extraction",
+      "passed": false,
+      "detail": "got {'changed': ['cache_type_k', 'ctx_size', 'port', 'threads'], 'added_in_b': ['no_mmproj'], 'removed_in_b': []}, expected {'changed': ['cache_type_k', 'ctx_size', 'port', 'threads'], 'added_in_b': ['no_mmproj'], 'removed_in_b': ['verbose']}",
+      "elapsed_ms": 3030.6,
+      "prompt_tokens": 246,
+      "completion_tokens": 44,
+      "finish_reason": "stop",
+      "reasoning_chars": 0,
+      "content": "```json\n{\n  \"changed\": [\"cache_type_k\", \"ctx_size\", \"port\", \"threads\"],\n  \"added_in_b\": [\"no_mmproj\"],\n  \"removed_in_b\": []\n}\n```",
+      "reasoning_preview": ""
+    }
+  ]
+}
