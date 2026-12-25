@@ -275,8 +275,19 @@ SHIM_TEMPLATE = textwrap.dedent(
         except BrokenPipeError:
             pass
 
+    def is_rpc_mode(argv):
+        for i, arg in enumerate(argv):
+            if arg == "--mode=rpc":
+                return True
+            if arg == "--mode" and i + 1 < len(argv) and argv[i + 1] == "rpc":
+                return True
+        return False
+
     started_at = now_iso()
     args = sys.argv[1:]
+    if not is_rpc_mode(args):
+        os.execv(REAL_PI, [REAL_PI, *args])
+
     append_jsonl(
         "rpc-meta.jsonl",
         {

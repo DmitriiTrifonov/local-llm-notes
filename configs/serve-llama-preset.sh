@@ -5,6 +5,7 @@
 # Пресеты:
 #   qwen4          — Qwen4-35B-A3B UD-Q4_K_XL (дефолт на каждый день, 15/16, 6/6 pi)
 #   muse-q6        — Muse-Glimmer-1.5-30B UD-Q6_K_XL + DFlash-2 (15/16, 0/102 tool errors)
+#   muse-q4        — Muse-Glimmer-1.5-30B UD-Q4_K_XL + DFlash-2 (~18 GiB RSS, запас под 64K)
 #   gemma4-26b-mtp — Gemma 4 26B-A4B-it UD-Q4_K_XL + MTP (лёгкий RSS, до ~95-101 t/s)
 #   gemma4-31b-mtp — Gemma 4 31B-it UD-Q4_K_XL + MTP (dense, 13/16, 1 err в pi)
 set -euo pipefail
@@ -41,6 +42,11 @@ case "$PRESET" in
     DRAFT_PATH="$(latest_file "$HF_HUB/models--meta-models--Muse-Glimmer-1.5-30B-GGUF/snapshots/*/dflash-Muse-Glimmer-1.5-30B-INT4-Q4_K.gguf")"
     EXTRA_ARGS+=(--model-draft "$DRAFT_PATH" --spec-type draft-dflash2 --spec-draft-n-max 15 -ngld 999)
     ;;
+  muse-q4)
+    MODEL_PATH="$(latest_file "$HF_HUB/models--unsloth--Muse-Glimmer-1.5-30B-GGUF/snapshots/*/Muse-Glimmer-1.5-30B-UD-Q4_K_XL.gguf")"
+    DRAFT_PATH="$(latest_file "$HF_HUB/models--meta-models--Muse-Glimmer-1.5-30B-GGUF/snapshots/*/dflash-Muse-Glimmer-1.5-30B-INT4-Q4_K.gguf")"
+    EXTRA_ARGS+=(--model-draft "$DRAFT_PATH" --spec-type draft-dflash2 --spec-draft-n-max 15 -ngld 999)
+    ;;
   gemma4-26b-mtp)
     MODEL_PATH="$(latest_file "$HF_HUB/models--unsloth--gemma-4-26B-A4B-it-GGUF/snapshots/*/gemma-4-26B-A4B-it-UD-Q4_K_XL.gguf")"
     DRAFT_PATH="$(latest_file "$HF_HUB/models--unsloth--gemma-4-26B-A4B-it-GGUF/snapshots/*/mtp-gemma-4-26B-A4B-it.gguf")"
@@ -53,7 +59,7 @@ case "$PRESET" in
     ;;
   *)
     echo "Неизвестный пресет: $PRESET" >&2
-    echo "Доступные: qwen4 | muse-q6 | gemma4-26b-mtp | gemma4-31b-mtp" >&2
+    echo "Доступные: qwen4 | muse-q6 | muse-q4 | gemma4-26b-mtp | gemma4-31b-mtp" >&2
     exit 1
     ;;
 esac
