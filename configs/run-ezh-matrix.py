@@ -29,6 +29,7 @@ import shutil
 import subprocess
 import sys
 import time
+import urllib.request
 from collections import defaultdict
 from pathlib import Path
 from typing import Any
@@ -77,6 +78,71 @@ def capture_lsof(port: int) -> str:
         return ((proc.stdout or "") + (proc.stderr or "")).strip() or "(no listeners)"
     except Exception as exc:
         return f"lsof failed: {exc}"
+
+
+def probe_local_model(port: int) -> tuple[str, int]:
+    """Query loopback /v1/models and optional /props for model id and n_ctx."""
+    model_id = "local"
+    n_ctx = 65536
+    try:
+        with urllib.request.urlopen(
+            f"http://127.0.0.1:{port}/v1/models", timeout=3
+        ) as resp:
+            data = json.loads(resp.read().decode("utf-8"))
+        models = data.get("data") or []
+        if models and models[0].get("id"):
+            model_id = str(models[0]["id"])
+    except Exception:
+        pass
+    try:
+        with urllib.request.urlopen(
+            f"http://127.0.0.1:{port}/props", timeout=3
+        ) as resp:
+            props = json.loads(resp.read().decode("utf-8"))
+        dgs = props.get("default_generation_settings") or {}
+        if isinstance(dgs.get("n_ctx"), int) and dgs["n_ctx"] > 0:
+            n_ctx = int(dgs["n_ctx"])
+    except Exception:
+        pass
+    return model_id, n_ctx
+
+
+def write_isolated_opencode_config(
+    cell_dir: Path, port: int, model_id: str, n_ctx: int
+) -> Path:
+    """Create a strictly loopback opencode.json inside cell_dir."""
+    opencode_cfg = {
+        "$schema": "https://opencode.ai/config.json",
+        "model": f"local/{model_id}",
+        "small_model": f"local/{model_id}",
+        "provider": {
+            "local": {
+                "npm": "@ai-sdk/openai-compatible",
+                "name": "Local Offline",
+                "options": {
+                    "baseURL": f"http://127.0.0.1:{port}/v1",
+                    "apiKey": "local-offline",
+                },
+                "models": {
+                    model_id: {
+                        "name": model_id,
+                        "limit": {
+                            "context": n_ctx,
+                            "output": min(8192, n_ctx),
+                        },
+                    }
+                },
+            }
+        },
+        "permission": {
+            "edit": "allow",
+            "bash": "allow",
+            "webfetch": "deny",
+        },
+    }
+    cfg_path = cell_dir / "opencode-local.json"
+    cfg_path.write_text(json.dumps(opencode_cfg, indent=2) + "\n", encoding="utf-8")
+    return cfg_path
 
 
 def offline_env() -> dict[str, str]:
@@ -248,6 +314,25 @@ def run_single_cell(
     timeout_s = int(task.get("timeout_s") or cfg.get("timeout_s") or default_timeout_s)
     permissions = str(cfg.get("permissions") or "auto")
     command = [str(x) for x in cfg["command"]]
+
+    # Auto-isolate opencode ACP runs onto loopback so global configs (e.g. cloud
+    # defaults) are never touched and never called.
+    isolate_oc = cfg.get("isolate_opencode")
+    if isolate_oc is None:
+        isolate_oc = kind == "acp" and Path(command[0]).name == "opencode"
+    if isolate_oc:
+        model_id, n_ctx = probe_local_model(port)
+        oc_cfg_path = write_isolated_opencode_config(cell_dir, port, model_id, n_ctx)
+        command = [
+            "env",
+            f"OPENCODE_CONFIG={oc_cfg_path}",
+            "OPENCODE_DISABLE_AUTOUPDATE=1",
+            "OPENCODE_DISABLE_LSP_DOWNLOAD=1",
+            "HF_HUB_OFFLINE=1",
+            "HF_HUB_DISABLE_TELEMETRY=1",
+            "OPENAI_API_KEY=local-offline",
+            *command,
+        ]
 
     swap_before = get_swap_used_mb()
     (cell_dir / "server-lsof.txt").write_text(capture_lsof(port) + "\n", encoding="utf-8")
@@ -504,7 +589,10 @@ def main() -> int:
     if start_sess.returncode != 0:
         print(f"Ошибка старта сессии ezh: {start_sess.stderr}", file=sys.stderr)
         return 1
-    session_name = start_sess.stdout.strip() or session_name
+    raw_session = start_sess.stdout.strip().splitlines()[-1].strip() if start_sess.stdout.strip() else ""
+    if raw_session.startswith("ezh-session:"):
+        raw_session = raw_session.split(":", 1)[1].strip()
+    session_name = raw_session or session_name
     print(f"[matrix] session={session_name} out={out_dir} base={base_commit}")
 
     results: list[dict[str, Any]] = []
