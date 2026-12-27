@@ -1,0 +1,80 @@
+{
+  "topic": "ezh-backlog-rpc-acp",
+  "repo": "$HOME/Developer/ezh",
+  "port": 8080,
+  "timeout_s": 1200,
+  "manage_server": true,
+  "stop_server_after": true,
+  "keep_agents": false,
+  "configs": [
+    {
+      "id": "qwen4-pi-rpc",
+      "kind": "rpc",
+      "command": [
+        "pi",
+        "--no-session",
+        "--offline",
+        "--provider",
+        "local",
+        "--model",
+        "qwen4-35b-a3b"
+      ],
+      "permissions": "auto",
+      "server_target": "qwen4",
+      "server_arg": "65536",
+      "setup_commands": []
+    },
+    {
+      "id": "qwen4-opencode-acp",
+      "kind": "acp",
+      "command": [
+        "opencode",
+        "acp"
+      ],
+      "permissions": "auto",
+      "server_target": "qwen4",
+      "server_arg": "65536",
+      "setup_commands": []
+    },
+    {
+      "id": "strata-pi-rpc",
+      "kind": "rpc",
+      "command": [
+        "pi",
+        "--no-session",
+        "--offline",
+        "--provider",
+        "local",
+        "--model",
+        "qwen4-35b-a3b"
+      ],
+      "permissions": "auto",
+      "server_target": "strata",
+      "server_arg": "",
+      "setup_commands": []
+    }
+  ],
+  "tasks": [
+    {
+      "id": "15-tile-shortcuts",
+      "prompt": "Read docs/tasks/15-tile-shortcuts.md and AGENTS.md. Implement the smallest clean, complete version of task 15 inside this worktree, add unit tests, and run `go test ./...`. Commit your changes on this worktree branch when done (never commit or push to `main` or `master`).",
+      "verify_cmd": "go test ./...",
+      "verify_timeout_s": 240,
+      "timeout_s": 900
+    },
+    {
+      "id": "02-themes",
+      "prompt": "Read docs/tasks/02-themes.md and AGENTS.md. Implement task 02 inside this worktree following existing repo conventions (keeping render allocation-free), add focused tests, and run `go test ./...`. Commit your changes on this worktree branch when done (never commit or push to `main` or `master`).",
+      "verify_cmd": "go test ./...",
+      "verify_timeout_s": 240,
+      "timeout_s": 1200
+    },
+    {
+      "id": "16-general-diff-view",
+      "prompt": "Read docs/tasks/16-general-diff-view.md and AGENTS.md. Implement task 16 inside this worktree following existing repo conventions, add focused tests, and run `go test ./...`. Commit your changes on this worktree branch when done (never commit or push to `main` or `master`).",
+      "verify_cmd": "go test ./...",
+      "verify_timeout_s": 240,
+      "timeout_s": 1200
+    }
+  ]
+}
