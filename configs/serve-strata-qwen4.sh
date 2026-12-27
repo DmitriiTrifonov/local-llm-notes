@@ -7,7 +7,7 @@ set -euo pipefail
 PORT="${1:-8080}"
 STRATA_SRC="${STRATA_SRC:-$HOME/.local/src/Strata}"
 WORK="${STRATA_WORK:-$HOME/.local/share/strata-bench/qwen4-ud-q4_k_xl}"
-CONFIG_JSON="${2:-$WORK/strata-32k-int8-mac.json}"
+CONFIG_JSON="${2:-$WORK/strata-128k-int8-mac.json}"
 TOKENIZER_DIR="${STRATA_TOKENIZER:-$WORK/pack-trunk40/tokenizer}"
 PYTHON_BIN="${STRATA_PYTHON:-$HOME/.venvs/mlx-lm/bin/python}"
 

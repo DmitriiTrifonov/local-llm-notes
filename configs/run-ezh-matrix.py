@@ -186,20 +186,42 @@ def parse_started_agent_id(stdout: str) -> str:
     return m.group(1)
 
 
-def capture_git_diff_stat(worktree: Path, base_ref: str) -> str:
+def capture_git_diff_stat(worktree: Path, base_ref: str) -> tuple[str, bool]:
     try:
         proc = run_cmd(["git", "diff", "--stat", base_ref], cwd=worktree, timeout=15)
         untracked = run_cmd(
             ["git", "status", "--porcelain"], cwd=worktree, timeout=15
         )
-        return (
-            f"=== git diff --stat {base_ref} ===\n"
-            f"{proc.stdout.strip() or '(no tracked diff)'}\n\n"
-            f"=== git status --porcelain ===\n"
-            f"{untracked.stdout.strip() or '(clean)'}\n"
+        ahead = run_cmd(
+            ["git", "rev-list", "--count", f"{base_ref}..HEAD"], cwd=worktree, timeout=15
         )
+        diff_out = proc.stdout.strip()
+        status_out = untracked.stdout.strip()
+        ahead_n = 0
+        if ahead.returncode == 0 and ahead.stdout.strip().isdigit():
+            ahead_n = int(ahead.stdout.strip())
+        has_diff = bool(diff_out or status_out or ahead_n > 0)
+        text = (
+            f"=== commits ahead of {base_ref}: {ahead_n} ===\n\n"
+            f"=== git diff --stat {base_ref} ===\n"
+            f"{diff_out or '(no tracked diff)'}\n\n"
+            f"=== git status --porcelain ===\n"
+            f"{status_out or '(clean)'}\n"
+        )
+        return text, has_diff
     except Exception as exc:
-        return f"git diff failed: {exc}\n"
+        return f"git diff failed: {exc}\n", False
+
+
+def compute_verdict(record: dict[str, Any], has_verify_cmd: bool) -> str:
+    if record.get("last_error"):
+        return "ERROR"
+    if has_verify_cmd and not record.get("has_diff", False):
+        return "NO_DIFF"
+    v_exit = record.get("verify_exit")
+    if v_exit is None:
+        return "n/a"
+    return "PASS" if v_exit == 0 else f"FAIL({v_exit})"
 
 
 def format_duration_flag(seconds: int) -> str:
@@ -257,14 +279,12 @@ def write_summary_md(out_dir: Path, topic: str, results: list[dict[str, Any]]) -
         "| --- | --- | --- | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | --- |",
     ]
     for r in results:
-        verify_label = "n/a"
-        if r.get("verify_exit") is not None:
-            verify_label = "PASS" if r["verify_exit"] == 0 else f"FAIL({r['verify_exit']})"
+        verdict = r.get("verdict") or "n/a"
         swap_d = r.get("swap_delta_mb")
         swap_str = f"{swap_d:+.1f}" if isinstance(swap_d, (int, float)) else "n/a"
         lines.append(
             f"| `{r['config_id']}` | `{r['kind']}` | `{r['task_id']}` | "
-            f"`{r.get('state', 'error')}` | **{verify_label}** | {r.get('wall_s', 0):.1f} | "
+            f"`{r.get('state', 'error')}` | **{verdict}** | {r.get('wall_s', 0):.1f} | "
             f"{r.get('turns', 0)} | {r.get('input_tokens', 0)} | {r.get('output_tokens', 0)} | "
             f"{r.get('cached_read', 0)} | {swap_str} | `{r.get('branch', '')}` |"
         )
@@ -347,6 +367,8 @@ def run_single_cell(
         "swap_before_mb": swap_before,
         "state": "error",
         "verify_exit": None,
+        "has_diff": False,
+        "verdict": "ERROR",
     }
 
     t0 = time.monotonic()
@@ -470,11 +492,21 @@ def run_single_cell(
         if wait_res.returncode != 0 and not record.get("last_error"):
             record["last_error"] = wait_res.stderr.strip() or f"wait exit {wait_res.returncode}"
 
+        tr_res = run_cmd(
+            [ezh_bin, "agent", "transcript", "--session", session_name, agent_id],
+            cwd=repo,
+            env=env,
+            timeout=15,
+        )
+        if tr_res.returncode == 0:
+            (cell_dir / "transcript.txt").write_text(tr_res.stdout, encoding="utf-8")
+
         wt_dir = Path(record["worktree_dir"]) if record.get("worktree_dir") else None
+        verify_cmd = task.get("verify_cmd")
         if wt_dir and wt_dir.exists():
-            diff_text = capture_git_diff_stat(wt_dir, base_commit)
+            diff_text, has_diff = capture_git_diff_stat(wt_dir, base_commit)
+            record["has_diff"] = has_diff
             (cell_dir / "git-diff-stat.txt").write_text(diff_text, encoding="utf-8")
-            verify_cmd = task.get("verify_cmd")
             if verify_cmd:
                 v_proc = subprocess.run(
                     str(verify_cmd),
@@ -491,8 +523,10 @@ def run_single_cell(
                     f"STDOUT:\n{v_proc.stdout}\nSTDERR:\n{v_proc.stderr}\n",
                     encoding="utf-8",
                 )
+        record["verdict"] = compute_verdict(record, bool(verify_cmd))
     except Exception as exc:
         record["last_error"] = str(exc)
+        record["verdict"] = "ERROR"
         (cell_dir / "error.txt").write_text(str(exc) + "\n", encoding="utf-8")
     finally:
         record["wall_s"] = round(time.monotonic() - t0, 2)
@@ -627,8 +661,8 @@ def main() -> int:
                     )
                     results.append(rec)
                     print(
-                        f"[matrix]   -> state={rec['state']} verify={rec['verify_exit']} "
-                        f"wall={rec['wall_s']}s turns={rec.get('turns', 0)}"
+                        f"[matrix]   -> state={rec['state']} verdict={rec['verdict']} "
+                        f"diff={rec['has_diff']} wall={rec['wall_s']}s turns={rec.get('turns', 0)}"
                     )
     finally:
         if manage_server and stop_server_after:
