@@ -1,0 +1,37 @@
+{
+  "topic": "ezh-rpc-acp-grid",
+  "repo": "$HOME/Developer/ezh",
+  "port": 8080,
+  "timeout_s": 600,
+  "manage_server": false,
+  "stop_server_after": false,
+  "keep_agents": false,
+  "configs": [
+    {
+      "id": "qwen4-pi-rpc",
+      "kind": "rpc",
+      "command": ["pi", "--no-session"],
+      "permissions": "auto",
+      "server_target": "qwen4",
+      "server_arg": "65536",
+      "setup_commands": []
+    },
+    {
+      "id": "qwen4-opencode-acp",
+      "kind": "acp",
+      "command": ["opencode", "acp"],
+      "permissions": "auto",
+      "server_target": "qwen4",
+      "server_arg": "65536",
+      "setup_commands": []
+    }
+  ],
+  "tasks": [
+    {
+      "id": "smoke-status",
+      "prompt": "Explain briefly what cmd/ezh/agent.go does. Do not edit any files.",
+      "verify_cmd": null,
+      "timeout_s": 180
+    }
+  ]
+}
