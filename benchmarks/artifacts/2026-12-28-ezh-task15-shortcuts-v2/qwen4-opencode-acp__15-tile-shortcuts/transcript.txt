@@ -1,0 +1,1096 @@
+connected to env OPENCODE_CONFIG=/Users/comanche_ak/Developer/llm/benchmarks/artifacts/2026-12-28-ezh-task15-shortcuts-v2/qwen4-opencode-acp__15-tile-shortcuts/opencode-local.json OPENCODE_DISABLE_AUTOUPDATE=1 OPENCODE_DISABLE_LSP_DOWNLOAD=1 HF_HUB_OFFLINE=1 HF_HUB_DISABLE_TELEMETRY=1 OPENAI_API_KEY=local-offline opencode acp
+agent: OpenCode 2.6.4
+model: Local Offline / /Users/comanche_ak/.cache/huggingface/hub/models--unsloth--Qwen4-35B-A3B-GGUF/snapshots/3260a77d6f04ad2a5b227b1915b6a1d148140fad/UD-Q4_K_XL/Qwen4-35B-A3B-UD-Q4_K_XL-00001-of-00002.gguf · effort: Default
+worktree: /Users/comanche_ak/.ezh/state/worktrees/bench-ezh-task15-shortcuts-v2/exp-ezh-task15-shortcuts-v2-qwen4-opencode-acp__15-tile-shortcuts (branch exp/ezh-task15-shortcuts-v2/qwen4-opencode-acp__15-tile-shortcuts)
+permissions: auto
+you: Read docs/tasks/15-tile-shortcuts.md and AGENTS.md. Implement the smallest clean, complete version of task 15 inside this worktree, add unit tests, and run `go test ./...`. Commit your changes on this worktree branch when done (never commit or push to `main` or `master`).
+tool: read [pending]
+tool: read [pending]
+tool: RHtwMF4l1dIFzMHY3ppezQsPbnEgR6ZD in_progress
+tool: 3SkI8okQiSMZgOPpNa5UH4z8zVLHdztD in_progress
+thinking: Let's investigate the codebase and understand the structure of the tile and key handling. I'll check the core package, especially `Space e`, `Space p`, etc. — the handling of the space key — and the tile state helpers.
+tool: shell [pending]
+tool: grep [pending]
+tool: tQljxmvjY74aypCepJJA98CvQuejQ4a3 in_progress
+tool: Fu5HlKLa6yUkdJ2nUMVY4TiSxzVxF1QT in_progress
+tool: tQljxmvjY74aypCepJJA98CvQuejQ4a3 in_progress
+tool: grep [pending]
+tool: glob [pending]
+tool: KlWPbYTRHoJfi1KXE7Mzp2Cqomyh5jy1 in_progress
+tool: tZfm3k94AUQKVFKVFPq4uvuICJodRRiI in_progress
+thinking: I need to find the place where "Space p" is being handled — the leader key handling. Let me try grepping for the "Space " key handling in core.go or key handling. I'll search for "leader" or "' '".
+tool: grep [pending]
+tool: grep [pending]
+tool: QZe9E81lZhytNsePuhvXXgC8MsH6k6l4 in_progress
+tool: oC8ldjUl5xV29U89TxAGzbRrEnm6E29J in_progress
+tool: read [pending]
+tool: KEL91j9YpX3rydvmXjR4XI0MdQDelark in_progress
+tool: grep [pending]
+tool: u8BdXifwgX2jdns6xPDoqQDcjZfjKkBX in_progress
+tool: read [pending]
+tool: LYxWXhlfzrDvqCHrfgQGiBUSbObTYIi7 in_progress
+thinking: I need to understand the tile helpers here: how to open/focus/hide tiles. Look at toggleProject, openProblems, toggleDebugPanel, and the tile state model. Let me look at layout.go or terminal.go for the panel state helpers.
+tool: grep [pending]
+tool: read [pending]
+tool: ucHF7Bp486RS8x7N4hj4iyErDm84WoZu in_progress
+tool: 8zMgdl1grA5Wiv069OEZt2oFbq4KHgPa in_progress
+tool: read [pending]
+tool: read [pending]
+tool: KHTtORWXKZ0FYE8LBivg5b9DxKwJq3L3 in_progress
+tool: UFfpwGyTW7UZm9unSnoAAoOFM1zglTCY in_progress
+thinking: I need to understand the tile model: how tiles are identified, panelVisible, FocusTerminal, collapseTerminal, showPanel. Let me look at terminal.go and check the tile types and helpers, and how each panel (project, debug, git, commit, problems, db, chat) is opened.
+tool: grep [pending]
+tool: IvL0PjpEyHp0OyFmnYVjMU5fvwlK4XSf in_progress
+tool: read [pending]
+tool: sBz4ugIsPQXyFiLuI1TpP6KCD1PwVQgj in_progress
+thinking: Now I understand the panel model. Tiles have fixed IDs. Let's search for the panel IDs: projectPanelID, and the IDs of the debug/git/commit/problems/db panels. I'll try grepping for the constants.
+tool: grep [pending]
+tool: grep [pending]
+tool: WrN9aGagcjMMLfmDNR1e7hfbY6RvvPD0 in_progress
+tool: JhsrwaEXm8vu8eDAfV380UmsgkdEA4Wd in_progress
+thinking: Now I understand the pattern. Each tool window has an ID, an `open()` helper, and a `Focused()` helper. Let me check what toggle functions exist: toggleProject, toggleDebugPanel, openProblems... Let me check toggleDebugPanel and the git/commit toggle functions, as well as the tests panel and DB panel. Also, let me check "Space b" for debug and "Space g l" for git.
+tool: read [pending]
+tool: read [pending]
+tool: v6IH3NeApII7Nx0viP0fUgFF73roB7Qi in_progress
+tool: U9Y6qr0XLxHufE4a6oHKq51HNd075bfh in_progress
+thinking: Next, let's check the git tile toggle, the commit tile, the test tile, the DB tile, and the chat/agent tiles. Also, let's check what `:tile git|chat|commit|problems` does, and the existing toggle functions for git/commit/db/tests. Let's grep for "toggle" within core.
+tool: grep [pending]
+tool: read [pending]
+tool: V8ul2cAcQOOUn44imKSS5GbvXmsqlaWm in_progress
+tool: ZzSC2l9pVrjAgPYGckpxkM6poJ2QX6KG in_progress
+thinking: Next, I'll check toolstrip.go — there's a toggleToolStripItem there, which is probably the "hidden → focused → hidden" logic used in the tool strip. Let me read it.
+tool: read [pending]
+tool: 3ZxjmkTq0x6vz4bKbjfje1NqNIKnzxw4 in_progress
+thinking: Next, I need to understand the "Space N" behavior that the task requires: when hidden → open and focus; when visible but not focused → focus; when already focused → hide/collapse. This is IDEA's toggle behavior. Note that `toggleProject` and `toggleDebugPanel` already implement this. The toolstrip toggle always collapses regardless of focus state.
+
+Plan:
+1. Add a generic `toggleTile(kind/id)` function in a new file `internal/core/tile_shortcuts.go` (or inside core.go), implementing the 3-state toggle per panel ID, with the mapping as follows:
+   - 1 → project
+   - 2 → problems? Task example: 1 Project, 2 Structure, 3 Problems, 4 Git, 5 Commit, 6 Debug, 7 Tests, 8 Database, 9 Chat/Terminal. "Structure" is not implemented (does outline/symbols exist as a palette?). Available panels: project, problems, git, commit, debug, db, tests (testPanelID exists), chat/agent terminals. The task says to gracefully skip unimplemented slots. The simplest and cleanest approach is: map 1 Project, 2 Problems, 3 Git, 4 Commit, 5 Debug, 6 DB, 7 Chat/Agents? Hmm. The task's example is just "e.g." — I should define a reasonable default mapping. Should I make it configurable in `[editor.tiles]`? That adds configuration complexity. "Make the smallest, cleanest, complete version" — keep the scope small: fixed default mapping, gracefully skip unimplemented slots. Making it configurable is optional ("or"). I'll skip configuration to keep it minimal, but the task says "or make slots configurable in [editor.tiles]" — since it's "or", a fixed mapping is sufficient.
+
+Let me decide the mapping using existing panels:
+1 project, 2 problems, 3 git, 4 commit, 5 debug, 6 db, 7 chat/agent (focus/hide the agent panel), 8 tests? Does testPanelID exist — is there a Tests tile? There's test_ui.go. Let me check what opens it. 9 is? Structure doesn't exist.
+
+Let me check test_ui.go and how tests are opened.
+tool: read [pending]
+tool: grep [pending]
+tool: 65YDVfp0LkVkUlkEx4lAvSkPGFduRYSY in_progress
+tool: vN2ENdSLcdYMImCwHe40wHj2HTqbnUHx in_progress
+thinking: Next, let me look at around lines 897–1050 of terminal.go — there seems to be a "reopenCollapsed" or some kind of component-opening logic (the `case testPanelID:` on line 897 and the git/commit/db open calls around lines 984–1048). This might be a "tile open" function that I can reuse. Let me read through that area.
+tool: read [pending]
+tool: ZzP46pcgMsQHbwqKOTooJLRHDrYllHX6 in_progress
+tool: read [pending]
+tool: R9qslt4d8qauLWzj1huRrSOjgQtxEq5R in_progress
+thinking: I'm going to check the task file for the exact spec, look at help.go and palette.go, and check whether the "structure" tile exists. Also, I'll check the show* helper group for the commit/git/test/db panels, as well as the leader info messages in core.go.
+tool: read [pending]
+tool: read [pending]
+tool: lixCn0IQJsmHjirtJ96LDtkfkzvq2iI0 in_progress
+tool: xlggM8aCg6v8WmRZlUurSElIJHarXZEA in_progress
+thinking: Continuing the implementation. I need to check the remaining helpers: showProjectPanel, showTestPanel, showDBPanel, showCommitPanel, openCommit, openGitLog, showGitPanel, showProblemsPanel, showDebugPanel, collapseTerminal, FocusTerminal. Also need to check the palette.go actions (editorActions), the commit tile ID, and the chat toggle. Let me look at more code.
+tool: grep [pending]
+tool: read [pending]
+tool: pqF9tHjKuu8hW5bO3nOVjUtFr8TLrK1n in_progress
+tool: Asmw1zsg3RVmIApbsQKox8zXEekMRPpl in_progress
+thinking: Next, let's check the related toggle functions in more detail. What we need:
+- showProjectPanel (project.go:171)
+- showTestPanel (test_ui.go:876)
+- showDBPanel (db.go:209)
+- showCommitPanel (git_ui.go:1274), openCommit (1297)
+- showGitPanel (git_ui.go:88), openGitLog (639)
+- showProblemsPanel (problems_ui.go:32)
+- showDebugPanel (debug)
+- chat: toggleChatVim? Actually, chat is a panel. "Chat/Terminal" slot 9 — hmm, chat is an ACP tile. The task says 9 Chat/Terminal. But chat requires an agent... Actually, more simply: Space i focuses/cycles agent panels or opens the agent list. As for the chat tile... hmm.
+
+Let's think about a minimal, clean mapping. Available tile types: project, commit, git, problems, debug, chat (agent), db, test. The task's mapping suggests: 1 Project, 2 Structure (not implemented — skip), 3 Problems, 4 Git, 5 Commit, 6 Debug, 7 Tests, 8 Database, 9 Chat/Terminal.
+
+Since Structure doesn't exist, should we skip slot 2 or reassign? The task says "gracefully skip unimplemented slots, or make slots configurable." The simplest approach: keep the default mapping and skip slot 2 (Structure) — pressing Space 2 does nothing, or shows an info message. Actually, "gracefully skip" might mean pressing it just shows a "no structure view" message. Let's decide to show an info message.
+
+Regarding slot 9 Chat/Terminal: chat only exists when there's an ACP agent. Hmm — chat is `panelChat` keyed by chat ID (c.chat.id). toggleChatVim exists in chat.go:654 — let's check what it does. Maybe "Chat/Terminal" corresponds to focusing/cycling agent panels like Space i? More simply: Space 9 focuses/cycles panels like Space i, or does nothing if there's no chat. Let's check chat.go.
+
+Actually, a cleaner minimal approach: implement a generic tile-toggle helper:
+
+```go
+// toggleTileShortcuts... 
+```
+
+Generic pattern for component tiles (project, problems, debug, git, commit, tests, db):
+- Open (terminalIndex >= 0): focused → collapseTerminal, otherwise FocusTerminal
+- Hidden: call show helper
+
+The show helpers differ slightly:
+- project: showProjectPanel()
+- problems: showProblemsPanel() (also resets selection)
+- debug: showDebugPanel(true)
+- git: showGitPanel(true) — but gitOpen requires c.git.view.kind != gitViewNone; openGitLog("") sets the view. Hmm, if you open the git tile directly when no view is set... let's check showGitPanel and openGitLog.
+- commit: showCommitPanel(true) requires c.git.commit.active; openCommit("") activates it.
+- tests: showTestPanel(true)
+- db: showDBPanel(true)
+
+Let's read these functions to write the correct code.
+tool: read [pending]
+tool: read [pending]
+tool: read [pending]
+tool: read [pending]
+tool: dNYIbBnFXTAxXjwzYukOX1lE09O55kQW in_progress
+tool: iEi836gaeWk2PMcu4CapoOYGwHEVhukJ in_progress
+tool: npBZvDljktusKxvN8bVt1DhcVjpseDQN in_progress
+tool: W1qCMzQw54jGo8xo6rgOFdHtXO9k0rE2 in_progress
+thinking: Now I've got the full picture. Let's design the implementation.
+
+Slot mapping (per the task): 1 Project, 2 Structure (skip, not implemented), 3 Problems, 4 Git, 5 Commit, 6 Debug, 7 Tests, 8 Database, 9 Chat/Terminal.
+
+Hmm — "2 Structure" isn't implemented. The task says "skip unimplemented slots gracefully." Options: keep the numbering as-is and have slot 2 show an info message like "structure view not implemented," or shift the numbers. The task's example says "e.g.," so there's room for interpretation. The safest approach is to follow the example mapping exactly and skip 2 gracefully (info message). But then Space 2 would be dead. Alternatively, reassign: since Structure doesn't exist, 1 Project, 2 Problems, 3 Git, 4 Commit, 5 Debug, 6 Tests, 7 Database, 8 Chat/Terminal. That's cleaner (no dead keys). Hmm. But the acceptance criteria say "Space 1..9 toggles/focuses/hides the mapped tool window" — which suggests all 9 slots are mapped. Since Structure doesn't exist, the "skip gracefully" option in the task is acceptable. I think the cleaner choice is to use all 9 slots with existing windows and not create dead keys. But the task explicitly gives that mapping as an example. Let's decide: use the full mapping but skip Structure gracefully — no, that actually leaves dead keys, which is bad UX.
+
+Let's re-map to 8 slots using existing windows: 1 Project, 2 Problems, 3 Git, 4 Commit, 5 Debug, 6 Tests, 7 Database, 8 Chat/Terminal (agents). And 9... nothing. Hmm, that leaves 9 dead.
+
+Or keep the IDEA-style mapping from the task file literally, and slot 2 shows "structure: not available." That's what "skip gracefully" means. Let's go with the literal mapping: 1 Project, 2 Structure (info: not implemented), 3 Problems, 4 Git, 5 Commit, 6 Debug, 7 Tests, 8 Database, 9 Chat/Terminal.
+
+Wait — for slot 9 Chat/Terminal: chat is an ACP chat keyed by chat ID, and there's also the panelTerminal agent. Space i already "focuses/cycles agent panels or opens the agent list." The simplest thing for slot 9 is: reuse the Space i behavior (focus/cycle terminals, or agent list). Actually, "Chat/Terminal" — if the chat tile exists, focus it, otherwise fall back to the Space i behavior. Let's check what Space i does: `if !c.FocusNextTerminal() { c.agentCommand("list") }`. For slot 9, let's do this: if the chat tile (c.chat.id) is visible, toggle/focus it; otherwise fall back to the same behavior as Space i.
+
+Let's check the chat state struct for the chat tile's visibility/focus.
+
+Also, need to check where leaderKey gets called from and whether digit keys reach it. Check the leader handling around line 478 of core.go. Digits "1".."9" should pass through as-is. Let's check how keys are dispatched when c.leader is set.
+
+Also check the `showProblemsPanel` and `problemsOpen/problemsFocused` helpers, the `projectOpen/projectFocused` helpers, and `showDebugPanel`.
+
+Plan for implementation: add a method `tileShortcuts` or `toggleTile(key string)` to project.go (or a new file tile_shortcuts.go):
+
+```go
+// toggleTileSlot implements Space 1..9: hidden -> open+focus, visible
+// unfocused -> focus, focused -> collapse (IDEA style).
+func (c *Core) toggleTileSlot(digit string) {
+	switch digit {
+	case "1":
+		c.toggleBySlot(c.projectOpen(), c.projectFocused(), c.showProjectPanel)
+	...
+	}
+}
+```
+
+A function value as a parameter allocates on every call, but this isn't the render path — it's fine (key handling already allocates). But cleaner: write a small helper with an explicit switch:
+
+```go
+func (c *Core) tileSlot(digit string) {
+	switch digit {
+	case "1":
+		if c.projectOpen() {
+			c.focusOrCollapse(c.projectFocused(), projectPanelID, ...)
+		}
+	}
+}
+```
+
+Simplest approach:
+
+```go
+// toggleTile focuses an open tile, collapses it when focused, or opens it
+// via show when hidden.
+func (c *Core) toggleTile(open, focused bool, panelID string, show func()) {
+	if open {
+		if focused {
+			c.collapseTerminal(panelID)
+		} else {
+			c.FocusTerminal(panelID)
+		}
+		return
+	}
+	show()
+}
+```
+
+Closures capture c — allocation on the keypress path is fine (not the render path). But to keep it simple, I could also write it with an explicit switch per slot. Let's write it like this:
+
+```go
+func (c *Core) toggleTile(digit string) {
+	switch digit {
+	case "1":
+		c.toggleDocked(c.projectOpen(), c.projectFocused(), projectPanelID, c.showProjectPanel)
+	case "2":
+		c.info("structure view is not available yet")
+	case "3":
+		c.toggleDocked(c.problemsOpen(), c.problemsFocused(), problemsPanelID, c.openProblems)
+	case "4":
+		// git
+	case "5":
+		// commit
+	case "6":
+		c.toggleDocked(c.debugOpen(), c.debugFocused(), debugPanelID, func() { c.showDebugPanel(true) })
+	case "7":
+		// tests
+	case "8":
+		// db
+	case "9":
+		// chat/terminals
+	}
+}
+```
+
+Wait — does problemsOpen/problemsFocused exist? Let's check problems_ui.go. Also need to check the git tile: `gitOpen()`/`gitFocused()` exist. To open git when hidden: openGitLog("") requires a git root. But what if c.git.view.kind != gitViewNone? reopenCollapsed does: if view.kind != gitViewNone then showGitPanel(true), otherwise do nothing. For slot 4 (Git), when hidden: if c.git.view.kind != gitViewNone then showGitPanel(true), otherwise openGitLog("")? Hmm, openGitLog fails with "not a git repository" if root == "". Better approach: if not a git repo → show info. If repo exists and view is none → openGitLog("")? That reads the log. Actually, what does Space g l do? `c.openGitLog("")`. So slot 4's hidden behavior: mirror Space g l — openGitLog(""). But if it's not a repo, it fails with a message. Fine.
+
+Hmm, but the reopenCollapsed logic suggests that the git tile might have had a view that was cleared. Let's do this:
+
+```go
+case "4": // git tile
+	if c.gitOpen() {
+		if c.gitFocused() { c.collapseTerminal(gitPanelID) } else { c.FocusTerminal(gitPanelID) }
+		return
+	}
+	if c.git.view.kind != gitViewNone {
+		c.showGitPanel(true)
+	} else {
+		c.openGitLog("")
+	}
+```
+
+Commit slot 5: if c.commitOpen() then toggle; otherwise openCommit("") — but openCommit resets commitState (new draft). reopenCollapsed does: if c.git.commit.active then showCommitPanel(true). Hmm, when collapsed, does commit.active remain? cancelCommit resets it. Collapsing with × keeps the draft. So hidden→open should preserve the draft: if c.git.commit.active then showCommitPanel(true), otherwise openCommit("").
+
+Tests slot 7: if c.testOpen() then toggle; otherwise showTestPanel(true). Does testOpen exist? ensureTestPanel uses c.testOpen(). It exists.
+
+DB slot 8: if c.terminalIndex(dbPanelID) >= 0 then toggle; otherwise dbOpenTile(). Let's check dbOpenTile at db.go:275.
+
+Chat slot 9: check chat state. Let's look at chat.go for chat tile ID / chatOpen.
+
+Also, do problems have problemsOpen/problemsFocused? Let's check problems_ui.go.
+
+Also, where to hook in leaderKey: add cases "1".."9" → c.toggleTile(key). Digits in the Cyrillic layout are the same characters. Good.
+
+Also, the leader info message at core.go:480 lists the leader keys — check it and update if needed.
+
+Also, check how digit keys are delivered: does the key dispatcher pass "1" through as-is? Check around line 478 of core.go.
+tool: read [pending]
+tool: read [pending]
+tool: read [pending]
+tool: emQwYx3fQLdE9Pogyi1TpHEy7Zz7q69F in_progress
+tool: 3Txps3MfA1DqUWP0AkLsxnZ7jDap8xCm in_progress
+tool: t1cSDCXqDy5ZUzICXCKLuei0dJ7Cdp5S in_progress
+thinking: Now, let's check the chat state for slot 9 (chat/terminal). Let's take a look at chat.go regarding the chat tile and its open/focus helpers, and also FocusNextTerminal.
+tool: grep [pending]
+tool: read [pending]
+tool: vVeGfZ3CIHVGQNOALPOxvkcVoc9K1XFw in_progress
+tool: bMoDmQXjIk0cdzzLcaYeTRLzZQYuh3Vm in_progress
+thinking: The chat tile is keyed by c.chat.id and can be collapsed (closed=true means collapsed/hidden? Actually "Esc closes the window while the agent keeps running" — closed = hidden). When closed, it can be reopened with AgentShow. In slot 9, the simplest and most robust approach is to reproduce the Space i behavior: focus/cycle terminals, and if there are none, show the agent list. Actually, the task says "9 Chat/Terminal." Space i is already doing "focus/cycle agent panels or open the agent list." Let's make slot 9 do this: if chat is open (terminalIndex(c.chat.id) >= 0) then focus/toggle like the others; otherwise if c.chat.id != "" and closed then ask the server for AgentShow? That's a server request… There's `c.agentReq = &AgentRequest{Action: AgentShow, ID: ...}`. Let's check how reopenCollapsed handles chat — in terminal.go, reopenCollapsed's switch handles project/debug/git/problems/commit/test/db, and then there's the default for agent panels. Let's look at terminal.go lines 879–960 for the default branch, and FocusNextTerminal.
+tool: read [pending]
+tool: vMkmC9Vy7RPptZ9mlu58ZjDNoCgsckY1 in_progress
+thinking: Now I understand this well enough. Design:
+
+Slot mapping (the task's defaults, but 2 Structure is unimplemented → skip gracefully):
+1 Project, 2 Structure (not implemented), 3 Problems, 4 Git, 5 Commit, 6 Debug, 7 Tests, 8 Database, 9 Chat/Terminal.
+
+Hmm, wait — should slot 2 be left dead? "Skip unimplemented slots gracefully" — I think showing an info message is graceful. But maybe it's better to shift so no dead keys remain? The task's example is explicit about the mapping. I'll follow the mapping literally and have Space 2 show "structure view not implemented yet" — no, actually that's weird UX. Let me reconsider: the acceptance criteria say "Space 1..9 toggles/focuses/hides the mapped tool windows." If slot 2 is skipped, that's "gracefully skipping unimplemented slots" as permitted in Scope. I'll follow the task's mapping literally and have slot 2 show an info message. Hmm, or re-map to 8 slots…
+
+I'll go with the literal mapping with graceful skipping — it matches the spec exactly and makes documentation easier.
+
+For slot 9 Chat/Terminal: implement it like this:
+- If the chat tile exists and is visible: focus if unfocused, collapse if focused (chat collapse sets chat.active=false; reopen is via collapsed chip/AgentShow).
+- Otherwise, if c.chat.id != "" (chat exists but is hidden/closed): reopen like reopenCollapsed does for chat. Check what reopenCollapsed does by default — need to read that part (around lines 901–960). Actually, the switch I read earlier covered project/debug/git/problems/commit/test/db; the default probably sends AgentShow. Let me verify.
+- Otherwise, fall back to Space i behavior: FocusNextTerminal or agent list.
+
+Simpler for slot 9: just reproduce `if !c.FocusNextTerminal() { c.agentCommand("list") }`? That's Space i, not a slot toggle. Hmm. But "Chat/Terminal" — the cleanest semantics matching IDEA: focus the last chat/terminal, or open the chat. Given the complexity, I'll do this:
+
+```go
+case "9":
+	c.toggleChatTile()
+```
+
+toggleChatTile:
+```go
+func (c *Core) toggleChatTile() {
+	if c.chat.id == "" {
+		c.agentCommand("list")
+		return
+	}
+	if c.terminalIndex(c.chat.id) >= 0 {
+		if c.chatFocused() {
+			c.collapseTerminal(c.chat.id)
+		} else {
+			c.FocusTerminal(c.chat.id)
+		}
+		return
+	}
+	c.reopenCollapsed(c.chat.id)
+}
+```
+
+But wait, reopenCollapsed for chat — I need to check the default branch. Also, chat might be closed (Esc) — the closed flag. FocusTerminal for a chat with chat.id != id sends AgentShow. Let me read the default branch of reopenCollapsed (around lines 900–960 of terminal.go).
+tool: read [pending]
+tool: 9RG2duy1K27r02k4MscIdl2LEwyO6eaH in_progress
+agent: Let me read the task file and key implementation spots.
+tool: read [pending]
+tool: read [pending]
+tool: YZYUsxJlrj4Qw4Exq6zRL3EQvB8eZ5b0 in_progress
+tool: mjwEH9ZZAmhQXEW4DWlBequ0NreZnJ1a in_progress
+tool: grep [pending]
+tool: grep [pending]
+tool: 33MXIY20yufIrvvOCqu1lrgLfLOedryK in_progress
+tool: orDYDuaYcK5zbiE1PhU3hMFHXsj11yAU in_progress
+tool: read [pending]
+tool: read [pending]
+tool: read [pending]
+tool: UmdtJPMFFpw7RyNnR6INdwgo44yvEHtb in_progress
+tool: WMYoEOdr0WxG3oQ8En4SJPoIa7H0bCqC in_progress
+tool: 736xrcmymbnOa2Gtc2c1f7qTyH0wnprl in_progress
+agent: Now let me look at the remaining pieces: git/tests/db toggle patterns, chat focus handling, help.go, and palette actions.
+tool: read [pending]
+tool: read [pending]
+tool: 5SFEcXzovYp7DDafg3Xcv65rhQ5JX8CM in_progress
+tool: 475RZoEFJinTBM7xu9ZqTBAfgZzaN57q in_progress
+agent: Now let me find the `editorActions` list and the chat-related focus/visibility helpers.
+tool: grep [pending]
+tool: grep [pending]
+tool: kmq9rb1k5FCMw9WaN84tdZhyfOajWinH in_progress
+tool: kAvgzrXKiGsTb7KUx4Svec09tz5NWqi6 in_progress
+tool: read [pending]
+tool: read [pending]
+tool: ZYLZcneclRwifikndiObgdNQ9IUCHNoZ in_progress
+tool: ak6T9ZfnjjKJr1PX9RAGixg56KOALqAc in_progress
+tool: grep [pending]
+tool: read [pending]
+tool: JkPdWDOfTNv1dLqE9puzlgFrO4nCcnEv in_progress
+tool: AHR2t4xTxMg3tQahin0E7NZr7Jripb1Y in_progress
+tool: grep [pending]
+tool: grep [pending]
+tool: T8XF29fp4HwMyu4ugeolw3gaNVFoxo65 in_progress
+tool: u7q9TJoj7K6EINMiGGoKwr5ZPvFksZKo in_progress
+tool: read [pending]
+tool: DCuMOtQns7A5HTTpFY3yL7tRdga2KTjI in_progress
+thinking: Alright, let's look at the leaderKey function and the Space trigger in core.go, and also check the behavior of chatFocus/collapseChat. I'll read around lines 700-760 in project.go and lines 460-500 in core.go.
+tool: read [pending]
+tool: read [pending]
+tool: 7zRTcfPALGOkCRe8znY7KgSYbUpkSwEK in_progress
+tool: ffSN1N5cPnEzkxZHqFKL84FFXGxwqzWQ in_progress
+agent: Now I'll implement the `Space 1..9` shortcuts. Let me start by adding the toggle logic to `project.go`:
+tool: edit [pending]
+tool: DOLGm9umW22xbM5gD2wjRd5SvsVFkbLh in_progress
+thinking: Wait—I need to finalize the slot mapping. The task file says: 1 Project, 2 Structure, 3 Problems, 4 Git, 5 Commit, 6 Debug, 7 Tests, 8 Database, 9 Chat/Terminal. The Structure tile doesn't exist (symbols are a palette). Let me re-read the task file to confirm the exact mapping requirements.
+agent: Let me re-read the task file to confirm the exact slot mapping before finalizing:
+tool: read [pending]
+tool: 2F5TQIabPwyQjcgFZqEEq06nhT8jw7hu in_progress
+thinking: Let me confirm what I've read so far. In the task file, the slot mapping is as follows: 1 project, 2 structure, 3 problems, 4 git, 5 commit, 6 debug, 7 tests, 8 database, 9 chat/terminal. "Properly skip unimplemented slots" — the structure tile doesn't exist (symbols are in the palette). In my edits, I've already compressed the mapping: 1 project, 2 problems, 3 git, 4 commit, 5 debug, 6 tests, 7 DB, 8 chat.
+
+Wait — I should decide between preserving the gaps or compressing. The task says "properly skip unimplemented slots, or make slots configurable." Compressing the slots means 9 is unused, but that's fine too. In fact, with the compression approach, slot 8 = chat, 9 = nothing. Hmm, but the task explicitly lists "9 chat/terminal." Two options:
+
+Option A (keep the task's numbering with a gap at 2): 1 project, 3 problems, 4 git, 5 commit, 6 debug, 7 tests, 8 database, 9 chat/terminal. 2 is unbound (or bound to structure = opens the symbols palette? but that's not a tile).
+
+Option B (compress): 1 project, 2 problems, 3 git, 4 commit, 5 debug, 6 tests, 7 database, 8 chat/terminal.
+
+The task says "properly skip unimplemented slots," which suggests keeping the numbering and skipping slot 2. That way, the mapping is preserved if structure is implemented in the future. But compression is also "proper." Hmm. The task's example mapping is explicit: 1 project, 2 structure, 3 problems, 4 git, 5 commit, 6 debug, 7 tests, 8 database, 9 chat/terminal. "Properly skip unimplemented slots" — I interpret this as keeping the mapping and having 2 be unbound (or fall back to the symbols palette).
+
+Actually, for slot 2 (structure), instead of leaving it unbound, I could map it to the document symbols palette (Space o already opens that). That's a reasonable "proper" handling: since structure is implemented as a palette rather than a tile, Space 2 could open the outline/symbols palette. But that deviates from the toggle semantics. Or leave 2 unbound with an informational message.
+
+The cleanest option is: keep the task's numbering and map 2 to the document symbols palette (the closest analog to "structure"), or display a "structure tile is unimplemented" message. Hmm, the acceptance criteria say "Space 1..9 toggles/focuses/hides the mapped tool windows" — all 9 should do something. The mapping for slot 2 could be the outline palette (document symbols). That's the structure view. Actually `Space o` = documentSymbols opens the symbols palette. So Space 2 → c.documentSymbols()? But that's not a tile toggle... though it is a tool-window-like feature.
+
+Hmm, but the task also says "or make slots configurable via [editor.tiles]," but that's overkill.
+
+Let me check the reference to "Space 1..9" in section 7 of ARCHITECTURE.md and see what's written there.
+
+Also, I've already edited project.go with the compressed mapping (2=problems...8=chat). I need to decide. Let me re-read the task: "Define a reasonable default slot mapping (e.g., 1 project, 2 structure, 3 problems, 4 git, 5 commit, 6 debug, 7 tests, 8 database, 9 chat/terminal — properly skipping unimplemented slots, or making slots configurable via [editor.tiles])."
+
+The "e.g." means the mapping is my choice — "define a reasonable default slot mapping." So compression is fine and is probably even better UX (no dead keys). But "properly skip unimplemented slots" suggests keeping the positions. The "e.g." gives freedom. Compression is simpler and all digits do something. I'll go with compression: 1 project, 2 problems, 3 git, 4 commit, 5 debug, 6 tests, 7 database, 8 chat/agent. Slot 9 is unused (or should I map 9 to the agent list? No — 8 chat/terminal covers that).
+
+Hmm, but the existing edits use toggleProblemsPanel, toggleGitPanel, toggleCommitPanel, toggleTestPanel, toggleDBPanel, toggleChatPanel — none of which exist yet. I need to create them. The chat toggle is the tricky one.
+
+So next, let me check section 7 of ARCHITECTURE.md for the Space 1..9 mention, and check chat.go for how to toggle the chat/agent panel.
+
+For chat/terminal slot 8: agents can be PTY (panelTerminal) or ACP (panelChat). There's `FocusNextTerminal` which cycles panels. Toggle semantics for a generic panel group: if any agent panel is focused → collapse it; if an agent panel is visible but not focused → focus it (last agent panel? or FocusNextTerminal?); if none are visible → open the agent list? Hmm.
+
+The task says "9 chat/terminal." With compression, my slot 8 = chat/terminal. Let me define toggleChatPanel:
+- If the focused panel is an agent panel (panelTerminal or panelChat) → collapseTerminal(c.terminal.id). But note: collapsing a PTY via collapseTerminal keeps the process running (matches Ctrl-q a). Good.
+- Otherwise, if there's a collapsed/visible agent panel → focus the last one (lastTerminalID?) or reopen. Actually, collapsed panels aren't in c.terminals? Let me check how collapseTerminal works — around line 226. I read it earlier: does collapseTerminal remove from terminals and add to a collapsed bar? Let me re-read terminal.go lines 140-400 — I saw showPanel and FocusTerminal, FocusNextTerminal. I need to check the collapsed state representation.
+
+Let me re-read the relevant parts of terminal.go and chat.go to design toggleChatPanel.
+
+Also, I need to check whether toggleProblemsPanel exists — openProblems in lsp.go resets the selection; showProblemsPanel always focuses. I need a toggle wrapper:
+```go
+func (c *Core) toggleProblemsPanel() {
+    if c.problemsOpen() {
+        if c.problemsFocused() {
+            c.collapseTerminal(problemsPanelID)
+        } else {
+            c.FocusTerminal(problemsPanelID)
+        }
+        return
+    }
+    c.openProblems()
+}
+```
+Wait — openProblems shows an info "no problems" when empty, and probably shows the panel too. Let me check openProblems in lsp.go:813.
+
+toggleGitPanel:
+```go
+func (c *Core) toggleGitPanel() {
+    if c.gitOpen() {
+        if c.gitFocused() { c.collapseTerminal(gitPanelID) } else { c.FocusTerminal(gitPanelID) }
+        return
+    }
+    c.showGitPanel(true)
+}
+```
+But how does the tool strip toggle git? There's probably a toolStrip click handler that toggles by kind. Let me look for existing per-kind toggle logic (like toolStripItem clicks). Around toolstrip.go line 222, reopenCollapsed is called. Let me read the whole toolstrip.go to see how clicks toggle panels — there might already be a generic toggle function I can reuse.
+
+Let me read all of toolstrip.go, and also read the collapseTerminal/FocusTerminal/collapsed representation in terminal.go, chat.go, openProblems in lsp.go, and the toggle functions in debug.go/git_ui.go/test_ui.go/db.go to see if toggles already exist (like a gitCommand toggle?).
+
+Actually, according to the summary: showGitPanel(focus), showCommitPanel(focus), showDBPanel(focus), showTestPanel(focus), showProblemsPanel(). And the canonical toggle is toggleDebugPanel in debug.go:943.
+
+Plan:
+1. Read all of toolstrip.go (click handling — maybe there's a `togglePanel(kind)`).
+2. Read chat.go to design the chat toggle.
+3. Read openProblems in lsp.go.
+4. Write the toggle function — probably best to put a single `tileSlot(n int)` helper in terminal.go or project.go.
+
+Let me do these reads in parallel.
+agent: Now let me check the toolstrip click handling, chat panel, and problems open logic to design the toggles:
+tool: read [pending]
+tool: read [pending]
+tool: PpuAyy9QyCOHAljnxvZFx9RVQMEeNNHy in_progress
+tool: a1v81alOIROP9e2F35YUmYJd3AmLNXZ6 in_progress
+thinking: The toolStrip's `toggleToolStripItem` already implements exactly the toggle semantics I need. I should reuse this for the number keys too — but the task says "reuse the existing tile open/focus/hide logic so the behavior matches Ctrl-q a and tool strip clicks."
+
+Best approach: refactor `toggleToolStripItem` into per-item toggle functions, or add a `toggleTileByName(name string)` method that `toggleToolStripItem` delegates to, and have the leader's number keys call the same thing.
+
+Actually, even simpler: add a `toggleToolWindow(name string) bool` method to toolstrip.go and have `toggleToolStripItem` call it. Then in leaderKey, map numbers to names:
+- 1 → "project"
+- 2 → "problems"
+- 3 → "git"
+- 4 → "commit"
+- 5 → "debug"
+- 6 → test... wait, there's no test item in the tool strip! toolStripItems has 7 items: project, commit, git, problems, debug, agent, db. No test.
+
+But a test tile does exist (testPanelID, showTestPanel, testOpen/testFocused, reopenCollapsed handles testPanelID). So slot 6 Tests needs its own toggle:
+
+```go
+func (c *Core) toggleTestPanel() {
+    if c.testOpen() {
+        if c.testFocused() {
+            c.collapseTerminal(testPanelID)
+        } else {
+            c.FocusTerminal(testPanelID)
+        }
+        return
+    }
+    c.showTestPanel(true)
+}
+```
+
+Hmm, wait — but for the tool strip items, the toggle is binary (open→collapse, closed→show), with no intermediate "visible but unfocused" state. The task requires: hidden → open+focus; visible but unfocused → focus; focused → hide. The tool strip's behavior differs (clicking when visible collapses regardless of focus). For the number keys, I should implement the 3-state IDEA semantics.
+
+So I'll write a generic helper in terminal.go:
+
+```go
+// toggleTile implements the IDEA-style Space <n> semantics: hidden tiles open
+// and focus, a visible but unfocused tile takes focus, and a focused tile
+// collapses into the bar.
+func (c *Core) toggleTile(id string, open func()) {
+    if c.terminalIndex(id) >= 0 {
+        if c.terminal.id == id {
+            c.collapseTerminal(id)
+        } else {
+            c.FocusTerminal(id)
+        }
+        return
+    }
+    open()
+}
+```
+
+But the open function for chat is special (the id isn't fixed). Also, collapsed panels: does collapseTerminal remove from c.terminals and put into c.collapsed? Let me check collapseTerminal and FocusTerminal. According to the summary: collapseTerminal is at line 226, FocusTerminal at line 305. In the grep earlier, lines 246-247 and 286-287 set lastTerminalID = "". So collapsing removes from terminals. Reopening a collapsed component goes through reopenCollapsed.
+
+So the generic helper works: terminalIndex >= 0 means visible.
+
+For the number keys, I'll write dedicated toggles matching the pattern:
+
+- Slot 1 project: toggleProject already exists (project.go:124) — check its semantics. Summary says the canonical pattern is `if open { if focused collapseTerminal(id) else FocusTerminal(id); return }; show<Panel>(true)`. So toggleProject already implements 3-state semantics.
+
+Let me check toggleProject and toggleDebugPanel to confirm.
+
+- Slot 2 problems: new toggleProblemsPanel.
+- Slot 3 git: new toggleGitPanel.
+- Slot 4 commit: new toggleCommitPanel.
+- Slot 5 debug: toggleDebugPanel exists.
+- Slot 6 tests: new toggleTestPanel.
+- Slot 7 database: new toggleDBPanel.
+- Slot 8 chat/agent: new toggleChatPanel — reuse the tool strip's "agent" logic but with focus semantics:
+  - If an agent panel (panelTerminal or panelChat) is focused → collapseTerminal(focused id).
+  - Otherwise, if a visible agent panel exists → FocusTerminal (which one? the last focused agent = lastTerminalID if it's an agent, otherwise the first visible agent panel).
+  - Otherwise → same as tool strip: chat.id logic, then reopen collapsed agent, then AgentRun? The tool strip starts the agent run if there's nothing — maybe too aggressive for a keybinding? Actually IDEA-style: hidden → open+focus. If there's no agent at all, starting `agents.default` via AgentRun matches the tool strip's behavior. Hmm, but the default might be empty. AgentRun with empty id probably uses the configured default. That's reasonable — matches tool strip click behavior. But safer: fall back to `c.agentCommand("list")` like `Space i` does when nothing is visible? Space i: `if !c.FocusNextTerminal() { c.agentCommand("list") }`.
+
+For slot 8, I think it's good to mirror the tool strip's agent toggle (since the task says behavior should match tool strip clicks), but with the focus step added. Let me design it:
+
+```go
+// toggleChatPanel toggles the focused agent or chat tile: a hidden agent area
+// opens (the current chat, a collapsed agent panel or the agent list), a
+// visible but unfocused agent tile takes focus, and a focused one collapses.
+func (c *Core) toggleChatPanel() {
+    if isAgentPanel(&c.terminal) {  // need to check the helper's signature
+        c.collapseTerminal(c.terminal.id)
+        return
+    }
+    for _, p := range c.terminals {
+        if isAgentPanel(&p) {
+            c.FocusTerminal(p.id)
+            return
+        }
+    }
+    // hidden: same as the tool strip's agent button
+    ...
+}
+```
+
+Wait, what's the signature of isAgentPanel? Line 164 of showPanel: `isAgentPanel(panel)` where panel is terminalState (value). Let me confirm.
+
+Also, what about collapsed agents in c.collapsed — if there's a collapsed agent panel, FocusTerminal won't find it (it's in the collapsed list). reopenCollapsed on an agent id sends AgentShow to the server. So the "hidden" branch should also check c.collapsed for non-component panels and reopen them — exactly the tool strip logic.
+
+Let me structure the hidden branch as a reuse of the tool strip's agent case:
+
+```go
+func (c *Core) toggleChatPanel() {
+    if isAgentPanel(c.terminal) {
+        c.collapseTerminal(c.terminal.id)
+        return
+    }
+    for _, p := range c.terminals {
+        if isAgentPanel(&p) {
+            c.FocusTerminal(p.id)
+            return
+        }
+    }
+    c.showAgentPanel()  // extract the tool strip's "agent" hidden branch
+}
+```
+
+Hmm, but the tool strip's agent branch also handles: if chat is visible → collapse (covered by the focus check above? no — if chat is visible but not focused, my loop focuses it; if chat is focused, collapseTerminal. OK, covered).
+
+Actually wait — subtle point: `c.terminal` is the focused panel. If the editor itself has focus, is c.terminal "" or the editor? Let me check what c.terminal is when the editor has focus. In FocusTerminal, `c.terminal.id` gets set. When returning focus to the editor (F10?), c.terminal might be reset. I need to check the isAgentPanel signature and how c.terminal is handled.
+
+Simplest robust approach: refactor the tool strip's agent case into a method `toggleAgentTile()` that implements the full 3-state semantics, and have both the tool strip and the leader key call it. But the tool strip currently uses 2-state (visible → always collapse). Changing the tool strip behavior to 3-state would also be an improvement and keep things consistent... but the task says to reuse the existing logic so the behavior matches; changing the tool strip semantics slightly is out of scope. Hmm, actually "behavior matches Ctrl-q a and tool strip clicks" refers to the open/focus/hide logic, not necessarily identical 3-state semantics.
+
+Decision: leave toggleToolStripItem as is, add new toggle functions for the number keys. For chat, write a dedicated toggle.
+
+Now, slot numbering decision. The task's example: 1 project, 2 structure, 3 problems, 4 git, 5 commit, 6 debug, 7 tests, 8 database, 9 chat/terminal — "skip unimplemented slots gracefully." The structure tile doesn't exist. Options:
+(a) Keep the task's numbering, skip 2 (Space 2 → failure/info message "structure tile is unimplemented", or open the outline palette).
+(b) Compact: 1 project, 2 problems, 3 git, 4 commit, 5 debug, 6 tests, 7 database, 8 chat/agent.
+
+I already edited toward (b). Compacting means all 8 digits do something useful and no dead keys. The task says "define a sensible default slot mapping (e.g., ...)" — the e.g. is just an example; "sensible" is the requirement. Compacting is sensible. But skipping gracefully is also explicitly allowed...
+
+Hmm. One consideration: future structure tile. With compacting, adding structure later would shift the numbers — bad. With the task's numbering, 2 stays reserved. The task explicitly lists that mapping as an example and says to skip unimplemented slots gracefully. I think keeping the task's numbering is more faithful: 2 = structure → but no tile exists. What should Space 2 do? "Skip gracefully" — options: show info "slot 2 (structure) is unimplemented", or map to the outline palette (documentSymbols) which is the existing structure-ish feature.
+
+Actually — mapping Space 2 to the symbols/outline palette is a nice graceful handling: structure in ezh is implemented as a palette (Space o). But then the toggle semantics differ. The acceptance criteria says "Space 1..9 toggles/focuses/hides the mapped tool windows reliably" — the outline palette isn't a tool window.
+
+I'll go with the task's exact numbering and map:
+- 1 project (toggleProject)
+- 2 structure → no tile; graceful: info message? Or open documentSymbols?
+
+Hmm, let me think about what's "minimal, clean, complete." A dead digit with an info message is cleanest and most honest. But the acceptance criteria "Space 1..9 toggles/focuses/hides the mapped tool windows reliably" — if 2 is unmapped, it's not "reliable."
+
+Alternatively, compact and document it. The task says "e.g." — the mapping is mine to define. I'll compact and note in the task file that structure has no tile so slots are compacted (2=problems...8=chat/agent, 9 unused). Hmm, but then "Space 1..9" — 9 does nothing. Also a dead digit!
+
+Wait — with compaction, 9 is dead. With the task's numbering, 2 is dead. Either way one digit is dead unless I map 9 or 2 to something.
+
+What about mapping the dead digit to the agent list or FocusNextTerminal? Options for the dead digit:
+- Space 2 (task numbering): structure → map to `documentSymbols()` (outline palette — the closest structure analog, graceful).
+- Or compact with 9 = agent list (`agentCommand("list")`).
+
+Actually, let me reconsider: map Space 2 to the outline (documentSymbols) palette. That's "graceful": the structure view exists as a palette, so Space 2 opens it. That way all 9 digits do something, the task's numbering is preserved, and future structure tiles can take over slot 2.
+
+Hmm, but documentSymbols isn't a toggle... well, that's fine — it's the structure view.
+
+Actually wait. Let me reconsider compaction vs. task numbering once more. The task file is the spec. It lists the mapping as an example with "skip unimplemented slots gracefully." My interpretation: keep the listed positions (1 project, 3 problems, 4 git, 5 commit, 6 debug, 7 tests, 8 database, 9 chat/terminal), and handle 2 (structure) gracefully. Graceful handling of 2: since structure is a palette (outline), open the outline palette. That keeps everything meaningful.
+
+Hmm, but is that overengineering? Alternative: Space 2 → info "no structure tile; Space o opens the outline." That's also graceful but less useful.
+
+Let me see what documentSymbols does — it opens the symbols palette (locations palette). Space o already does that. Mapping Space 2 to the same thing is harmless and useful.
+
+Decision: follow the task's numbering exactly:
+- 1 → toggleProject
+- 2 → structure: open outline (documentSymbols) — graceful since no structure tile exists; note in docs.
+- 3 → toggleProblemsPanel
+- 4 → toggleGitPanel
+- 5 → toggleCommitPanel
+- 6 → toggleDebugPanel
+- 7 → toggleTestPanel
+- 8 → toggleDBPanel
+- 9 → toggleChatPanel (agent/chat tile)
+
+Hmm wait, but actually, let me reconsider. Is mapping 2 to the outline palette confusing? In IDEA, Space 2 is... actually in IDEA the numbers are configurable. The task's example is just a suggestion.
+
+Let me weigh: compacting (1-8 used, 9 dead) vs. task numbering (1-9 used, 2=palette). The acceptance criteria says "Space 1..9 toggles/focuses/hides the mapped tool windows reliably." With task numbering + 2→outline, all 9 digits do something. With compaction, 8 do something and 9 fails with "unknown leader key 9."
+
+I prefer making all 9 digits do something. But is 2→outline "toggle/focus/hide a tool window"? Not strictly. Ugh.
+
+Alternative: compact AND map 9 to something. What could 9 be? In IDEA, 9 is... the task says 9 = chat/terminal. With compaction chat becomes 8. 9 could be "agent list" or "cycle panels" (FocusNextTerminal). Hmm, that's inventing scope.
+
+OK, final decision: follow the task's example mapping exactly, with graceful handling of 2. For 2, the cleanest graceful handling that fits "tool window" semantics: there's no structure tile, so Space 2 opens the outline/symbols palette (the existing structure view) with an info line. Actually... hmm, wait. Let me check whether there's a "structure" concept elsewhere — maybe the project tile has a structure mode? Let me grep for "structure" in core.
+
+Also let me check ARCHITECTURE.md section 7 for the Space 1..9 mention to align the docs.
+
+Let me also verify: does `documentSymbols` exist and what does it do? And check the isAgentPanel signature, collapseTerminal, FocusTerminal, and the c.terminal semantics. Plus toggleProject and toggleDebugPanel to confirm the 3-state pattern.
+
+Let me batch the reads:
+1. Grep "structure" in internal/core and docs.
+2. Read terminal.go lines 200-400 (collapseTerminal, FocusTerminal, FocusNextTerminal, terminalIndex).
+3. Read project.go lines 50-180 (projectOpen, projectFocused, toggleProject, showProjectPanel).
+4. Read debug.go lines 935-960 (toggleDebugPanel).
+5. Grep for isAgentPanel's definition.
+6. ARCHITECTURE.md section 7 Space 1..9.
+agent: The toolstrip already has toggle logic. Now let me verify the key helpers and check for any "structure" concept:
+tool: read [pending]
+tool: grep [pending]
+tool: DPirArI2KQqU6nUtaOKFSuqf35KKuhHF in_progress
+tool: Db1J1pD4T2xSct3Yc3qbW89arM5qAShY in_progress
+tool: read [pending]
+tool: read [pending]
+tool: CZyPbq1ZQgU5MP1KBLL3BtqzZqBPhawC in_progress
+tool: wJOBeXkEgOSZaiOvamZ7P1bLy8OfaK29 in_progress
+thinking: The pattern has been confirmed. Next, I need to check the remaining show functions and the open functions for git/commit/test/db:
+- `openGitLog("")` — used in the tool strip for git (not showGitPanel). Let me check openGitLog and openCommit.
+- `openProblems()` — confirmed above (resets selection, rebuilds, shows info if empty, showProblemsPanel).
+- `dbOpenTile()` — db.go:275.
+- Tests: how is the test panel opened? `showTestPanel(true)` at test_ui.go:876. Is there an "openTests" entry point? Let me check testCommand and the tool strip — tests aren't included in the tool strip. Let me look around showTestPanel in test_ui.go and how tests are normally opened (maybe `:test` or Space t?).
+
+Also, I need to decide on the chat toggle. Let me check `isAgentPanel` at agent_tabs.go:23 and the chat state fields.
+
+Let me read these.
+tool: read [pending]
+tool: grep [pending]
+tool: IlnlwDUOk8M4G0Mpsh4wcrGTWIU3AflM in_progress
+tool: Zt4uqxWSGztUFAOkRkpPaM3waMcdl0H2 in_progress
+thinking: Now I've got the full picture. Let's design the implementation.
+
+**Slot mapping decision**: The task file says "e.g., 1 Project, 2 Structure, 3 Problems, 4 Git, 5 Commit, 6 Debug, 7 Tests, 8 Database, 9 Chat/Terminal — skip unimplemented slots gracefully, or make slots configurable." The Structure tile doesn't exist. Options:
+- (a) Keep the task's numbering and skip 2 (Space 2 does nothing, or shows an info message).
+- (b) Compact: 1 Project, 2 Problems, 3 Git, 4 Commit, 5 Debug, 6 Tests, 7 Database, 8 Chat/Terminal.
+
+In my earlier edit I went with the compacted mapping (2 Problems ... 8 Chat). Hmm, wait — in my edit I mapped it like this: 1 project, 2 problems, 3 git, 4 commit, 5 debug, 6 test, 7 db, 8 chat. That's compacted. But the task's example lists 9 slots including Structure. The task says "define a sensible default slot mapping (e.g., ...)" — the "e.g." means it's my choice. "Skip unimplemented slots gracefully" suggests keeping the numbering with a gap.
+
+Which is better? Compacting means all 8 digits do something, with no dead keys. Keeping the gap leaves Space 2 dead (or mapped to something else). IDEA-style tools usually avoid dead keys. But the task explicitly enumerates the mapping with Structure at 2, and says "skip unimplemented slots gracefully." Hmm — "gracefully" might mean "don't crash, show a message."
+
+Actually, let me reconsider: the summary says "the final mapping decision is still pending: renumber or keep the gap." I need to decide. The compacted version is cleaner UX (no dead keys), and the task says "e.g." — the mapping is mine to define ("define a sensible default slot mapping"). But there's a risk: if Structure gets implemented later, the slots would shift. The task also offers "make slots configurable via [editor.tiles]," but that's more work.
+
+Hmm, but wait — what about slot 9? In the compacted mapping, 9 is unused. In the task's mapping, 2 is unused. Either way, one digit ends up unused.
+
+Let me think about what's "minimal, clean, and complete." The task's acceptance criteria: "Space 1..9 toggles/focuses/hides the mapped tool windows reliably." If a digit isn't mapped, pressing it should fail gracefully ("unknown leader key" is the default).
+
+I'll go with the compacted mapping, but should 9 map to something? What other tool windows exist? Looking at the tool strip: project, commit, git, problems, debug, agent, db — 7 items. Plus the Tests tile (testPanelID) exists but isn't in the tool strip. So the tiles that exist: project, problems, git, commit, debug, test, db, chat/agent = 8 tiles. That maps perfectly to Space 1..8 compacted. Slot 9 is unused → falls through to default "unknown leader key 9."
+
+Hmm, but the task says "Space 1..9." With the compacted mapping, 9 fails. With the task's numbering, 2 fails. Both leave one dead.
+
+Alternative: map 9 to something else useful… like the agent list (`Space i` behavior)? That's scope creep.
+
+Actually, let me reconsider keeping the task's exact numbering: 1 Project, 2 Structure (unimplemented → gracefully skip: show info "no structure tile" or just ignore?), 3 Problems, 4 Git, 5 Commit, 6 Debug, 7 Tests, 8 Database, 9 Chat/Terminal. "Skip unimplemented slots gracefully" — this reads as: the mapping definition should skip (omit) unimplemented slots, i.e., don't bind them. That actually supports either interpretation… "skip gracefully" most naturally means "the slot does nothing / shows a gentle message rather than an error."
+
+Hmm. Let me decide: **compacted mapping** (1 Project, 2 Problems, 3 Git, 4 Commit, 5 Debug, 6 Tests, 7 Database, 8 Chat/Terminal). Rationale: no dead keys, all digits useful, and the task says "e.g." so the mapping is my choice. I'll document this decision in the task file and ARCHITECTURE.md. Wait, but actually — hmm, one more consideration. If Structure gets implemented later as a tile, the compacted mapping would require renumbering, which breaks user muscle memory. Keeping the task's numbering reserves 2 for Structure. That's the forward-compatible choice, and the task explicitly enumerates that mapping.
+
+Ugh, this is really ambiguous. Let me look at what the task says once more: "Define a sensible default slot mapping (e.g., `1` Project, `2` Structure, `3` Problems, `4` Git, `5` Commit, `6` Debug, `7` Tests, `8` Database, `9` Chat/Terminal — skip unimplemented slots gracefully, or make slots configurable via `[editor.tiles]`)."
+
+The parenthetical "skip unimplemented slots gracefully" — I now think this means: in the mapping, skip (omit) slots that aren't implemented, and do so gracefully (no error). So Space 2 would be… unbound? Or bound to a graceful no-op/message?
+
+Given "gracefully," I think binding Space 2 to a gentle message is worse UX than not binding it. But not binding it means the default leader failure "unknown leader key 2" — which is already graceful enough (an info message, not a crash).
+
+Decision time. I'll go with **compacted** (my earlier edit): every digit 1–8 does something real, 9 falls through to the default failure. This is the cleanest, and I'll note in the task file that Structure has no tile so slots are compacted. Hmm, wait, but actually…
+
+Let me reconsider once more. The acceptance criteria say "Space 1..9 toggles/focuses/hides the mapped tool windows reliably." "The mapped tool windows" — with compaction, 8 are mapped. That's fine.
+
+But hmm, there's a real argument for the task's numbering: the task author (the user) wrote that mapping explicitly in the spec. Deviating from an explicit spec example without asking is risky. The summary says "the final mapping decision is still pending: renumber or keep the gap." I could ask the user… but the guidance says to only ask when I can't resolve it from codebase/context. This is a genuine product decision. But I've already made an edit toward compaction. Let me weigh: the task says "e.g.," which explicitly marks the mapping as an example, not a requirement. "Define a sensible default slot mapping" is the requirement. Compacting is sensible. I'll go with compaction and document it clearly. If the user disagrees, it's a one-line change.
+
+Hmm, actually wait. Let me reconsider slot 9 once more. Is there anything else that could be slot 9? In IDEA, the numbered slots are user-configurable "tool window" shortcuts. Here we have exactly 8 tile types. Compacted 1–8 covers them all. Good.
+
+**Now, the toggle implementations:**
+
+1. **Slot 1 Project**: `toggleProject()` exists (project.go:124) — exactly the canonical pattern. ✓
+
+2. **Slot 2 Problems**: Need a toggle. `openProblems()` (lsp.go:813) resets selection/top, rebuilds, shows "no problems" info if empty, and calls `showProblemsPanel()`. The tool strip does: `if c.problemsOpen() { collapseTerminal } else { openProblems() }` — note: the tool strip doesn't focus when visible but unfocused. But the task requires: visible but unfocused → focus. So my toggle should be:
+```go
+func (c *Core) toggleProblemsPanel() {
+    if c.problemsOpen() {
+        if c.problemsFocused() {
+            c.collapseTerminal(problemsPanelID)
+        } else {
+            c.FocusTerminal(problemsPanelID)
+        }
+        return
+    }
+    c.openProblems()
+}
+```
+Where to put it? problems_ui.go probably. Let me check problems_ui.go for where to add it.
+
+3. **Slot 3 Git**: `openGitLog("")` is what the tool strip uses to open git. Hmm, but there's also `showGitPanel(true)`. Which is right for "open git tile"? The tool strip uses `c.openGitLog("")`. Let me check what openGitLog does — git_ui.go:639. It probably sets the view to log and shows the panel. For the toggle:
+```go
+func (c *Core) toggleGitPanel() {
+    if c.gitOpen() {
+        if c.gitFocused() { collapseTerminal(gitPanelID) } else { FocusTerminal(gitPanelID) }
+        return
+    }
+    c.openGitLog("")
+}
+```
+Wait, but reopenCollapsed for gitPanelID does `if c.git.view.kind != gitViewNone { c.showGitPanel(true) }`. And the tool strip uses openGitLog(""). Hmm. Let me check openGitLog to decide. Actually, for consistency with the tool strip click (the task says "behavior matches Ctrl-q a and tool strip clicks"), I'll use openGitLog(""). But wait — what does openGitLog do when the git view is none? Let me read it.
+
+4. **Slot 4 Commit**: Tool strip uses `c.openCommit("")`. Toggle:
+```go
+func (c *Core) toggleCommitPanel() {
+    if c.commitOpen() {
+        if c.commitFocused() { collapseTerminal(commitPanelID) } else { FocusTerminal(commitPanelID) }
+        return
+    }
+    c.openCommit("")
+}
+```
+Hmm, openCommit(message) — let me check what it does (git_ui.go:1297). Probably starts a commit draft and shows the panel. The tool strip uses it, so I'll match.
+
+5. **Slot 5 Debug**: `toggleDebugPanel()` exists (debug.go:943). ✓
+
+6. **Slot 6 Tests**: Need a toggle:
+```go
+func (c *Core) toggleTestPanel() {
+    if c.testOpen() {
+        if c.testFocused() { collapseTerminal(testPanelID) } else { FocusTerminal(testPanelID) }
+        return
+    }
+    c.showTestPanel(true)
+}
+```
+Put it near testOpen in test_ui.go. But wait — is there an "open tests" action that does more than showTestPanel? Let me check how tests are normally opened — testCommand? Let me check test_ui.go around line 876 and how the test panel gets opened (maybe `:test` or a leader key?). Let me search for callers of showTestPanel.
+
+7. **Slot 7 Database**: Tool strip uses `c.dbOpenTile()`. Toggle:
+```go
+func (c *Core) toggleDBPanel() {
+    if c.dbOpen() {
+        if c.dbFocused() { collapseTerminal(dbPanelID) } else { FocusTerminal(dbPanelID) }
+        return
+    }
+    c.dbOpenTile()
+}
+```
+Check dbOpenTile (db.go:275) — what does it do when no DB is configured? Probably fails with an info. That's graceful.
+
+8. **Slot 8 Chat/Terminal**: This is the tricky one. The tool strip's "agent" case (toolstrip.go:199-226) does:
+- If chat.id != "" and chat tile visible → collapse chat.
+- Else if chat exists and not closed → AgentShow (server reopens).
+- Else: find first visible panelTerminal → if focused, collapse; else focus.
+- Else: find first collapsed non-component panel → reopenCollapsed.
+- Else: AgentRun (start default agent? or show list?).
+
+For the keyboard toggle with IDEA semantics (hidden → open+focus; visible unfocused → focus; focused → hide), I should mirror the tool strip logic but add the focus step. Actually — the cleanest approach: extract the tool strip's agent case into a shared function? But the tool strip's semantics differ: clicking the agent icon when any agent panel is visible always collapses (doesn't focus). Hmm, actually looking again:
+
+```go
+case "agent":
+    if c.chat.id != "" {
+        if c.terminalIndex(c.chat.id) >= 0 {
+            c.collapseTerminal(c.chat.id)
+            return
+        }
+        if !c.chat.closed {
+            c.agentReq = &AgentRequest{Action: AgentShow, ID: c.chat.id}
+            return
+        }
+    }
+    for _, p := range c.terminals {
+        if p.kind == panelTerminal {
+            if c.terminal.id == p.id {
+                c.collapseTerminal(p.id)
+            } else {
+                c.FocusTerminal(p.id)
+            }
+            return
+        }
+    }
+    ...
+```
+
+Interesting: the PTY loop already has focus semantics (focused → collapse, else → focus). But the chat branch always collapses if visible. For consistency with the task's IDEA semantics, my Space 8 toggle should be:
+
+```go
+func (c *Core) toggleChatPanel() {
+    // focused agent/chat panel → collapse
+    if isAgentPanel(c.terminal) {  // need to check c.terminal's kind
+        c.collapseTerminal(c.terminal.id)
+        return
+    }
+    // visible agent panel → focus it
+    for _, p := range c.terminals {
+        if isAgentPanel(p) {
+            c.FocusTerminal(p.id)
+            return
+        }
+    }
+    // hidden: reuse tool strip's agent open logic
+    ...
+}
+```
+
+Hmm wait, but `isAgentPanel(c.terminal)` — c.terminal is a terminalState; when the editor has focus, c.terminal.id == "" but the struct might still hold an old kind? FocusEditor sets `c.terminal.id = ""` but doesn't clear kind. Let me check: `c.terminal = panel` is set in FocusTerminal; FocusEditor only sets `.id = ""`. So the kind field could be stale. Safer: check `c.terminal.id != "" && isAgentPanel(...)`. Actually, if id == "", collapseTerminal("") returns false anyway. But isAgentPanel on a stale kind could misfire. Let me write a helper:
+
+Actually, simpler and more robust:
+
+```go
+// toggleAgentPanel hides the focused agent panel, focuses a visible one, or
+// reopens/collapses the chat like the tool strip's agent button.
+func (c *Core) toggleAgentPanel() {
+    if c.terminal.id != "" {
+        if index := c.terminalIndex(c.terminal.id); index >= 0 && isAgentPanel(c.terminals[index]) {
+            c.collapseTerminal(c.terminal.id)
+            return
+        }
+    }
+    for _, p := range c.terminals {
+        if isAgentPanel(p) {
+            c.FocusTerminal(p.id)
+            return
+        }
+    }
+    c.reopenAgentOrList()  // hidden branch
+}
+```
+
+For the hidden branch, mirror the tool strip:
+```go
+    if c.chat.id != "" && !c.chat.closed {
+        c.agentReq = &AgentRequest{Action: AgentShow, ID: c.chat.id}
+        return
+    }
+    for _, p := range c.collapsed {
+        if !isComponentPanelID(p.id) {
+            c.reopenCollapsed(p.id)
+            return
+        }
+    }
+    c.agentReq = &AgentRequest{Action: AgentRun}
+```
+
+Hmm wait, the tool strip's chat branch: if chat.id != "" and visible → collapse; if chat exists and not closed → AgentShow. My version handles "chat visible" in the focus loop (FocusTerminal on a chat panel whose id != c.chat.id sends AgentShow — see FocusTerminal lines 311-313: `if panel.kind == panelChat && c.chat.id != id { agentReq AgentShow; return }`. Interesting — so focusing a chat tile that isn't the "current" chat asks the server to show it).
+
+Hmm, this is getting complex. Let me simplify: for slot 8, the semantics are:
+1. If an agent panel (PTY or chat) is focused → collapse it.
+2. Else if any agent panel is visible → focus the first one (or the last focused? `lastTerminalID`? Hmm). Actually "visible but unfocused → focus" — which one if there are multiple? The tool strip focuses the first panelTerminal found. For chat, it prefers c.chat.id. Let me keep it simple: if c.chat.id is visible → FocusTerminal(c.chat.id); else first visible agent panel → FocusTerminal.
+
+Hmm wait, actually there's a subtlety with FocusTerminal on chat: if the chat tile is visible in c.terminals but c.chat.id != panel.id (an old snapshot?), it sends AgentShow. That's the existing behavior, fine.
+
+3. Else (nothing visible): mirror the tool strip's hidden branch — if chat exists and not closed, AgentShow; else reopen the first collapsed non-component panel; else AgentRun.
+
+Hmm, AgentRun with empty ID — what does that do? The tool strip does `c.agentReq = &AgentRequest{Action: AgentRun}` with no ID. The server probably starts the default agent or shows the agent menu. Let me check what AgentRun with empty ID does… Actually, for a keyboard shortcut, starting an agent when none exists might be surprising, but it matches the tool strip's behavior ("behavior matches tool strip clicks"). The task says to reuse existing logic so behavior matches. I'll mirror it.
+
+Actually wait — let me reconsider. Should Space 8 with no agents at all run AgentRun? In IDEA, pressing a tool window shortcut with no such tool just does nothing. But the tool strip's agent button does AgentRun. Hmm. The task says "reuse existing tile open/focus/hide logic so… behavior matches Ctrl-q a and tool strip clicks." Mirroring the tool strip is defensible and simplest. But AgentRun with no default agent configured might show an error/list. Let me check what the server does with AgentRun + empty ID.
+
+Actually, let me not overthink this. Let me check AgentRun handling in internal/server.
+
+Also — where should these toggle functions live? Options:
+- Each in its own file (problems toggle in problems_ui.go, git toggle in git_ui.go, etc.) — matches the existing per-subsystem file layout.
+- All in one new file, e.g., tile_shortcuts.go or in terminal.go.
+
+Given the codebase style (per-subsystem files), I'll put:
+- toggleProblemsPanel in problems_ui.go
+- toggleGitPanel in git_ui.go
+- toggleCommitPanel in git_ui.go (near openCommit)
+- toggleTestPanel in test_ui.go
+- toggleDBPanel in db.go
+- toggleAgentPanel in terminal.go or chat.go or agent_tabs.go — hmm, it spans chat + terminal + collapsed. Maybe terminal.go near reopenCollapsed, or a new file. Actually, since it's about the "agent" tool window, chat.go or agent_tabs.go… I'll put it in terminal.go near toggleToolStripItem? No, that's in toolstrip.go. Hmm.
+
+Alternative cleaner approach: put all 8 slot toggles in one place as a `tileSlot(n string)` dispatcher? The leader cases could just call `c.toggleTileSlot("1")` etc. But the existing style has discrete functions. Let me keep discrete toggle functions in each subsystem's file, and the leaderKey switch calls them. That matches toggleProject/toggleDebugPanel being in their respective files.
+
+For the agent/chat toggle, I'll name it `toggleAgentPanel` and put it in terminal.go (it deals with terminals/collapsed/agentReq) — or chat.go since it's chat-centric. The tool strip's agent case is in toolstrip.go. Hmm, I could also extract the tool strip's agent case into `toggleAgentPanel` in toolstrip.go and have both use it… but the semantics differ slightly (tool strip: chat visible → always collapse; keyboard: chat focused → collapse, chat visible unfocused → focus).
+
+Actually wait, let me re-read the tool strip's agent case: if chat is visible → collapse regardless of focus. If I extract a shared function with IDEA semantics, the tool strip's behavior would change slightly (chat visible unfocused → focus instead of collapse). Is that bad? Arguably it's more consistent… but changing tool strip behavior is out of scope and might break tests. I'll leave the tool strip alone and write a separate toggle for the keyboard.
+
+Hmm, but wait — actually, should I? The task says "behavior matches Ctrl-q a and tool strip clicks." Ctrl-q a = HideTerminal → collapse focused panel. Tool strip click = toggleToolStripItem. The "matches" refers to reusing the same open/focus/hide primitives, not identical dispatch logic. Fine.
+
+Now, one more consideration for slot 8: what about `c.chat.closed`? If the chat was closed (Esc hides the window but the agent keeps running — "Esc hides the window while the agent keeps running; :agent show <id> reopens it"). Looking at the tool strip: `if !c.chat.closed { AgentShow }`. If chat.closed is true, it falls through to the PTY loop / collapsed loop. Hmm, when chat is closed, is its tile still in c.terminals? Esc → hide window… let me check what Esc does in chat — probably collapseTerminal (tile moves to collapsed bar) or CloseTerminal. From closePanel (terminal.go:864): panelChat with c.chat.id == id && c.chat.closed → CloseTerminal. And Esc probably collapses. Let me check the chat Esc handler… Actually, the collapsed loop handles it: a collapsed chat panel's id is c.chat.id, isComponentPanelID(chat id) is false → reopenCollapsed → default → AgentShow. Good, that path works.
+
+So my toggleAgentPanel hidden branch:
+```go
+if c.chat.id != "" && !c.chat.closed {
+    c.agentReq = &AgentRequest{Action: AgentShow, ID: c.chat.id}
+    return
+}
+for _, p := range c.collapsed {
+    if !isComponentPanelID(p.id) {
+        c.reopenCollapsed(p.id)
+        return
+    }
+}
+c.agentReq = &AgentRequest{Action: AgentRun}
+```
+
+Wait, but there's an ordering issue: if chat.id != "" and chat is closed (tile removed) but a collapsed PTY agent exists — the collapsed loop handles it. If chat.id != "" and !chat.closed but the tile isn't visible (hidden via Esc → collapsed?) — hmm, when chat is hidden via Esc, is chat.closed set? Let me check. If Esc sets chat.closed = true and collapses the tile, then the AgentShow branch is skipped and the collapsed loop finds the chat tile → reopenCollapsed → AgentShow. Same result. If Esc doesn't set closed, the AgentShow branch fires directly. Either way it works.
+
+Hmm, wait — actually there's a subtlety: if chat.id != "" && !c.chat.closed && the chat tile is in c.collapsed — my code sends AgentShow directly, which is what reopenCollapsed's default would do anyway. Fine.
+
+Now, `AgentRun` with empty ID — let me verify the server handles it (the tool strip already does exactly this, so it must). ✓ (toolstrip.go:226 does `c.agentReq = &AgentRequest{Action: AgentRun}` with no ID.)
+
+OK. Now — the leader info string at core.go:480 should mention the digits. Currently: "leader: Space search · a actions · e project · i agents · d definition · h hover · p problems · o outline · s symbols". I'll add "1-8 tiles" or similar. Let me make it concise: append "· 1-8 tool windows". Hmm, the info string is already long. Maybe "1..8 tiles." Let me write: "leader: Space search · a actions · e project · i agents · d definition · h hover · p problems · o outline · s symbols · 1-8 tiles".
+
+**Keymap concern**: Does the leader digit key work in both vim and select keymaps? The leader trigger at core.go:478 requires `c.km.Mode() == vim.Normal && !c.km.Pending()`. In the select keymap, does the mode ever become vim.Normal? Select mode… let me check. The task says "works identically in both vim and select keymaps." The leader trigger is in the core's Key handler before keymap dispatch, gated on `c.km.Mode() == vim.Normal`. In the select keymap, what's the mode? Let me check internal/vim's select mode. If select's mode is also vim.Normal (select is a variant), then digits work the same. Let me verify.
+
+Also — how does the leader receive the digit? After `c.leader = true`, the next key goes to leaderKey. Let me find where leader is consumed. Probably in the Key handler: `if c.leader { c.leader = false; c.leaderKey(k); return }`. Digits come through as "1".."9". Fine.
+
+But wait — one concern: in select keymap, is there a pending state or mode where Space starts the leader? The condition is the same code path, so whatever works for `Space e` works for `Space 1`. Since existing leader keys work in both keymaps (presumably tested), digits will too. ✓
+
+**Now, help/quickHelp/palette updates:**
+
+quickHelp (help.go:20-55): add an entry like `{label: "Space 1..8", detail: "toggle project/problems/git/commit/debug/tests/db/agent tiles"}`. Let me read the full quickHelp list and helpText to place it well.
+
+helpText: find where the tile/leader shortcuts are documented and add the digits.
+
+palette.go's editorActions: existing entries have details like "Space e" for Toggle Project. I should update:
+- "Toggle Project" detail "Space e" → "Space e · Space 1"? Hmm, the task says "update Find Action (Space a) entries with the same shortcuts." So add the digit to the detail of corresponding entries. Which entries exist? From what I've read: Search Everywhere, Find Action, Help, Quick Reference, Save File, Toggle Project (Space e), Reveal in Project, Split Editor Right, Next Tab, Previous Tab, Close Tab, Close Other Editors, List Buffers, Go to Definition (Space d), … I need to read the rest (lines 83-170) to see which tile actions are there (git? problems? debug?).
+
+Let me read palette.go lines 68-170 in full, help.go's quickHelp in full, and find the tile section in helpText.
+
+**Tests**: I need tests covering hidden → focused → hidden transitions. Let me look at existing test patterns — project_test.go or debug tests that set up a Core with terminals. Let me find how tests construct a Core and simulate tiles. Search for tests using collapseTerminal/FocusTerminal/showPanel.
+
+Also, I should verify that `leaderKey` with digits doesn't collide with anything: currently no case handles "1".."9", so they fall through to default failure. After my change, they'll be handled. But wait — are there other places that consume leader digits? E.g., the approval window uses digits, but that's a different context (not the leader). Fine.
+
+Also, Cyrillic: digits don't have Cyrillic variants. ✓
+
+**One more check**: the leader info string and `c.leader` — when the user presses Space then 1, does the key handler route "1" to leaderKey? Let me find the leader consumption code.
+
+OK, let me read the remaining pieces:
+1. palette.go lines 60-170 (full editorActions).
+2. help.go quickHelp full + helpText tile section.
+3. Leader consumption in core.go.
+4. openGitLog, openCommit, dbOpenTile, showTestPanel implementations.
+5. Existing test patterns for tiles.
+
+Let me batch these reads.
+agent: Now let me look at the remaining pieces — the full palette actions, help text, leader key consumption, and the open functions:
+tool: read [pending]
+tool: grep [pending]
+tool: nr9Ib0XMOkaVNi4Bn11Xc3Me5W8reOv4 in_progress
+tool: 58nTts0KkGjK5nC3L3e89VipCWv79Rvi in_progress
+thinking: Let's check markdown.go:113-125 — there's a leader there too (markdown preview mode?). And core.go:407-409 is the main leader consumption part. Let's look at core.go lines 400-415 to check the context (is it gated by mode?).
+tool: read [pending]
+tool: read [pending]
+tool: rUCHObLP8RWkYBJLqTYimu4Xv9LDdJ0K in_progress
+tool: iJqI7Z5EZhdoCYNFTQrV01DfRkX8RP4R in_progress
+thinking: I'm tracing through the openGitLog function to understand how it manages the git repository state, and checking what showCommitPanel does alongside the git state helpers like gitOpen and gitFocused.
+tool: read [pending]
+tool: PxqeFkgsjZmVo3co4qqr1qycN8Flggr8 in_progress
+thinking: I'm noticing that `openGitLog` and `openCommit` both require a git root to be set, but `toggleToolStripItem` for git calls `openGitLog("")` directly. For the keyboard shortcut toggle, I should check if there's a simpler helper function like `showGitPanel(true)` that I could use instead, and I need to understand what `gitOpen` and `gitFocused` do.
+tool: grep [pending]
+tool: NBur1uXP4STiXvk5qSNysUhK03F4q0gm in_progress
+thinking: I need to examine the toolstrip toggle logic for git, commit, and chat to make sure my implementation mirrors it exactly, then look at the database, test, and problem panel opening functions.
+tool: read [pending]
+tool: pvTICbKgtwtlnTot3th7h0HXt6FS7UPU in_progress
+thinking: I need to check the current state of the leaderKey edits I made to project.go, along with reviewing the existing helper functions like showDebugPanel, dbOpenTile, openProblems, and showProblemsPanel, plus looking at the chat-related functions.
+tool: read [pending]
+tool: mZq4ARB1ORNS7CEAgBBQpLrDK1xESA2p in_progress
+thinking: The leaderKey edits are already in place, so now I need to implement the six toggle functions. I'm checking the existing implementations for showProblemsPanel, openProblems, dbOpenTile, showTestPanel, showDebugPanel, and showProjectPanel to understand the pattern I should follow.
+agent: The leaderKey dispatch is in place. Now let me check the remaining helpers I'll reuse, then write the toggle functions:
+tool: read [pending]
+tool: read [pending]
+tool: UI33m9CJmjQMVWsnKDJ1mFZmXOFrjtZA in_progress
+tool: SSWbRLoqdkZJ0cta2u8YfM2MaBUYVtAw in_progress
+thinking: I need to check the `openProblems` function in lsp.go to understand the full open path, then review the remaining helper functions like `showTestPanel` in test_ui.go and how chat is handled, before looking at the help.go and palette.go entries for the toggle function implementations.
+tool: read [pending]
+tool: read [pending]
+tool: 9sTx8sHPOhJZsZHER1Lh0VaJC324gxCs in_progress
+tool: NSb8lm9Oaz8No46OBBnYlz3JarZdxXYe in_progress
+thinking: I'm checking how `showPanel` handles focus and then looking at the chat state structure and the `reopenCollapsed` function to understand the full flow.
+agent: Let me check the chat state structure and `reopenCollapsed` for the toggleChatPanel implementation:
+tool: grep [pending]
+tool: gKdkthAPMjk0gmxJk0RtQO3OxVRZBnlu in_progress
+thinking: I need to look at the reopenCollapsed function to see how it works.
+tool: grep [pending]
+tool: 8RQSIbL5cUSY4abQmNASMDvEN9QEg3Hq in_progress
+thinking: I've gathered what I need, so now I'm ready to write the six toggle functions. I'll create a new file called `internal/core/toggles.go` that brings together the shortcuts for toggling different panels—the problems, git, commit, tests, and database panels—since the project and debug toggles already exist elsewhere in the codebase.
+
+For the chat panel toggle, I'm mirroring the toolstrip's agent logic: if the chat is currently visible, I collapse it; if it's hidden but not closed, I trigger AgentShow to restore it; if there's a terminal panel, I either collapse it or focus it depending on whether it's already focused; if there's a collapsed non-component panel, I reopen it; otherwise I trigger AgentRun.
+
+Now I'm deciding whether to extract the agent toggle logic into a shared helper function used by both toolstrip and the chat panel toggle. The toolstrip version always collapses an open chat without checking focus, while the IDEA-style toggle should hide it when focused and show/focus it otherwise. To keep behavior consistent with Ctrl-q a, I need to think through whether the chat tile is focused when it's visible and how the focus state should determine the toggle behavior.
+
+I'm writing the chat panel toggle logic... Writing the toggle function... Writing toggle functions... I'll create a new file `tile_toggles.go` to hold these toggle functions alongside the existing leaderKey dispatcher. For the chat slot, I need to verify that AgentShow properly handles the collapsed state — since the collapsed chip already uses that action to restore the panel, reusing it for the toggle should work fine. The git toggle mirrors what the toolstrip does by calling openGitLog directly, which will fail appropriately if not in a repo.
+
+Now I need to check where the Space-leader info string appears in core.go and markdown.go to see if they're consistent.
+agent: Now I have everything I need. Let me check the leader info strings in core.go and markdown.go:
+tool: read [pending]
+tool: read [pending]
+tool: mL9zxkqnfgXhEXAQkTg3nIWdfS4J38Vd in_progress
+tool: 99FR5MQfHnPEdy9y8CHEvNsjqW4dANiv in_progress
+thinking: I'm planning to create a new file with six toggle functions, starting with ones for the problems and git panels that check if they're already open and either focus them or collapse them if they're already focused. Writing chat panel toggle... Writing the toggle function... The toolstrip behavior is the canonical source, so I should keep the implementation consistent with how it handles agents. If there are no agents at all, triggering the toggle would send an AgentRun request, which is probably not ideal since there might not be a default agent configured — I should check what the AgentRun handler does in that case before deciding whether to allow it.
+agent: Now I'll check how `AgentRun` behaves with no default agent, and look at existing tests for toggle functions to follow patterns:
+tool: grep [pending]
+tool: grep [pending]
+tool: EuAbimnMqNzhI5S0fSLW7fhHwEAnMq56 in_progress
+tool: WfF8ut75XvgOxy2JT3SidUrXWlhbqjeX in_progress
+thinking: I should look at the existing toggle test patterns in project_test.go to understand how tests are structured before I start writing the new toggle functions.
+tool: read [pending]
+tool: nU1y2B50oZzvGEYQloyjwktWtM0h5x6L in_progress
+thinking: I've got the test pattern down, so now I'm implementing the toggle functions in a new `internal/core/tile_toggles.go` file. For the chat toggle specifically, I need to mirror the toolstrip agent case but with focus semantics—when chat is visible, collapse it if focused or bring it into focus otherwise. There's also a detail from the toolstrip about PTY terminals that I need to handle: if a terminal panel is focused, collapse it, otherwise focus it.
+
+For the collapsed agent case, the toolstrip just calls `reopenCollapsed`, but the task requirement says I should reuse existing tile open/focus/hide logic to match `Ctrl-q a` and tool-strip clicks. Looking at how `toggleProject` works—it focuses the tile when it's not focused—I should apply the same pattern here: if a collapsed agent panel exists, reopen it and then focus it, similar to how `toggleProject` handles the visible case.
+tool: read [pending]
+tool: A7enJ48v78yr4j8c4KsovrxHnmoOCvBp in_progress
+thinking: I'm organizing the toggle functions into a new `internal/core/tile_toggles.go` file, starting with the panel toggle methods for problems, git, commit, tests, database, and chat. Writing toggle functions... I need to verify whether AgentRun is safe to trigger when no agent has been configured yet, since the toolstrip does the same thing and presumably handles it gracefully. For the chat panel toggle, I'm mirroring the toolstrip behavior but adding a focus-if-visible check to match the IDEA semantics — when a chat or terminal is visible, collapse it if focused or focus it otherwise, then handle the chat-specific logic for hidden-but-open panels.
+
+Writing toggle logic... The toolstrip logic mirrors this behavior, so I'll keep it consistent. The `reopenCollapsed` function handles git, commit, and test cases, and for agent panels it sends `AgentShow` which restores them properly. When reopening from collapsed, the server handles showing and focusing the agent, so I don't need to worry about explicit focus logic there.
+
+Now I'm looking at how `toggleToolStripItem` handles the agent case — it loops through terminals and focuses the first one it finds. I think the best approach is to extract a shared `toggleAgentPanel()` function that both the toolstrip and keyboard shortcut can call, rather than duplicating the logic. This keeps the behavior consistent between them. The key difference is that the keyboard shortcut should focus the panel if it's visible but not focused (like the IDEA-style toggle), while the toolstrip currently just focuses without collapsing. Since the task requires reusing existing tile logic and maintaining consistency, I'll create the shared function with focus semantics for both. I'll keep the toolstrip behavior unchanged and create a separate toggleChatPanel function for the keyboard shortcut that handles focus properly. Now I need to check how the chat tile's AgentShow request works on the server side and make sure it restores the collapsed panel correctly.
+
+The server already handles reopening collapsed chips with the AgentShow request, so I can follow the same pattern. I'll create the new toggle functions in a dedicated file to keep things organized, then update the quickHelp and helpText sections along with the editorActions palette to include these new shortcuts.
+agent: Now I have the full picture. Let me write the six new toggle functions in a new file:
+tool: write [pending]
+tool: Aji7U0j6EtMwgToQDDRqg6f656eh1EgX in_progress
+thinking: I need to verify the function signatures for dbOpen and dbFocused, then update the leader info string in core.go to include digits. I should also check if there's another leader info string in markdown.go for preview mode, and make sure the digits are only added to the main one in core.go.
+agent: Now let me verify the db helpers and update the leader info string:
+tool: read [pending]
+tool: zOvSh8DOdH4ioQwqemdIORkhYOha3a2M in_progress
+thinking: Now I need to update the leader info strings in core.go and check the quickHelp in help.go, plus review the palette editorActions.
+agent: Good. Now update the leader info string and check help/palette:
+tool: edit [pending]
+tool: read [pending]
+tool: r9WskbxuEZyizOQfcXjhkU2OgssLVYfH in_progress
+tool: D9XBptbuI07QHWNLTZiLy4DqDR8vF5HI in_progress
+thinking: I need to update the quickHelp and helpText functions to include Space 1..8 shortcuts. Looking at the "Project and tabs" section in helpText around line 215, I can add a dedicated block for tool-window shortcuts there. For quickHelp, I'll add a line showing the "Space 1..8" shortcuts and their corresponding tool windows after the "Space e" entry.
+
+I should also update the "Space p" entry to show it's equivalent to Space 2, and the "Space b" entry to note it's the same as Space 5 for the debug panel. The "Project and tabs" section already has "Space e" for toggling the project tree, so I'll add the numbered tile shortcuts nearby.
+agent: Now update `quickHelp` and `helpText` in help.go:
+tool: edit [pending]
+tool: GcJqjg3kUEOPDaQ0SH1BeKJ18BL0eNIS in_progress
+thinking: I need to update the helpText sections to include Space 1..8 references. The "Project and tabs" section has Space e for the project tree, so I'll add the full set of tile shortcuts there. I'm also updating the specific entries like Space b for debug and Space p for problems to include their corresponding Space 5 and Space 2 equivalents.
+agent: Now update the helpText sections:
+tool: edit [pending]
+tool: DequZBVprVuAdjEqz2MH83d0b8jwCOsM in_progress
+thinking: I need to correct the indentation—it's actually three spaces, not what I had before.
+tool: edit [pending]
+tool: nMuWoG57DTk35AI8PKcPhwtsUUf38nk1 in_progress
+thinking: I need to update a couple of help text entries to clarify the keyboard shortcuts — adding "Space 2" as an alternative for the problems panel and "Space 5" for the debug panel.
+agent: Also update the individual Space p and Space b help lines to mention the digits:
+tool: edit [pending]
+tool: dasBXdInEQwttYBeFuk34NN2HDtCDc08 in_progress
+thinking: I need to adjust the alignment on that line to match the formatting of the other entries, and update the Space b debug help text as well.
+tool: edit [pending]
+tool: edit [pending]
+tool: uRjoKhlE7LIN5GEQGspwgYy6LEoLCNkF in_progress
+tool: 9bvK6ePSXUkjZGQjbdREV7uBVB2kxtGL in_progress
+thinking: I'm checking the alignment of the "Space p" line against the others in the help text—it should have 2 spaces after "Space p" before the description, but I'm seeing inconsistent spacing with 3 spaces in the original line.
+agent: Let me check alignment consistency in that help section:
+tool: read [pending]
+tool: k38JSp9d8bateJGYVJ2oRulcH0Sd2tlL in_progress
+thinking: The column alignment needs to shift to column 24, and I should adjust the spacing for the "list problems" entry to maintain proper indentation throughout.
+agent: The description column starts at position 24. Fix alignment:
+tool: edit [pending]
+tool: 7QoCshvyUqScNeAQJ09qJGEebTXJhyN3 in_progress
+thinking: I'm verifying the alignment of the text "Space p / 2" against the column positions to make sure it's correct, and it checks out with the spacing.
+tool: read [pending]
+tool: fTQTTpB5GxlUsVXPttQZrRpinfVlyPSu in_progress
+thinking: I'm noticing the spacing on line 418 is off — "Space b / 5" is 11 characters and needs 13 spaces to align properly at column 24, but I've only added 10 spaces so far.
+agent: Fix the alignment on line 418:
+tool: edit [pending]
+tool: bA9n2pZv2YFEsd851ScPhDYaHxYtkLkJ in_progress
+thinking: I'm checking the character positions for "Space p / 2" to verify the alignment matches the formatting pattern used elsewhere in the document.
+tool: shell [pending]
+tool: QdUFsLAoM9iZQoj5K9rr3hK2P25sUK4j in_progress
+tool: QdUFsLAoM9iZQoj5K9rr3hK2P25sUK4j in_progress
+tool: shell [pending]
+tool: BoqzUJFlhlUlc1Civb4m0wLtR26ZjyIR in_progress
+tool: BoqzUJFlhlUlc1Civb4m0wLtR26ZjyIR in_progress
+thinking: I'm checking the character alignment for these command labels. "Space p / 2" is 11 characters and needs 13 spaces to align the description at column 24, which I've verified. Now I'm working through "Space b / 5" which is also 11 characters, so it follows the same alignment pattern.
+agent: Both lines now align correctly. Now update the Find Action palette entries:
+tool: read [pending]
+tool: 6yxjmYsalGl4dIkyFj40UiXWMumagGYB in_progress
+thinking: Update the editorActions entries to add number shortcuts:
+- "Toggle Project" detail "Space e" → "Space e · Space 1"
+- "Problems" detail "Space p" → "Space p · Space 2"
+- "Git Log" detail "Space g l" → "Space g l · Space 3" (however, the git log command opens the log view, and the toggle is different. It might be better to add a new entry "Toggle Git Tile" command "tile git"?). According to the summary: "Add numbers to existing entries... Add entries for git/commit/problems/tests/db/chat if they don't exist."
+
+Let me check what `tileCommand` supports — `:tile project|debug|git|chat|problems|commit`. Check which commands exist: `tile db` exists as "Database: Show Tile". Check the palette command dispatch for tile-related commands. Let me check how commands are executed — `c.exec(command)`. Is `tile git` supported in tileCommand? Check tileCommand.
+agent: Let me check what `:tile` commands exist to add Find Action entries with real commands

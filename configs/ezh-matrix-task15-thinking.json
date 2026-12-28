@@ -1,0 +1,71 @@
+{
+  "topic": "ezh-task15-thinking-compare",
+  "repo": "$HOME/Developer/ezh",
+  "port": 8080,
+  "timeout_s": 1800,
+  "manage_server": true,
+  "stop_server_after": true,
+  "keep_agents": false,
+  "configs": [
+    {
+      "id": "qwen4-low-pi-rpc",
+      "kind": "rpc",
+      "command": [
+        "pi",
+        "--no-session",
+        "--offline",
+        "--provider",
+        "local",
+        "--model",
+        "qwen4-35b-a3b"
+      ],
+      "permissions": "auto",
+      "server_target": "qwen4-low",
+      "server_arg": "65536",
+      "setup_commands": []
+    },
+    {
+      "id": "qwen4-nothink-pi-rpc",
+      "kind": "rpc",
+      "command": [
+        "pi",
+        "--no-session",
+        "--offline",
+        "--provider",
+        "local",
+        "--model",
+        "qwen4-35b-a3b"
+      ],
+      "permissions": "auto",
+      "server_target": "qwen4-nothink",
+      "server_arg": "65536",
+      "setup_commands": []
+    },
+    {
+      "id": "qwen4-thinkingless-pi-rpc",
+      "kind": "rpc",
+      "command": [
+        "pi",
+        "--no-session",
+        "--offline",
+        "--provider",
+        "local",
+        "--model",
+        "qwen4-35b-a3b"
+      ],
+      "permissions": "auto",
+      "server_target": "qwen4-thinkingless",
+      "server_arg": "65536",
+      "setup_commands": []
+    }
+  ],
+  "tasks": [
+    {
+      "id": "15-tile-shortcuts",
+      "prompt": "Read docs/tasks/15-tile-shortcuts.md and AGENTS.md. Implement the smallest clean, complete version of task 15 inside this worktree, add unit tests, and run `go test ./...`. Commit your changes on this worktree branch when done (never commit or push to `main` or `master`).",
+      "verify_cmd": "go test ./...",
+      "verify_timeout_s": 240,
+      "timeout_s": 1800
+    }
+  ]
+}

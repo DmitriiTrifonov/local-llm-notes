@@ -463,32 +463,47 @@ def run_single_cell(
             timeout=timeout_s + 30,
         )
         record["wait_exit"] = wait_res.returncode
+        status: dict[str, Any] | None = None
         if wait_res.stdout.strip():
             (cell_dir / "wait-status.json").write_text(wait_res.stdout, encoding="utf-8")
             try:
                 status = json.loads(wait_res.stdout)
-                record.update(
-                    {
-                        "state": status.get("state", "unknown"),
-                        "model": status.get("model"),
-                        "effort": status.get("effort"),
-                        "turns": status.get("turns", 0),
-                        "compactions": status.get("compactions", 0),
-                        "context_used": status.get("context_used", 0),
-                        "context_size": status.get("context_size", 0),
-                        "input_tokens": status.get("input_tokens", 0),
-                        "output_tokens": status.get("output_tokens", 0),
-                        "thought_tokens": status.get("thought_tokens", 0),
-                        "cached_read": status.get("cached_read", 0),
-                        "total_tokens": status.get("total_tokens", 0),
-                        "last_stop": status.get("last_stop"),
-                        "last_error": status.get("last_error"),
-                        "last_turn_ms": status.get("last_turn_ms"),
-                        "worktree_dir": status.get("dir"),
-                    }
-                )
             except json.JSONDecodeError:
                 record["last_error"] = "invalid JSON from ezh agent wait"
+        if status is None:
+            st_res = run_cmd(
+                [ezh_bin, "agent", "status", "--session", session_name, "--json", agent_id],
+                cwd=repo,
+                env=env,
+                timeout=15,
+            )
+            if st_res.returncode == 0 and st_res.stdout.strip():
+                (cell_dir / "status-fallback.json").write_text(st_res.stdout, encoding="utf-8")
+                try:
+                    status = json.loads(st_res.stdout)
+                except json.JSONDecodeError:
+                    pass
+        if status is not None:
+            record.update(
+                {
+                    "state": status.get("state", "unknown") if wait_res.returncode == 0 else "timeout",
+                    "model": status.get("model"),
+                    "effort": status.get("effort"),
+                    "turns": status.get("turns", 0),
+                    "compactions": status.get("compactions", 0),
+                    "context_used": status.get("context_used", 0),
+                    "context_size": status.get("context_size", 0),
+                    "input_tokens": status.get("input_tokens", 0),
+                    "output_tokens": status.get("output_tokens", 0),
+                    "thought_tokens": status.get("thought_tokens", 0),
+                    "cached_read": status.get("cached_read", 0),
+                    "total_tokens": status.get("total_tokens", 0),
+                    "last_stop": status.get("last_stop"),
+                    "last_error": status.get("last_error"),
+                    "last_turn_ms": status.get("last_turn_ms"),
+                    "worktree_dir": status.get("dir"),
+                }
+            )
         if wait_res.returncode != 0 and not record.get("last_error"):
             record["last_error"] = wait_res.stderr.strip() or f"wait exit {wait_res.returncode}"
 
