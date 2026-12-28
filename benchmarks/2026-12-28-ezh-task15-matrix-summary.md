@@ -12,9 +12,12 @@ tags: [benchmark, ezh, pi-rpc, opencode-acp, qwen4, strata, thinkingless, reason
 
 | Серия / Конфиг | Движок | Окно `pi` | `.plan.md` | Таймаут | Wall (s) | Вердикт (`go test ./...`) | Коммит | In / Out / Cached | Swap Δ (MB) |
 | --- | --- | :---: | :---: | ---: | ---: | :---: | :---: | ---: | ---: |
+| **`muse-q4-low-pi-rpc`** | `llama-server` (dense + DFlash-2, `--thinking low`) | `64K` | **да** | `1800s` | **`680.2`** (`11m 20s`) | **`PASS`** | *коммит есть* (`+186/-33`) | **`73.9K / 8.8K / 1.29M`** | **`-96.1`** |
 | **`strata-128k-low-pi-rpc`** | `Strata 128K` (`pi --thinking low`) | **`128K`** | **да** | `1800s` | **`836.5`** (`13m 57s`) | **`PASS`** | *коммит есть* (`+355/-18`) | **`108K / 46.8K / 4.05M`** | **`-360.0`** |
 | **`strata-128k-pi-rpc`** | `Strata 128K` | **`128K`** | **да** | `1800s` | **`1002.1`** (`16m 42s`) | **`PASS`** | **`35fb6c1`** | **`128K / 58.4K / 3.41M`** | **`+14.1`** |
 | **`qwen4-low-preserve-pi-rpc`** | `llama-server` (`low`, `budget 4096`, preserve) | `64K` | **да** | `1800s` | **`1136.8`** (`18m 57s`) | **`PASS`** | **`0edb0ba`** | **`153K / 40.2K / 2.59M`** | **`+52.7`** |
+| **`muse-q4-high-pi-rpc`** | `llama-server` (dense + DFlash-2, `--thinking high`) | `64K` | **да** | `1800s` | **`1493.5`** (`24m 53s`) | **`PASS`** | **`7f43a9b`** (`+251/-32`) | **`122.5K / 13.7K / 1.39M`** | **`-112.1`** |
+| `muse-q4-medium-pi-rpc` | `llama-server` (dense + DFlash-2, `--thinking medium`) | `64K` | да | `1800s` | `1805.5` *(timeout)* | `ERROR` *(`internal/core` зелёный, сбой сокета `server`)* | — | `167.5K / 16.1K / 1.81M` | `-128.1` |
 | **`qwen4-thinkingless-pi-rpc`** | `llama-server` (`Thinkingless Q4_K_M`, WSP) | `64K` | **да** | `1800s` | `1784.4` (`29m 44s`) | **`PASS`** | **`9f150bb`** | `283K / 60.3K / 4.20M` | `+95.6` |
 | `gyro-s-pi-rpc` | `Strata` SSD (`58.5 GB`, `64K`) | `64K` | да | `1800s` | `1812.1` *(timeout)* | `ERROR` *(тесты `RC=0`, `7` файлов, `+197/-9`)* | — | `157K / 34.9K / 2.80M` | **`-1 714.9`** |
 | `gemma4-26b-mtp-pi-rpc` | `llama-server` | `64K` | да | `1800s` | `1688.8` | `NO_DIFF` *(текстовая петля `terminal.go`, `8` компактов)* | — | `438K / 36.7K / 1.53M` | `-86.5` |

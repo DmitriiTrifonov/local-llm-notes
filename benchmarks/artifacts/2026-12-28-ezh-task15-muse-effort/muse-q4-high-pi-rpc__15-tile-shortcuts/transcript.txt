@@ -1,0 +1,259 @@
+connected to pi --mode rpc --no-session --offline --provider local --model muse-glimmer-1.5-30b-q4 --thinking high
+model: Muse Glimmer 1.5 30B Q4+DFlash (local) (local/muse-glimmer-1.5-30b-q4) · effort: high
+worktree: /Users/comanche_ak/.ezh/state/worktrees/bench-ezh-task15-muse-effort/exp-ezh-task15-muse-effort-muse-q4-high-pi-rpc__15-tile-shortcuts (branch exp/ezh-task15-muse-effort/muse-q4-high-pi-rpc__15-tile-shortcuts)
+permissions: auto
+you: Read docs/tasks/15-tile-shortcuts.md and AGENTS.md. First write a concise checklist (5-15 lines: files to edit, exact change, tests) to .plan.md in the worktree root (do not commit .plan.md) and update it as you go. Implement the smallest clean, complete version of task 15 inside this worktree, add unit tests, and run `go test ./...`. Remove .plan.md and commit your changes on this worktree branch when done (never commit or push to `main` or `master`).
+thinking: Read docs/tasks/15-tile-shortcuts.md and AGENTS.md. First write concise checklist (5-15 lines: files to edit, exact change, tests) to .plan.md in worktree root (do not commit .plan.md) and update it as you go. Implement smallest clean, complete version of task 15 inside worktree, add unit tests, and run `go test ./...`. Remove .plan.md and commit changes on worktree branch when done (never commit/push to main/master).
+
+Check files.
+agent: Reading task 15 spec and drafting the implementation plan.
+tool: read docs/tasks/15-tile-shortcuts.md [running]
+tool: read AGENTS.md [running]
+tool: read completed (1ms)
+tool: read completed (2ms)
+thinking: Explore tile handling, Space handling, keymaps, help, Find Action, config editor.tiles
+tool: bash git status --short --branch; git log --oneline -3; ls internal/core/ internal... [running]
+tool: bash completed (51ms)
+tool: read internal/core/toolstrip.go [running]
+tool: bash grep -rn "Space\|pendingSpace\|Leader\|space" internal/core/*.go internal/vim... [running]
+tool: read completed (1ms)
+tool: bash completed (25ms)
+tool: read internal/core/core.go [running]
+tool: read internal/core/help.go [running]
+tool: read completed (1ms)
+tool: read completed (1ms)
+thinking: Find leader handling
+tool: bash grep -n "c\.leader\|leader" internal/core/*.go | head -80; grep -n "func (c \... [running]
+tool: bash completed (22ms)
+tool: read internal/core/project.go [running]
+tool: read internal/core/terminal.go [running]
+tool: read completed (1ms)
+tool: read completed (2ms)
+thinking: Need existing toggle helpers for each tile, Find Action entries, config Tiles.
+
+
+tool: bash grep -rn "func (c \*Core) \(toggleProject\|toggleDebugPanel\|openProblems\|sh... [running]
+tool: bash completed (42ms)
+tool: read internal/core/palette.go [running]
+tool: read internal/config/config.go [running]
+tool: bash sed -n '40,190p' internal/core/project.go; echo ---DEBUG---; sed -n '1,70p' i... [running]
+tool: read completed (1ms)
+tool: read completed (2ms)
+tool: bash completed (22ms)
+thinking: Design smallest clean:
+
+Mapping task suggestion:
+1 Project
+2 Structure ??? No structure panel exists. Skip? Could map 2 -> ??? Check panels: project, commit, git, problems, debug, chat, db, test. That's 8. Task lists: 1 Project, 2 Structure, 3 Problems, 4 Git, 5 Commit, 6 Debug, 7 Tests, 8 Database, 9 Chat/Terminal
+
+Structure unimplemented - maybe skip gracefully. But better mapping that covers all implemented and respects task order except 2 unused? Could assign:
+1 project
+2 problems? But task says 3 Problems. Hmm keep task mapping, leave 2 unassigned (graceful no-op/info). Or map 2 to ??? Search structure:
+agent: Existing toggles cover most tiles; Structure has no panel, so I'll keep that slot as a graceful no-op and map the other eight.
+tool: bash grep -rni "structure" internal/core/*.go docs/ide.md docs/ARCHITECTURE.md 2>/... [running]
+tool: bash completed (37ms)
+compact: started (threshold)
+compact: done (50,178 -> 17,669 tokens)
+thinking: Leader only in Normal mode (space sets leader only when Normal). Both vim and select have Normal mode, so leader path shared. Good.
+
+Chat/Terminal slot 9: ambiguous. Existing: Space i = FocusNextTerminal / agents list. Chat tile is per-agent id `chat:<id>`? Check showPanel chat.
+tool: bash grep -n "chat.*PanelID\|panelChat\|FocusNextTerminal\|func (c \*Core) showPan... [running]
+tool: bash completed (75ms)
+tool: read internal/core/terminal.go [running]
+tool: bash sed -n '120,160p' internal/core/chat.go; sed -n '960,1080p' internal/core/ter... [running]
+tool: read completed (1ms)
+tool: bash completed (11ms)
+thinking: Now plan .plan.md, then implement.
+
+Design decision: generic helper in new file internal/core/tile_shortcuts.go ?
+
+Mapping table:
+1 project -> toggleProject()
+2 structure -> unimplemented: info "structure: not implemented yet" (skip gracefully)
+3 problems -> toggleProblems: hidden->openProblems() (rebuilds), visible unfocused->Focus, focused->collapse
+4 git -> toggleGit: hidden-> if git root? openGitLog("") else fail? Use showGitPanel? :tile git uses openGitLog. Use that. Visible unfocused focus, focused collapse.
+5 commit -> hidden openCommit("") (fails if not git), unfocused focus, focused collapse
+6 debug -> toggleDebugPanel() existing
+7 test -> hidden showTestPanel(true), unfocused focus, focused collapse
+8 db -> hidden dbOpenTile(), unfocused focus, focused collapse
+9 chat/terminal -> need unified: if focused agent panel (terminal/chat) -> collapse it; else if visible agent panel exists -> FocusNextTerminal? Actually FocusTerminal(first visible agent panel); else if c.chat.id != "" -> request AgentShow (like :tile chat); else if no agents -> fail/info "no agent..." Hmm simplest: if terminal.id != "" and isAgentPanel -> collapseTerminal(terminal.id); else if any visible agent panel -> FocusTerminal(first); else if chat.id != "" -> AgentShow req; else info no agent. Check isAgentPanel defined agent_tabs.go.
+
+But hidden->focus semantics: showPanel focuses anyway.
+
+Configurability: task says "or make configurable in [editor.tiles]". Smallest: keep fixed mapping documented, no config. That satisfies "skip unimplemented slots gracefully or make configurable" - skip. Mention in docs.
+
+Leader handling: in leaderKey switch add "1".."9" -> toggleTileShortcut(digit). Also update leader info text? At Space press info lists... check core.go 479.
+
+Help: quickHelp add entries; helpText (full :help) add section lines; toolstrip: add digit? Tool strip items width 4: icon centered? Check render:
+tool: bash sed -n '460,510p' internal/core/core.go; sed -n '1,120p' internal/core/toolst... [running]
+tool: bash completed (58ms)
+thinking: Write .plan.md
+tool: write .plan.md [running]
+tool: write completed (1ms)
+thinking: Check how git tests set up repo, and newCore.
+tool: bash sed -n '1,80p' internal/core/core_test.go; grep -n "func.*gitRepo\|git.*init\... [running]
+tool: bash completed (24ms)
+thinking: Git test helper setTestGit sets c.git.root via SetGitRepo - good for git/commit shortcuts (openGitLog sets request, no need server).
+
+Now write tile_shortcuts.go. Note: leaderKey is in project.go; add case there. Digits: check vim.Keys(" 1") produces " ", "1" ? presumably.
+
+For problems toggle: hidden -> openProblems() (rebuilds + shows focused). visible unfocused -> FocusTerminal; focused -> collapse.
+
+Generic helper:
+
+func (c *Core) toggleTileByID(id string, open func()) { if idx<0 {open(); return}; if c.terminal.id==id {collapse} else FocusTerminal }
+
+But open funcs differ in side effects; use closure per case in switch - fine.
+
+Chat 9:
+```
+func (c *Core) toggleAgentTile() {
+  if c.terminal.id != "" && isAgentPanel(c.terminals[c.terminalIndex(c.terminal.id)]) { collapse; return }
+  for _, p := range c.terminals { if isAgentPanel(p) { FocusTerminal(p.id); return } }
+  if c.chat.id != "" { c.agentReq = &AgentRequest{Action: AgentShow, ID: c.chat.id}; return }
+  c.fail("no agent: start one with :agent run -- <command> or :agent acp -- <command>")
+}
+```
+Careful: terminal.id may be "" index -1 guard.
+
+Structure 2: c.info("structure: not implemented yet") - info not fail? Use info.
+
+Also need check: when leader pressed while terminal focused? Key() routes terminal first, so leader only editor. Good - matches Space e behavior.
+
+Toolstrip digit: add hotkey byte/rune field; render at x=2, style StatusDim, only when hotkey !=0. Width 4: x0 indicator, x1 icon, x2 digit, x3 border.
+agent: Now implementing the shortcut handler, leader dispatch, and strip digits.
+tool: write internal/core/tile_shortcuts.go [running]
+tool: write completed
+tool: edit internal/core/project.go [running]
+tool: edit failed (1ms)
+  Could not find the exact text in internal/core/project.go. The old text must match exactly including all whitespace and newlines.
+tool: read internal/core/project.go [running]
+tool: read completed (1ms)
+tool: edit internal/core/project.go [running]
+tool: edit completed (2ms)
+thinking: Now toolstrip hotkey + render digit, help, palette, leader info.
+tool: edit internal/core/toolstrip.go [running]
+tool: edit completed (1ms)
+tool: edit internal/core/help.go [running]
+tool: edit internal/core/core.go [running]
+tool: bash grep -n "Toggle Project\|Problems.*Space p\|Debug: Show Panel\|Test: Show Out... [running]
+tool: edit completed (3ms)
+tool: edit completed (4ms)
+tool: bash completed (5ms)
+tool: edit internal/core/palette.go [running]
+tool: edit completed (2ms)
+thinking: Check "project" command toggles? exec project -> toggleProject presumably. Also check keys select switch: `:keys select` then Space 1. Also need check leaderKey default unknown - digits handled before.
+
+Now tests. Write tile_shortcuts_test.go: helper cycle(t,c,digit, open, focused, hideCheck funcs?) Simpler per-tile asserts using terminalIndex + terminal.id.
+
+Use newCore, Resize larger? newCore 40x10 fine. Need focus editor between presses: when tile focused, pressing Space goes to componentKey not leader! Wait: Key() routes terminal.id != "" first. So to press Space 1 again from editor, user presses Esc? Existing toggleProject test: after q closes... Hmm how does Space e focus again? In projectKey, ??? Check: projectKey handles? Probably Esc/q returns focus. For tests, after open (focused), call c.FocusEditor() to simulate returning, then Space digit should focus again, then Space digit while... Wait sequence hidden→focused→hidden: second press must be from editor (unfocused → focus) that's same state; to test hide, need press while focused — but leader unreachable while focused. Hmm! How does Space e hide then? Look at projectKey / componentKey: maybe " " ??? Check projectKey.
+
+Actually maybe leader only works from editor, and hide happens via... toggleProject called from Space e only when editor focused. If tile focused, pressing Space... projectKey maybe handles Space? Let's check.
+tool: bash sed -n '/func (c \*Core) projectKey/,/^}/p' internal/core/project.go | head -... [running]
+tool: bash completed (12ms)
+thinking: Indeed leader unreachable while tile focused. So "already focused → hide" only reachable if... showPanel focuses, then user Esc returns focus to editor but tile still visible unfocused; next Space digit focuses, not hides. Hmm spec says already focused → hide. To make that reachable, componentKey should intercept Space+digit? Or simpler: tiles' key handlers... But task acceptance: "hidden → focused → hidden" test must pass. Options:
+
+1. Intercept in Key() before component routing: if terminal focused and key is Space, set a pending tile-shortcut flag; next digit toggles. That mirrors leader but for tiles. Implement c.tileLeader bool? Reuse? Add field? Check Core struct fields. Simpler: in Key(), before `if c.terminal.id != ""...` check: if c.tileShortcutPending { clear; if digit 1-9 toggleTileShortcut; else fall through normal handling } and if terminal focused and k==" " (and not insert? tiles have no insert except chat/db input... chatKey handles Space for input? dbTileKey input mode Space types space! commitKey input mode Space types space. So intercepting Space in focused tiles would break typing spaces in chat/db/commit inputs.)
+
+Alternative: keep hide reachable via Esc then... no.
+
+Alternative interpretation: "already focused → hide" tested by calling toggleTileShortcut directly twice while focused (unit test calling internal function), even if UI path requires FocusEditor first. But spec acceptance says toggles reliably — existing Space e toggleProject has same limitation? Wait toggleProject checks projectFocused, so author intended hide when focused, reachable somehow? Maybe via toolstrip? Hmm maybe Space while tile focused: projectKey doesn't handle space, falls through unhandled. So existing toggleProject focused branch is effectively dead via keys but reachable via... `:project`? exec project -> toggleProject while editor focused only.
+
+Check how tests for debug toggle do it?
+tool: bash grep -n "toggleDebugPanel\|Space b\|toggleProject" internal/core/*_test.go; g... [running]
+tool: bash completed (37ms)
+thinking: Existing tests call toggleProject() directly for hide case. So follow same pattern: key-driven hidden→focused, FocusEditor, key→focused again, then direct toggleTileShortcut → hidden. But also make hide via keys reachable cleanly? Better design: in Key(), when terminal focused (non-PTY) and key is digit? No.
+
+Actually simplest robust: intercept Space only for tiles whose key handler has no text input and Space is unbound: project, problems, test, debug, git? Check gitTileKey space handling, debugKey, testKey.
+tool: bash sed -n '/func (c \*Core) debugKey/,/^}/p' internal/core/debug_ui.go | head -3... [running]
+tool: bash completed (11ms)
+thinking: Git tile uses "1"/"2" itself, chat/db/commit have text input. So intercepting Space in focused tiles is messy and conflicts. Keep design consistent with existing toggleProject/toggleDebugPanel: leader only from editor; focused branch is unit-testable and reachable programmatically (and via future). Acceptance "hidden → focused → hidden" can be tested: Space 1 (open focused), FocusEditor via Esc key, Space 1 (focus again — visible-unfocused branch), then... still focused. Hmm test hide by calling toggleTileShortcut directly as existing tests do with toggleProject. That's acceptable and matches precedent (project_test.go:69).
+
+Actually wait — could hide be reachable: open tile (focused), press Esc (FocusEditor, tile visible), Space 1 → FocusTerminal (focused). Then press Space 1? No, leader dead. So indeed dead via keys. To make genuinely reliable, I could add Space handling in componentKey for non-input tiles: project/problems/debug/test only — Space sets a pending flag; next digit toggles. But then Space alone in those tiles currently unbound, so no regression except Space+digit sequence now intercepted (previously Space unbound, digit: project digit unbound, problems unbound, debug unbound?, test digit unbound). Git tile digits are bound — exclude git. Chat/db/commit exclude (input).
+
+That's extra complexity + state. Is it worth? Task says "already focused → hide/collapse" — implement via pending flag only for those 4 kinds is clean-ish: add field `tileLeader bool` to Core, handle in Key() before component routing:
+
+```
+if c.terminal.id != "" && c.terminal.kind != panelTerminal {
+  if c.tileLeader { c.tileLeader=false; if digit 1-9 { toggleTileShortcut; return } // else fall through to componentKey }
+  if k==" "||k=="<Space>" && kind in {project,problems,debug,test} { c.tileLeader=true; return }
+}
+```
+But Space in those tiles: debugKey? check quickly — sed output truncated for debugKey, likely no space. Fine.
+
+Hmm, but this is scope creep. Simpler alternative used by many editors: digits themselves while focused? No.
+
+Decision: implement pending flag for the four non-input, digit-unbound kinds. It makes hide truly key-reachable and testable end-to-end. Keep git/commit/chat/db via editor leader only (their digits/input conflict) — document? Focused git tile pressing Space 4 won't hide, but Space 4 from editor focuses it. Acceptable? Spec says toggles reliably... Risk over-engineering.
+
+Alternative simpler: handle Space+digit in componentKey for ALL kinds except when input active? Chat: chatKey input mode Space types. Detect: chat input active flag? dbTileKey input? commit focus==1 input.
+
+I'll go with four-kind pending flag — bounded, safe. Add field near leader field.
+agent: Leader is unreachable while a tile is focused, so I'll add a Space pending state for the non-input tiles (project/problems/debug/test) to make hide key-reachable; git/chat/db/commit keep editor-leader only (their digits/text input conflict).
+tool: bash grep -n "leader " internal/core/core.go | head; sed -n '/func (c \*Core) debu... [running]
+tool: bash completed (10ms)
+tool: edit internal/core/core.go [running]
+tool: edit completed (1ms)
+thinking: Also clear tileLeader on Esc (line 317 area sets leader=false; add tileLeader).
+tool: edit internal/core/core.go [running]
+tool: edit completed (1ms)
+thinking: Now write tests.
+tool: write internal/core/tile_shortcuts_test.go [running]
+tool: write completed (1ms)
+thinking: Remove silly filepath import hack.
+tool: edit internal/core/tile_shortcuts_test.go [running]
+tool: edit completed (1ms)
+tool: bash gofmt -l internal/core/; go test ./internal/core/ -run 'TestTileShortcut' -co... [running]
+tool: bash completed (1.7s)
+thinking: 1) gitTileKey Esc -> closeGitView() collapses; commit Esc cancels; dbTileKey Esc probably collapse. So for those kinds, Esc hides - test helper can't use Esc. Use c.FocusEditor() directly for non-tileLeader kinds, and for tileLeader kinds Esc is fine (project/problems/debug/test Esc FocusEditor). Adjust: in cycleTile, if tileLeader use Esc key else c.FocusEditor().
+
+2) Quick help rendering: palette width 76, row height? Render at 40x10, quickHelp items filtered - first ~? items shown maybe 7 rows. Space 1..9 entry is 13th. Resize core to 80x30 before F1.
+agent: Git/commit/db Esc closes the tile (existing behavior), so the test helper needs `FocusEditor()` for those; quick help just needs a taller viewport.
+tool: edit internal/core/tile_shortcuts_test.go [running]
+tool: edit completed (1ms)
+tool: bash go test ./internal/core/ -run 'TestTileShortcut' -count=1 2>&1 | tail -20 [running]
+tool: bash completed (1.1s)
+thinking: Good. Now docs updates: task file, README tracker, ARCHITECTURE §7.1 + M11, ide.md. Check task file status line and README entry.
+agent: Tests pass. Now docs and task tracker.
+tool: bash grep -n "15" docs/tasks/README.md | head; sed -n '1,20p' docs/tasks/15-tile-s... [running]
+tool: bash completed (14ms)
+tool: bash python3 - <<'PY' [running]
+tool: bash completed (30ms)
+compact: started (threshold)
+compact: done (50,688 -> 28,994 tokens)
+thinking: Fix M11 paren: "чипы; ✅ ... (task 15) |" missing closing ). Fix, and check task acceptance checkboxes - mark done?
+tool: bash python3 - <<'PY' [running]
+tool: bash completed (10.2s)
+thinking: One existing test expects blank at x=2. Update test to expect digit '1' (it's asserting focused style; digit is intended).
+agent: One existing tool-strip test asserts the x=2 cell is blank — that's now the digit, so update its expectation.
+tool: bash sed -n '140,165p' internal/core/toolstrip_test.go [running]
+tool: bash completed (3ms)
+tool: edit internal/core/toolstrip_test.go [running]
+tool: edit completed (1ms)
+tool: bash go test ./internal/core/ -count=1 2>&1 | tail -5; gofmt -l .; make check 2>&1... [running]
+tool: bash completed (2.4s)
+thinking: Same pattern in collapsed assertion.
+tool: bash sed -n '165,180p' internal/core/toolstrip_test.go [running]
+tool: bash completed (4ms)
+tool: edit internal/core/toolstrip_test.go [running]
+tool: edit completed (1ms)
+tool: bash go test ./... 2>&1 | grep -v "^ok\|no test files" | head; echo "exit=$?"; gof... [running]
+tool: bash completed (10.8s)
+thinking: make check passed? tail shows last lines ok. Check exit explicitly and update plan, remove .plan.md, commit.
+agent: All green. Removing `.plan.md` and committing on this branch.
+tool: bash make check >/dev/null 2>&1; echo "make check exit=$?"; rm .plan.md; git statu... [running]
+tool: bash completed (1.3s)
+tool: bash git add docs/ARCHITECTURE.md docs/ide.md docs/tasks/15-tile-shortcuts.md docs... [running]
+tool: bash completed (47ms)
+thinking: Ask user whether commit/push per instructions — already committed locally (task said commit when done). Ask about push.
+agent: Done — task 15 implemented and committed on this worktree branch (`7f43a9b`), not pushed.
+
+**What changed**
+- `Space 1..9` toggles docked tiles, IDEA-style (hidden → open+focus, visible-unfocused → focus, focused → collapse), reusing existing show/collapse helpers: 1 project, 3 problems, 4 git, 5 commit, 6 debug, 7 tests, 8 database, 9 agent/chat. Slot 2 (Structure) reports "not implemented yet" and opens nothing — no Structure panel exists.
+- In focused project/problems/debug/test tiles, `Space` + digit also works (new `tileLeader` pending state); git/commit/chat/db keep their own digit/text-input bindings and use the leader from the editor.
+- Digits drawn dimly next to tool-strip icons; listed in `F1`, `:help`, leader hint, and Find Action (`Space a`) details.
+- Tests cover hidden → focused → hidden for every slot, Structure no-op, no-agent `Space 9`, both `vim` and `select` keymaps, and help/Find Action entries. Updated `docs/ARCHITECTURE.md`, `docs/ide.md`, task file, and tracker.
+
+**Verification:** `go test ./...`, `make check`, and `gofmt -l .` all clean.
+
+Want me to push this branch?
+— end_turn

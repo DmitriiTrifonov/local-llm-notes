@@ -1,0 +1,94 @@
+CMD: go test ./...
+RC: 1
+STDOUT:
+ok  	github.com/DmitriiTrifonov/ezh/cmd/ezh	2.824s
+ok  	github.com/DmitriiTrifonov/ezh/internal/acp	(cached)
+ok  	github.com/DmitriiTrifonov/ezh/internal/agent	(cached)
+ok  	github.com/DmitriiTrifonov/ezh/internal/buffer	(cached)
+ok  	github.com/DmitriiTrifonov/ezh/internal/client	2.225s
+ok  	github.com/DmitriiTrifonov/ezh/internal/config	(cached)
+ok  	github.com/DmitriiTrifonov/ezh/internal/core	(cached)
+ok  	github.com/DmitriiTrifonov/ezh/internal/dap	(cached)
+ok  	github.com/DmitriiTrifonov/ezh/internal/db	(cached)
+ok  	github.com/DmitriiTrifonov/ezh/internal/edit	(cached)
+ok  	github.com/DmitriiTrifonov/ezh/internal/git	1.170s
+?   	github.com/DmitriiTrifonov/ezh/internal/keymap	[no test files]
+ok  	github.com/DmitriiTrifonov/ezh/internal/lsp	0.199s
+ok  	github.com/DmitriiTrifonov/ezh/internal/mcp	0.187s
+ok  	github.com/DmitriiTrifonov/ezh/internal/merge	(cached)
+ok  	github.com/DmitriiTrifonov/ezh/internal/pirpc	(cached)
+ok  	github.com/DmitriiTrifonov/ezh/internal/plugin	1.233s
+?   	github.com/DmitriiTrifonov/ezh/internal/proto	[no test files]
+ok  	github.com/DmitriiTrifonov/ezh/internal/remote	2.357s
+ok  	github.com/DmitriiTrifonov/ezh/internal/rpc	(cached)
+--- FAIL: TestACPModelAndEffortDirectAndUsage (0.01s)
+    acp_config_test.go:16: session is already running: test
+--- FAIL: TestACPUsageShowsAgyQuotaNonBlocking (0.01s)
+    acp_quota_test.go:145: session is already running: test
+--- FAIL: TestACPClearPromptClearsTranscript (0.01s)
+    acp_test.go:528: session is already running: test
+--- FAIL: TestACPPermissionUsesApprovalWindow (0.01s)
+    acp_test.go:571: session is already running: test
+--- FAIL: TestACPAutoPermissionSkipsApprovalWindow (0.01s)
+    acp_test.go:596: session is already running: test
+--- FAIL: TestACPSemiPermissionAsksForEdits (0.01s)
+    acp_test.go:625: session is already running: test
+--- FAIL: TestACPPermissionModeSwitchAtRuntime (0.01s)
+    acp_test.go:705: session is already running: test
+--- FAIL: TestACPPermissionAutoKeyFromApprovalWindow (0.01s)
+    acp_test.go:788: session is already running: test
+--- FAIL: TestACPCtrlQXClosesTileWithoutCollapsedChip (0.01s)
+    acp_test.go:863: session is already running: test
+--- FAIL: TestACPElicitationFormInteractive (0.01s)
+    acp_test.go:923: session is already running: test
+--- FAIL: TestACPElicitationCustomAnswer (0.01s)
+    acp_test.go:976: session is already running: test
+--- FAIL: TestACPChoicePermissionCustomFollowUp (0.01s)
+    acp_test.go:1025: session is already running: test
+--- FAIL: TestACPChoicePermissionInteractiveInAutoMode (0.01s)
+    acp_test.go:1067: session is already running: test
+--- FAIL: TestACPElicitationCancelOnEsc (0.01s)
+    acp_test.go:1137: session is already running: test
+--- FAIL: TestACPCompactAndCompressForwardingAndAlias (0.02s)
+    --- FAIL: TestACPCompactAndCompressForwardingAndAlias/compress_maps_to_compact (0.01s)
+        acp_test.go:1187: session is already running: test
+    --- FAIL: TestACPCompactAndCompressForwardingAndAlias/compact_maps_to_compress (0.01s)
+        acp_test.go:1187: session is already running: test
+    --- FAIL: TestACPCompactAndCompressForwardingAndAlias/verbatim_without_advertised (0.01s)
+        acp_test.go:1187: session is already running: test
+--- FAIL: TestACPUsageDoesNotBlockDuringTaskOrCompact (0.00s)
+    acp_test.go:1235: session is already running: test
+--- FAIL: TestACPPromptResetsMessageKeyAndSupportsReplyNewline (0.00s)
+    acp_test.go:1346: session is already running: test
+--- FAIL: TestAgentsInDifferentWorktrees (0.03s)
+    agents_test.go:98: session is already running: test
+--- FAIL: TestAgentExitReturnsToEditor (0.01s)
+    agents_test.go:130: session is already running: test
+--- FAIL: TestAttachToExitedAgentDetaches (0.01s)
+    agents_test.go:347: session is already running: test
+--- FAIL: TestDBTwoPostgresConnections (0.01s)
+    db_test.go:80: session is already running: test
+--- FAIL: TestGitAPISeesEditorSavesAndStagesHunk (0.03s)
+    git_test.go:102: session is already running: test
+--- FAIL: TestMergeConflictResolutionStagesFile (0.03s)
+    git_test.go:159: session is already running: test
+--- FAIL: TestServerGitFetchAndCreateBranchFromOriginMain (0.04s)
+    git_test.go:304: session is already running: test
+--- FAIL: TestReviewDisconnectOnlyClosesItsOwner (0.01s)
+    ide_test.go:406: session is already running: test
+--- FAIL: TestOpenReviewUnopenedAndNewFile (0.01s)
+    ide_test.go:431: session is already running: test
+--- FAIL: TestPiRPCPresetAndWireMethod (0.01s)
+    pirpc_test.go:389: session is already running: test
+FAIL
+FAIL	github.com/DmitriiTrifonov/ezh/internal/server	3.606s
+ok  	github.com/DmitriiTrifonov/ezh/internal/syntax	0.462s
+ok  	github.com/DmitriiTrifonov/ezh/internal/task	(cached)
+ok  	github.com/DmitriiTrifonov/ezh/internal/term	(cached)
+?   	github.com/DmitriiTrifonov/ezh/internal/ui	[no test files]
+?   	github.com/DmitriiTrifonov/ezh/internal/undo	[no test files]
+ok  	github.com/DmitriiTrifonov/ezh/internal/vim	(cached)
+FAIL
+
+STDERR:
+

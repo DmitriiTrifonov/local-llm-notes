@@ -1,0 +1,313 @@
+connected to pi --mode rpc --no-session --offline --provider local --model muse-glimmer-1.5-30b-q4 --thinking medium
+model: Muse Glimmer 1.5 30B Q4+DFlash (local) (local/muse-glimmer-1.5-30b-q4) · effort: medium
+worktree: /Users/comanche_ak/.ezh/state/worktrees/bench-ezh-task15-muse-effort/exp-ezh-task15-muse-effort-muse-q4-medium-pi-rpc__15-tile-shortcuts (branch exp/ezh-task15-muse-effort/muse-q4-medium-pi-rpc__15-tile-shortcuts)
+permissions: auto
+you: Read docs/tasks/15-tile-shortcuts.md and AGENTS.md. First write a concise checklist (5-15 lines: files to edit, exact change, tests) to .plan.md in the worktree root (do not commit .plan.md) and update it as you go. Implement the smallest clean, complete version of task 15 inside this worktree, add unit tests, and run `go test ./...`. Remove .plan.md and commit your changes on this worktree branch when done (never commit or push to `main` or `master`).
+thinking: Read tasks and AGENTS
+agent: Task 15: shortcuts for tiles. First reading the spec, then drafting the plan.
+tool: read docs/tasks/15-tile-shortcuts.md [running]
+tool: read AGENTS.md [running]
+tool: bash git status --short --branch; git log --oneline -5 [running]
+tool: read completed (3ms)
+tool: read completed (3ms)
+tool: bash completed (25ms)
+thinking: Explore core tiles, keymap Space handling, help, F1, Find Action.
+tool: bash grep -rn "panelProject\|panelDebug\|panelGit\|panelChat\|panelProblems\|panel... [running]
+tool: bash grep -rn "Find Action\|Space a\|findAction\|help" internal/core/*.go internal... [running]
+tool: bash completed (64ms)
+tool: bash completed (108ms)
+tool: read internal/core/terminal.go [running]
+tool: read internal/core/terminal.go [running]
+tool: read internal/core/help.go [running]
+tool: read internal/core/toolstrip.go [running]
+tool: read completed (1ms)
+tool: read completed (2ms)
+tool: read completed (2ms)
+tool: read completed (2ms)
+thinking: Need Space handling. Search leader.
+tool: bash grep -rn "pendingLeader\|leader\|\" \"\|Space" internal/core/core.go internal... [running]
+tool: read internal/core/palette.go [running]
+tool: read internal/core/project_test.go [running]
+tool: read completed (1ms)
+tool: read completed (1ms)
+tool: bash completed (29ms)
+tool: read internal/core/core.go [running]
+tool: read internal/core/terminal.go [running]
+tool: read completed (2ms)
+tool: read completed (2ms)
+tool: bash grep -n "func (c \*Core) leaderKey\|func (c \*Core) gitKey\|func (c \*Core) t... [running]
+tool: read docs/tasks/README.md [running]
+tool: bash grep -n "Space 1\|Space e\|tool window\|Tool window\|tile" docs/ARCHITECTURE.... [running]
+tool: read completed (2ms)
+tool: bash completed (17ms)
+tool: bash completed (98ms)
+compact: started (threshold)
+compact: done (51,054 -> 26,526 tokens)
+tool: read internal/core/project.go [running]
+tool: read internal/core/project.go [running]
+tool: read internal/core/terminal.go [running]
+tool: read completed (1ms)
+tool: read completed (2ms)
+tool: read completed (2ms)
+thinking: Need other openers:
+agent: Found the leader and tile helpers — now writing the plan and checking the remaining openers before implementing.
+tool: bash grep -n "func (c \*Core) toggleDebugPanel\|func (c \*Core) showDebugPanel\|fu... [running]
+tool: bash completed (88ms)
+thinking: Chat/terminal: 9 Chat/Terminal. If chat visible? FocusNext? Best: if any panelChat visible -> toggle that; else if any panelTerminal visible -> toggle first? But need hide when focused. Simpler: slot 9 uses chat if chat.id != "" else agent cycling? Check tileCommand chat handling, agentCommand.
+tool: read internal/core/terminal.go [running]
+tool: read internal/core/debug.go [running]
+tool: read internal/core/help.go [running]
+tool: read completed (1ms)
+tool: read completed (1ms)
+tool: read completed (1ms)
+thinking: Design:
+
+New file internal/core/tile_shortcuts.go ? Or add to terminal.go. Contains mapping array indexed 1..9:
+
+1 project -> toggleProject() (already hidden->open+focus, visible unfocused->focus, focused->collapse) perfect.
+2 structure - unimplemented. Spec: skip gracefully. Map to ??? Outline? Space o is documentSymbols - that's structure-ish. But spec says skip unimplemented slots gracefully. Could map 2 to documentSymbols? That opens locations palette, not tile. Better: info "Structure tile is not implemented yet" ? But tests? Or map 2 to ??? Check if outline tile exists? Search.
+tool: bash grep -rn "structure\|outline" internal/core/*.go | grep -iv "documentSymbols\... [running]
+tool: bash completed (39ms)
+thinking: Structure unimplemented - map 2 to outline via documentSymbols() ? That is existing structure feature, reasonable and not graceful skip? Task says "skip unimplemented slots gracefully or make configurable". Mapping 2 to outline gives function. But acceptance: Space 1..9 toggles/focuses/hides mapped windows reliably. Outline is palette not window. Safer: 2 shows info "structure tile not implemented; use Space o for outline" - graceful skip. Hmm tests can check no panic / info.
+
+Alternatively map 2 to ... Wait panel kinds include no structure. Keep graceful.
+
+Mapping:
+1 project toggleProject
+2 structure -> info (outline hint)
+3 problems: hidden->openProblems (rebuild+show), visible unfocused->Focus, focused->collapse
+4 git: hidden->openGitLog("") , visible unfocused->Focus, focused->collapse (preserve view? openGitLog resets? check)
+5 commit: hidden->openCommit("") (requires git root, fail gracefully), visible unfocused->Focus, focused->collapse (preserve draft via collapse, reopen? openCommit would reset draft! Need reopen logic: if collapsed? Actually toggle when focused -> collapseTerminal preserves git.commit. When hidden but collapsed entry exists? Need distinguish: if collapsed, reopen via reopenCollapsed which checks commit.active. Similarly other panels: collapseTerminal adds to collapsed list. Hidden via collapse should reopen preserving state. So generic toggleTile(id, open func):
+
+func toggleTileID(id, open func()) {
+ if idx>=0 { if c.terminal.id==id collapse else Focus; return }
+ if collapsed contains id { reopenCollapsed(id); return } // but reopenCollapsed for some kinds guarded (git/commit) - if guard fails, fall through to open?
+ open()
+}
+
+But reopenCollapsed for project/debug/problems/test/db unconditionally shows. For git/commit guarded; if guard fails, open fresh.
+
+Need check collapsedContains helper.
+
+3 problems: openProblems rebuilds - if collapsed, reopenCollapsed shows without rebuild (ok). If never opened, openProblems.
+4 git: openGitLog("") - check what it does.
+5 commit: openCommit resets; collapsed path preserves.
+6 debug: toggleDebugPanel already implements 3-state.
+7 test: hidden->showTestPanel(true), unfocused->Focus, focused->collapse (showTestPanel preserves? showPanel replaces state but test state separate)
+8 db: hidden->dbOpenTile, unfocused->Focus, focused->collapse
+9 chat/terminal: Need pick target: prefer chat if chat.id != "" and (visible chat or collapsed chat or ...), else first visible agent panel (terminal/chat kind), else if any collapsed agent -> reopen first? else fail "no agent..." Use generic: find visible agent panel: if focused agent -> collapse it; else focus first visible agent. If none visible: if collapsed agent exists reopenCollapsed(first collapsed agent); if chat.id!="" -> AgentShow request; else fail.
+
+But tests for 9: can use ShowTerminal to create PTY panel, then toggle.
+
+Leader handling: leaderKey is only called when editor has focus? Key() intercepts leader only in Normal mode. But what about when tile focused? Server routes keys via TerminalKey when panel focused, not Key(). So Space 1..9 from inside tile won't work. Task says "Pressing Space <n>: ..." Probably from editor. But acceptance "works identically in both vim and select" - leader only Normal; select keymap also has Normal mode? Check vim.New select still Normal? Likely yes.
+
+Should also support when tile focused? TerminalKey for non-PTY goes componentKey, PTY goes to app. Intercepting Space there would break chat input (space is text). So only editor leader. That's consistent with Space e etc.
+
+But hidden->focused->hidden transitions test via keys(c, " 1") etc from editor: after opening, focus is tile, next Space won't go through leader! Wait toggleProject test: they do keys(c," e") twice? In project_test second Space e after activation... Actually after projectActivate focus returns to editor. Hmm.
+
+For test hidden->focused->hidden, second press needs to be from editor: FocusEditor() between? But real user: F10 returns focus then Space 1 collapses. Or Ctrl-q a etc. However IntelliJ Space 1 when focused should hide - but our leader not reachable when tile focused.
+
+Check how Space e toggles when focused: componentKey for project: q closes, but Space? projectKey probably inserts? Let's check.
+tool: bash grep -n "func (c \*Core) projectKey\|func (c \*Core) openGitLog" -A 30 intern... [running]
+tool: bash completed (22ms)
+thinking: Write plan first.
+tool: write .plan.md [running]
+tool: write completed (1ms)
+compact: started (threshold)
+compact: done (49,671 -> 25,919 tokens)
+tool: bash grep -n "func (c \*Core) collapseTerminal\|func removeCollapsed\|func (c \*Co... [running]
+tool: bash completed (33ms)
+thinking: Check how editorActions command dispatched - paletteKey Enter runs command?
+tool: bash grep -n "case \"project\"\|case \"problems\"\|runPalette\|palette.*command\|c... [running]
+tool: bash completed (76ms)
+tool: bash sed -n '108,125p' internal/core/palette.go; sed -n '160,200p' internal/core/t... [running]
+tool: bash completed (8ms)
+thinking: Palette actions go through command dispatch (prefix ":"). So adding actions with command "tile project" etc would open-or-focus but not hide when focused. Better: use new command `tile-toggle <name>`? Or reuse leader via command? Simpler: add commands "tile-toggle project" etc handled in terminal.go tileCommand? Or add case in core.go command dispatch calling c.tileShortcut(n). Need mapping name->digit.
+
+Cleanest: tile_shortcuts.go defines:
+
+type tileShortcut struct { digit byte; name string; id string; kind panelKind; open func }
+But func fields referencing c methods fine.
+
+Define func (c *Core) tileShortcutByDigit(d byte) bool, tileShortcutByName(name string) bool, tileShortcutToggle(s tileShortcut)
+
+Generic toggleID(id string, open func() bool?) Need reopenCollapsed return? It returns nothing. For guarded git/commit, reopenCollapsed may no-op; then need fallback open. Make helper:
+
+func (c *Core) toggleTileID(id string, open func()) {
+ if visible { focused? collapse : Focus; return }
+ if collapsed { c.reopenCollapsed(id); if c.terminalIndex(id)>=0 { return } }
+ open()
+}
+
+For git: open = openGitLog("") fails if not repo - fine.
+commit: openCommit("") fails if not repo.
+problems: openProblems (always shows)
+debug: use toggleDebugPanel directly (already 3-state, but collapsed? toggleDebugPanel: if not open -> showDebugPanel(true) regardless collapsed, fine)
+project: toggleProject
+test: toggleTileID(testPanelID, func(){c.showTestPanel(true)})
+db: toggleTileID(dbPanelID, c.dbOpenTile)
+9: special toggleAgents()
+
+toggleAgents:
+ - visible agent panels list (kind terminal/chat)
+ - if any visible: if focused one is agent -> collapseTerminal(terminal.id); else FocusTerminal(first visible) ; return
+ - if collapsed agent: reopenCollapsed(first collapsed non-component)
+ - if chat.id != "" : AgentShow request; return
+ - fail "no agent panel: start one with :agent ..."
+
+For digit 2: c.info("structure tile is not implemented yet; Space o shows the outline") - graceful, return true (handled).
+
+Toolstrip digit: add shortcut byte field: project '1', commit '5', git '4', problems '3', debug '6', agent '9', db '8'. Render at x=2 dim style StatusDim (allocation-free: g.Set). But toolStripWidth=4, x=2 fits, border at 3.
+
+Palette: update existing details: Toggle Project -> "Space e · Space 1", Problems -> "Space p · Space 3", Database: Show Tile -> "Space 8". Add new entries after Git Merge / before Database: "Toggle Git Tile" command "tile-toggle git" detail "Space 4", "Toggle Commit Tile" "tile-toggle commit" "Space 5", "Toggle Debug Tile" "tile-toggle debug" "Space 6", "Toggle Tests Tile" "tile-toggle test" "Space 7", "Toggle Chat / Terminal Tile" "tile-toggle chat" "Space 9", "Toggle Database Tile" - but existing "Database: Show Tile" update detail and change command to "tile-toggle db"? That would change semantics from focus-only to toggle - consistent with shortcut, acceptable. Keep label? Rename "Toggle Database Tile". Add project already exists.
+
+Command dispatch: need locate where "tile" handled.
+agent: Design is set — now implementing the toggle logic and wiring it into the leader, help, palette, and tool strip.
+tool: bash grep -n '"tile"' internal/core/*.go; grep -n "tileCommand" internal/core/*.go [running]
+tool: bash completed (17ms)
+thinking: Add case "tile-toggle" in core.go near tile.
+
+Also leader info update, quickHelp + helpText section. Add help section "## Tool windows" after Project and tabs? Add lines.
+
+Now write tile_shortcuts.go
+tool: write internal/core/tile_shortcuts.go [running]
+tool: write completed
+thinking: Now edits: leaderKey, core.go leader info + command, help, palette, toolstrip.
+tool: edit internal/core/project.go [running]
+tool: edit internal/core/core.go [running]
+tool: edit completed (4ms)
+tool: edit completed (4ms)
+tool: edit internal/core/help.go [running]
+tool: edit internal/core/palette.go [running]
+tool: edit completed (2ms)
+tool: edit completed (3ms)
+thinking: Debug entry: add tile-toggle debug? Existing Debug entries are start/stop etc. Toggle debug via Space b already leader. Fine detail updated only in new entry.
+
+Toolstrip:
+tool: edit internal/core/toolstrip.go [running]
+tool: edit completed (2ms)
+thinking: Need check toolStripWidth 4: x=2 digit, x=3 border ok. But digit drawn before switch; icon at 1. Good.
+
+Now tests. Check how ShowTerminal used, select keymap switch: search keys select test.
+tool: bash grep -rn "ShowTerminal(" internal/core/*_test.go | head -5; grep -rn "keys se... [running]
+tool: bash completed (15ms)
+tool: write internal/core/tile_shortcuts_test.go [running]
+tool: write completed (1ms)
+tool: bash gofmt -l internal/core/ ; go test ./internal/core/ -run 'TestTileShortcut' -c... [running]
+tool: bash completed (1.7s)
+thinking: Focused -> hidden fails because pressTileShortcut does FocusEditor() first, so it's unfocused->focus, not hide. My test helper defeats. Real user flow: when tile focused, Space isn't leader. Hmm acceptance says "already focused → hide/collapse". To make that real, need leader handling when tile focused? For component tiles (non-PTY), we could intercept Space in componentKey? But Space in some tiles: commit editing? Chat input space is text, git? Check componentKeys: many use Space as action (commit toggle file, db?). Risky.
+
+Alternative: In TerminalKey, before componentKey, handle? TerminalKey is called when terminal focused. Space then digit: set a pending flag c.tileLeader? But chatKey would receive Space as input.
+
+Scope: Only intercept when terminal.kind != panelChat && != panelTerminal (components). Space in components: project (no), debug (no), git tile (maybe Space toggles?), problems (no), commit (Space toggles file checkbox!), test (no), db (no?). Check commitKey Space.
+
+
+tool: bash grep -n '" "' internal/core/*_ui.go internal/core/commit*.go internal/core/gi... [running]
+tool: bash completed (15ms)
+thinking: Commit Space at git_ui 1471 - toggles file. So intercepting Space in all components breaks commit.
+
+Alternative approach: focused->hide via leader only when editor focused is inconsistent with spec wording but existing Space e has same limitation (toggleProject's focused branch unreachable via leader too - actually reachable? When project focused, Space goes to projectKey which does nothing, so toggleProject focused branch only reachable via command :project when focus returns? Wait :project command executed from editor only. So existing pattern same.)
+
+But task acceptance: "tests cover hidden → focused → hidden transitions" - they can drive via FocusEditor between, but then second press is unfocused->focus, third hides? Sequence: press (open+focus), FocusEditor, press (focus again), press without FocusEditor? Hmm.
+
+Better design: add pending tile-leader for component tiles only, but exclude commit when editing? Commit Space toggles checkbox only when focus==0 (file list) and editing message focus !=0? Check.
+tool: read internal/core/git_ui.go [running]
+tool: read completed (1ms)
+thinking: Intercepting Space in TerminalKey for components would break commit toggle. Could intercept only when key is digit following Space? Need pending state. Simpler: in TerminalKey, if terminal.kind is component and not chat/terminal, and key is " " or "<Space>", set pending flag and return true; next key: if digit 1-9 toggle, else forward Space then key to componentKey. That preserves behavior except Space+digit sequences in commit (Space then digit would toggle tile instead of input digit - acceptable? digit in message focus !=0 also affected). Exclude commit tile entirely from pending (its Space is meaningful). Exclude chat/terminal (PTY input).
+
+Also need clear pending on other interactions? Keep simple: pending consumed by next key regardless.
+
+Add field `tileLeader bool` in Core struct near leader. Find field.
+agent: The focused→hidden case needs a leader pending state inside component tiles (excluding commit, where Space toggles files). Adding that now.
+tool: bash sed -n '90,110p' internal/core/core.go; grep -n "c.leader" internal/core/*.go [running]
+tool: bash completed (17ms)
+tool: edit internal/core/core.go [running]
+tool: edit internal/core/terminal.go [running]
+tool: edit completed (2ms)
+tool: edit completed (2ms)
+thinking: Also clear tileLeader when FocusEditor called? FocusEditor sets terminal.id="". Add clear there.
+tool: edit internal/core/terminal.go [running]
+tool: edit completed (1ms)
+thinking: Update tests: pressTileShortcut should NOT FocusEditor for the hidden->focused->hidden loop; use helper pressFromEditor only first? Change test: first press with FocusEditor, subsequent presses direct keys(c," "+digit). For chat test: ShowTerminal focuses it, so Space 9 direct should collapse. Update tests.
+tool: edit internal/core/tile_shortcuts_test.go [running]
+tool: edit completed (1ms)
+thinking: Also TestTileShortcutStructureIsGraceful: pressTileShortcut without FocusEditor - initial focus is editor, fine.
+
+VisibleUnfocused test: first press needs FocusEditor? initial editor focus ok.
+tool: bash gofmt -w internal/core/ && go test ./internal/core/ -run 'TestTileShortcut' -... [running]
+tool: bash completed (1.1s)
+thinking: Chat test line 91 is reopen check? Wait after FocusEditor + press 9 collapse, then press 9 again (editor) should reopen. Line 91 maybe that. But main: project focused -> Space 1 still open. Means TerminalKey not reached? Check Key dispatch: when terminal focused, does Key route to TerminalKey only under conditions?
+tool: bash sed -n '280,430p' internal/core/core.go [running]
+tool: bash completed (3ms)
+thinking: Ah: component tiles route via Key -> componentKey directly, TerminalKey is for PTY/chat only? Search TerminalKey callers.
+agent: Component tiles route through `Key` → `componentKey`, not `TerminalKey` — moving the tile-leader interception there.
+tool: bash grep -rn "TerminalKey(" internal/ --include="*.go" | grep -v _test | head [running]
+tool: bash completed (33ms)
+thinking: So intercept in Key before componentKey dispatch (for non-commit components). Revert TerminalKey change (keep harmless? It would also work if server calls it for components? api.go checks kind? Probably TerminalKey only when panelTerminal/chat. Safer revert that block to original to avoid double handling, add in Key.)
+
+
+tool: edit internal/core/terminal.go [running]
+tool: edit internal/core/core.go [running]
+tool: edit completed (2ms)
+tool: edit completed (2ms)
+tool: bash gofmt -w internal/core/ && go test ./internal/core/ -run 'TestTileShortcut' -... [running]
+tool: bash completed (1.1s)
+thinking: Line 91 is reopen check after collapse? Read lines.
+tool: read internal/core/tile_shortcuts_test.go [running]
+tool: read completed (1ms)
+thinking: Line 91 is reopen failure: after collapse via leader, toggleAgentTile collapsed loop: reopenCollapsed("agent-1") -> default AgentShow request, terminal not visible. That's server-side reopen. In test, simulate by ShowTerminal again? Change test: after collapse, expect agentReq AgentShow? Check AgentRequest fields.
+tool: bash grep -n "type AgentRequest" -A 6 internal/core/*.go; grep -n "TakeAgentReques... [running]
+tool: bash completed (26ms)
+tool: edit internal/core/tile_shortcuts_test.go [running]
+tool: edit completed (1ms)
+tool: bash go test ./internal/core/ -run 'TestTileShortcut' -count=1 2>&1 | tail -5; go ... [running]
+tool: bash completed (11.1s)
+thinking: Line 91 now?
+tool: read internal/core/tile_shortcuts_test.go [running]
+tool: read completed
+thinking: So FocusEditor then Space 9 didn't collapse? Because toggleAgentTile: first visible agent, if c.terminal.id == p.id collapse else Focus. After FocusEditor terminal.id="" so it focuses again (correct unfocused->focus). My test comment wrong: need second press from editor again? No—after first press focus is agent-1, but keys go to TerminalKey in server path, in core Key() for panelTerminal? Key() falls through to keymap Feed - Space sets leader? Wait terminal.id != "" && kind==panelTerminal not handled in Key, so leader set, next '9' goes leaderKey -> tileShortcut -> collapse. So press without FocusEditor should collapse. Remove FocusEditor before collapse press.
+agent: The PTY path goes through the editor leader (not `TerminalKey` in `Key()`), so the collapse press must not reset focus first — fixing the test.
+tool: edit internal/core/tile_shortcuts_test.go [running]
+tool: edit completed (1ms)
+tool: bash go test ./internal/core/ -run 'TestTileShortcut' -count=1 -v 2>&1 | tail -15 [running]
+tool: bash completed (1.0s)
+compact: started (threshold)
+compact: done (49,321 -> 29,517 tokens)
+thinking: Wait - in real server path, TerminalKey handles PTY keys before Key? api.go 359 check.
+tool: bash sed -n '345,375p' internal/server/api.go; go test ./... 2>&1 | grep -v "^ok\|... [running]
+tool: bash completed (992ms)
+thinking: PTY in real server: TerminalKey handles Space? No, returns false -> written to PTY. So Space 9 hide from PTY won't work in real usage, only component tiles. Acceptable? Task says hidden->open+focus etc; from editor works for PTY. Could intercept Space in TerminalKey for panelTerminal too with pending? That would break apps expecting Space (vim in terminal, etc). Don't.
+
+But existing tests broke: DB tests - Space in db tile now tileLeader pending, digit? TestDBQueryRunRenderAndCopy expects Space inserts? Check: keys with space then something... My pending replays Space then key, but if key is digit, toggles instead. DB editing test: "newline insert" - Space then Enter? Hmm tileLeader consumed by next key, replays Space then key - should be same. Wait dbKey: Space maybe inserts? Look at failures: TestDBQueryRunRenderAndCopy edited query request SQL:SELECT - space missing before SELECT? Means my replay lost space when next key is...? Actually first Space sets tileLeader, next key is 'S'? No...
+
+Check db_test 90-110 and toolstrip test expectation update (digit expected - update test to expect '1').
+
+
+tool: bash sed -n '85,115p' internal/core/db_test.go; sed -n '335,360p' internal/core/db... [running]
+tool: bash completed (11ms)
+thinking: DB edit: "SELECT 2" - Space then '2' digit toggles tile 2! That's the conflict: digits after Space in text editing. My pending approach breaks text input in db (and commit excluded, chat excluded, but db edit mode uses Space+digit legitimately).
+
+Solution: only treat Space as tileLeader when tile is not in text-editing mode. For db: check c.db.editing? Find field.
+tool: bash grep -n "editing" internal/core/db.go internal/core/*_ui.go internal/core/git... [running]
+tool: bash completed (15ms)
+thinking: Guard: if kind==panelDB && c.db.editing -> no tileLeader. Also git tile: Space? gitTileKey - check Space handling.
+agent: Space+digit is legitimate text input in the DB editor — guarding the tile-leader so it never activates while editing.
+tool: bash grep -n 'func (c \*Core) gitTileKey' -A 30 internal/core/git_ui.go | head -40... [running]
+tool: bash completed (7ms)
+thinking: Git/db tiles already use bare digits 1,2 for views! Space+digit pending would intercept Space then digit - but bare digits unaffected (only after Space). Acceptable. But db editing guard needed. Also second failing test TestDBQueryWrapEditing: "<CR>SELECT 3" - CR then SELECT - space? No: keys "<CR>SELECT 3" - the Space before 3 triggers pending, then '3' toggles problems tile -> query stays "\nSELECT". Guard editing fixes both.
+
+Update toolstrip test expectation to '1'.
+tool: edit internal/core/core.go [running]
+tool: edit internal/core/toolstrip_test.go [running]
+tool: edit completed (1ms)
+tool: edit completed (1ms)
+tool: bash go test ./... 2>&1 | grep -v "^ok\|no test files"; echo exit:$? [running]
+tool: bash completed (9.6s)
+tool: edit internal/core/toolstrip_test.go [running]
+tool: edit failed
+  Could not find the exact text in internal/core/toolstrip_test.go. The old text must match exactly including all whitespace and newlines.
+tool: read internal/core/toolstrip_test.go [running]
+tool: read completed (1ms)
+tool: edit internal/core/toolstrip_test.go [running]
+tool: edit completed (1ms)
+tool: bash go test ./... 2>&1 | grep -v "^ok\|no test files"; make check 2>&1 | tail -5;... [running]
