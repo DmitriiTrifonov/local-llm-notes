@@ -5,6 +5,7 @@
 # Пресеты:
 #   qwen4          — Qwen4-35B-A3B UD-Q4_K_XL (дефолт на каждый день, 15/16, 6/6 pi)
 #   qwen4-low      — Qwen4-35B-A3B UD-Q4_K_XL (короткий thinking: low + budget 1024 + no-preserve)
+#   qwen4-low-preserve — Qwen4-35B-A3B UD-Q4_K_XL (low + budget 4096 + preserve reasoning)
 #   qwen4-nothink  — Qwen4-35B-A3B UD-Q4_K_XL (без thinking: --reasoning off + no-preserve)
 #   qwen4-thinkingless — Qwen4-35B-A3B-Thinkingless Q4_K_M (WSP, 15/16 за 3m 18s)
 #   muse-q6        — Muse-Glimmer-1.5-30B UD-Q6_K_XL + DFlash-2 (15/16, 0/102 tool errors)
@@ -44,6 +45,10 @@ case "$PRESET" in
     MODEL_PATH="$(latest_file "$HF_HUB/models--unsloth--Qwen4-35B-A3B-GGUF/snapshots/*/UD-Q4_K_XL/Qwen4-35B-A3B-UD-Q4_K_XL-00001-of-00002.gguf")"
     EXTRA_ARGS+=(--no-mmproj --reasoning-effort low --reasoning-budget 1024 --no-reasoning-preserve)
     ;;
+  qwen4-low-preserve)
+    MODEL_PATH="$(latest_file "$HF_HUB/models--unsloth--Qwen4-35B-A3B-GGUF/snapshots/*/UD-Q4_K_XL/Qwen4-35B-A3B-UD-Q4_K_XL-00001-of-00002.gguf")"
+    EXTRA_ARGS+=(--no-mmproj --reasoning-effort low --reasoning-budget 4096)
+    ;;
   qwen4-nothink)
     MODEL_PATH="$(latest_file "$HF_HUB/models--unsloth--Qwen4-35B-A3B-GGUF/snapshots/*/UD-Q4_K_XL/Qwen4-35B-A3B-UD-Q4_K_XL-00001-of-00002.gguf")"
     EXTRA_ARGS+=(--no-mmproj --reasoning off --no-reasoning-preserve)
@@ -74,7 +79,7 @@ case "$PRESET" in
     ;;
   *)
     echo "Неизвестный пресет: $PRESET" >&2
-    echo "Доступные: qwen4 | qwen4-low | qwen4-nothink | qwen4-thinkingless | muse-q6 | muse-q4 | gemma4-26b-mtp | gemma4-31b-mtp" >&2
+    echo "Доступные: qwen4 | qwen4-low | qwen4-low-preserve | qwen4-nothink | qwen4-thinkingless | muse-q6 | muse-q4 | gemma4-26b-mtp | gemma4-31b-mtp" >&2
     exit 1
     ;;
 esac

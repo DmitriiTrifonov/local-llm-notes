@@ -1,0 +1,54 @@
+{
+  "topic": "ezh-task15-thinking-plan",
+  "repo": "$HOME/Developer/ezh",
+  "port": 8080,
+  "timeout_s": 1800,
+  "manage_server": true,
+  "stop_server_after": true,
+  "keep_agents": false,
+  "configs": [
+    {
+      "id": "qwen4-thinkingless-pi-rpc",
+      "kind": "rpc",
+      "command": [
+        "pi",
+        "--no-session",
+        "--offline",
+        "--provider",
+        "local",
+        "--model",
+        "qwen4-35b-a3b"
+      ],
+      "permissions": "auto",
+      "server_target": "qwen4-thinkingless",
+      "server_arg": "65536",
+      "setup_commands": []
+    },
+    {
+      "id": "qwen4-low-preserve-pi-rpc",
+      "kind": "rpc",
+      "command": [
+        "pi",
+        "--no-session",
+        "--offline",
+        "--provider",
+        "local",
+        "--model",
+        "qwen4-35b-a3b"
+      ],
+      "permissions": "auto",
+      "server_target": "qwen4-low-preserve",
+      "server_arg": "65536",
+      "setup_commands": []
+    }
+  ],
+  "tasks": [
+    {
+      "id": "15-tile-shortcuts",
+      "prompt": "Read docs/tasks/15-tile-shortcuts.md and AGENTS.md. First write a concise checklist (5-15 lines: files to edit, exact change, tests) to .plan.md in the worktree root (do not commit .plan.md) and update it as you go. Implement the smallest clean, complete version of task 15 inside this worktree, add unit tests, and run `go test ./...`. Remove .plan.md and commit your changes on this worktree branch when done (never commit or push to `main` or `master`).",
+      "verify_cmd": "go test ./...",
+      "verify_timeout_s": 240,
+      "timeout_s": 1800
+    }
+  ]
+}
