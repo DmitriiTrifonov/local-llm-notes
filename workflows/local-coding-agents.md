@@ -42,7 +42,22 @@ sysctl vm.swapusage
 #   baseUrl: "http://127.0.0.1:8080/v1"
 #   apiKey:  "local"
 #   api:     "openai-completions"
-#   contextWindow: 65536   # должен точно совпадать с -c у llama-server
+#   contextWindow: 65536   # должен точно совпадать с -c у llama-server (131072 для Strata 128K)
+#
+# Для переключения effort / thinking прямо из pi (1.11.0+) и ezh (/effort):
+#   "reasoning": true,
+#   "compat": {
+#     "supportsReasoningEffort": true,
+#     "thinkingFormat": "chat-template",
+#     "chatTemplateKwargs": {
+#       "enable_thinking": { "$var": "thinking.enabled" },
+#       "reasoning_effort": { "$var": "thinking.effort", "omitWhenOff": true }
+#     }
+#   },
+#   "thinkingLevelMap": {
+#     "off": "off", "minimal": null, "low": "low",
+#     "medium": null, "high": "high", "xhigh": "xhigh", "max": null
+#   }
 ```
 
 ## 4. Подключение `opencode` (`v2.6.4`)
