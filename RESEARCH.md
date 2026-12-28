@@ -58,6 +58,14 @@
 
 ## Что делать дальше (Next / Backlog)
 
+0. **Пул из 6 победителей для следующих задач (по итогам [judge-report.md](./benchmarks/artifacts/2026-12-28-ezh-task15-final-judge/judge-report.md)):**
+   1. **`muse-q4-high`** (`Muse-Glimmer-1.5-30B UD-Q4_K_XL + DFlash-2`, `pi --thinking high`, `7f43a9b`, `9.5/10`)
+   2. **`strata-128k`** (`Strata` `Qwen4-35B-A3B` `128K`, default thinking, `35fb6c1`, `8.8/10`)
+   3. **`qwen4-thinkingless`** (`llama-server` `Qwen4-35B-A3B-Thinkingless Q4_K_M`, `9f150bb`, `8.5/10`)
+   4. **`strata-128k-low`** (`Strata` `Qwen4-35B-A3B` `128K`, `pi --thinking low`, `285d272`, `8.2/10`)
+   5. **`qwen4-low-preserve`** (`llama-server` `Qwen4-35B-A3B`, `reasoning_effort=low` без `--no-reasoning-preserve`, `0edb0ba`, `7.8/10`)
+   6. **`muse-q4-low`** (`Muse-Glimmer-1.5-30B UD-Q4_K_XL + DFlash-2`, `pi --thinking low`, `c972080`, `5.5/10` — быстрый ориентир)
+
 1. **Продолжение замеров на реальных задачах (`ezh` + `pi` / `opencode`)**
    - Первый прогон на `llama-server` (`Qwen4-35B-A3B`, `-c 65536`) выполнен — см. [2026-12-24-ezh-pi-real-task.md](./benchmarks/2026-12-24-ezh-pi-real-task.md). Дальше: прогнать серию реальных рабочих задач через [bench-ezh-pi.py](./configs/bench-ezh-pi.py) и сравнить ключевые пресеты (`Strata`, `llama-server` `Qwen4-35B-A3B` с/без `enable_thinking`, `Muse-Glimmer-1.5-30B UD-Q6_K_XL + DFlash-2`, `Gemma 4 26B/31B + MTP`).
    - Фиксировать: wall-clock, `pp`/`tg t/s`, cache hit rate, число `tool errors`, поведение на `80–95%` от `n_ctx` (проверка раннего `eval = 1 token / 0.00 ms` / `preserving reasoning`), потребление памяти и `vm.swapusage`.
