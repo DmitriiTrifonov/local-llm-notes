@@ -29,8 +29,8 @@ usage() {
   ./configs/llm-ctl.sh status [PORT]
 
 Targets:
-  qwen4 | qwen4-low | qwen4-low-preserve | qwen4-nothink | qwen4-thinkingless | muse-q6 | muse-q4 | gemma4-26b-mtp | gemma4-31b-mtp   (ARG = CTX, default: 65536)
-  strata                                               (ARG = CONFIG_JSON)
+  qwen4 | qwen4-low | qwen4-low-preserve | qwen4-nothink | qwen4-thinkingless | muse-q6 | muse-q4 | gemma4-26b-mtp | gemma4-31b-mtp | gpt-oss-20b   (ARG = CTX, default: 65536)
+  strata | strata-gyro-s                               (ARG = CONFIG_JSON)
   mlx                                                  (ARG = CACHE_SIZE, default: 2)
 
 Примеры:
@@ -65,9 +65,16 @@ build_cmd() {
   local port="$2"
   local arg="${3:-}"
   case "$target" in
-    qwen4|qwen4-low|qwen4-low-preserve|qwen4-nothink|qwen4-thinkingless|muse-q6|muse-q4|gemma4-26b-mtp|gemma4-31b-mtp)
+    qwen4|qwen4-low|qwen4-low-preserve|qwen4-nothink|qwen4-thinkingless|muse-q6|muse-q4|gemma4-26b-mtp|gemma4-31b-mtp|gpt-oss-20b)
       local ctx="${arg:-65536}"
       echo "$SCRIPT_DIR/serve-llama-preset.sh" "$target" "$port" "$ctx"
+      ;;
+    strata-gyro-s)
+      if [ -n "$arg" ]; then
+        echo "$SCRIPT_DIR/serve-strata-gyro-s.sh" "$port" "$arg"
+      else
+        echo "$SCRIPT_DIR/serve-strata-gyro-s.sh" "$port"
+      fi
       ;;
     strata)
       if [ -n "$arg" ]; then

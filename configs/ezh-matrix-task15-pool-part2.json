@@ -1,0 +1,88 @@
+{
+  "topic": "ezh-task15-model-pool-part2",
+  "repo": "$HOME/Developer/ezh",
+  "port": 8080,
+  "timeout_s": 1800,
+  "manage_server": true,
+  "stop_server_after": true,
+  "keep_agents": false,
+  "configs": [
+    {
+      "id": "gpt-oss-20b-pi-rpc",
+      "kind": "rpc",
+      "command": [
+        "pi",
+        "--no-session",
+        "--offline",
+        "--provider",
+        "local",
+        "--model",
+        "muse-glimmer-1.5-30b-q4"
+      ],
+      "permissions": "auto",
+      "server_target": "gpt-oss-20b",
+      "server_arg": "65536",
+      "setup_commands": []
+    },
+    {
+      "id": "gemma4-31b-mtp-pi-rpc",
+      "kind": "rpc",
+      "command": [
+        "pi",
+        "--no-session",
+        "--offline",
+        "--provider",
+        "local",
+        "--model",
+        "gemma-4-26b-a4b-mtp"
+      ],
+      "permissions": "auto",
+      "server_target": "gemma4-31b-mtp",
+      "server_arg": "65536",
+      "setup_commands": []
+    },
+    {
+      "id": "muse-q4-pi-rpc",
+      "kind": "rpc",
+      "command": [
+        "pi",
+        "--no-session",
+        "--offline",
+        "--provider",
+        "local",
+        "--model",
+        "muse-glimmer-1.5-30b-q4"
+      ],
+      "permissions": "auto",
+      "server_target": "muse-q4",
+      "server_arg": "65536",
+      "setup_commands": []
+    },
+    {
+      "id": "gyro-s-pi-rpc",
+      "kind": "rpc",
+      "command": [
+        "pi",
+        "--no-session",
+        "--offline",
+        "--provider",
+        "local",
+        "--model",
+        "muse-glimmer-1.5-30b-q4"
+      ],
+      "permissions": "auto",
+      "server_target": "strata-gyro-s",
+      "server_arg": "",
+      "setup_commands": []
+    }
+  ],
+  "tasks": [
+    {
+      "id": "15-tile-shortcuts",
+      "prompt": "Read docs/tasks/15-tile-shortcuts.md and AGENTS.md. First write a concise checklist (5-15 lines: files to edit, exact change, tests) to .plan.md in the worktree root (do not commit .plan.md) and update it as you go. Implement the smallest clean, complete version of task 15 inside this worktree, add unit tests, and run `go test ./...`. Remove .plan.md and commit your changes on this worktree branch when done (never commit or push to `main` or `master`).",
+      "verify_cmd": "go test ./...",
+      "verify_timeout_s": 240,
+      "timeout_s": 1800
+    }
+  ]
+}

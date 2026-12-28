@@ -12,9 +12,15 @@ tags: [benchmark, ezh, pi-rpc, opencode-acp, qwen4, strata, thinkingless, reason
 
 | Серия / Конфиг | Движок | Окно `pi` | `.plan.md` | Таймаут | Wall (s) | Вердикт (`go test ./...`) | Коммит | In / Out / Cached | Swap Δ (MB) |
 | --- | --- | :---: | :---: | ---: | ---: | :---: | :---: | ---: | ---: |
+| **`strata-128k-low-pi-rpc`** | `Strata 128K` (`pi --thinking low`) | **`128K`** | **да** | `1800s` | **`836.5`** (`13m 57s`) | **`PASS`** | *коммит есть* (`+355/-18`) | **`108K / 46.8K / 4.05M`** | **`-360.0`** |
 | **`strata-128k-pi-rpc`** | `Strata 128K` | **`128K`** | **да** | `1800s` | **`1002.1`** (`16m 42s`) | **`PASS`** | **`35fb6c1`** | **`128K / 58.4K / 3.41M`** | **`+14.1`** |
 | **`qwen4-low-preserve-pi-rpc`** | `llama-server` (`low`, `budget 4096`, preserve) | `64K` | **да** | `1800s` | **`1136.8`** (`18m 57s`) | **`PASS`** | **`0edb0ba`** | **`153K / 40.2K / 2.59M`** | **`+52.7`** |
 | **`qwen4-thinkingless-pi-rpc`** | `llama-server` (`Thinkingless Q4_K_M`, WSP) | `64K` | **да** | `1800s` | `1784.4` (`29m 44s`) | **`PASS`** | **`9f150bb`** | `283K / 60.3K / 4.20M` | `+95.6` |
+| `gyro-s-pi-rpc` | `Strata` SSD (`58.5 GB`, `64K`) | `64K` | да | `1800s` | `1812.1` *(timeout)* | `ERROR` *(тесты `RC=0`, `7` файлов, `+197/-9`)* | — | `157K / 34.9K / 2.80M` | **`-1 714.9`** |
+| `gemma4-26b-mtp-pi-rpc` | `llama-server` | `64K` | да | `1800s` | `1688.8` | `NO_DIFF` *(текстовая петля `terminal.go`, `8` компактов)* | — | `438K / 36.7K / 1.53M` | `-86.5` |
+| `gpt-oss-20b-pi-rpc` | `llama-server` (`MXFP4`) | `64K` | да | `1800s` | `327.7` | `ERROR` *(`peg-native` Harmony parser)* | — | `76K / 12.9K / 1.87M` | `0.0` |
+| `gemma4-31b-mtp-pi-rpc` | `llama-server` (dense + MTP) | `64K` | да | `1800s` | `1812.5` *(timeout)* | `ERROR` *(`0` файлов, `6.2K` out)* | — | `190K / 6.2K / 0.79M` | **`+3 445.5`** |
+| `muse-q4-pi-rpc` | `llama-server` (dense + DFlash-2) | `64K` | да | `1800s` | `721.0` *(killed)* | `ERROR` *(дефолтный `xhigh` шаблон)* | — | — | `-160.0` |
 | `qwen4-pi-rpc` (baseline) | `llama-server` | `64K` | да | `1800s` | `1811.2` *(timeout)* | `ERROR` *(тесты `RC=0`, нет `tile_shortcuts_test.go`)* | — | `207K / 42.7K / 2.63M` | `-72.0` |
 | `strata-pi-rpc` | `Strata 128K` | `64K` | да | `1800s` | `1811.1` *(timeout)* | `ERROR` *(тесты `RC=0`, с `toolwindows_test.go`)* | — | `389K / 61.7K / 3.57M` | `+1 027.6` |
 | `qwen4-thinkingless-pi-rpc` | `llama-server` | `64K` | нет | `1800s` | `1811.1` *(timeout)* | `ERROR` *(`RC=1`: 2 своих теста)* | — | `286K / 59.0K / 3.55M` | `-160.0` |

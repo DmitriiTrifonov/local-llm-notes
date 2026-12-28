@@ -1,0 +1,679 @@
+connected to pi --mode rpc --no-session --offline --provider local --model gemma-4-26b-a4b-mtp
+model: Gemma 4 26B A4B MTP (local) (local/gemma-4-26b-a4b-mtp) · effort: off
+worktree: /Users/comanche_ak/.ezh/state/worktrees/bench-ezh-task15-model-pool-part2/exp-ezh-task15-model-pool-part2-gemma4-31b-mtp-pi-rpc__15-tile-shortcuts (branch exp/ezh-task15-model-pool-part2/gemma4-31b-mtp-pi-rpc__15-tile-shortcuts)
+permissions: auto
+you: Read docs/tasks/15-tile-shortcuts.md and AGENTS.md. First write a concise checklist (5-15 lines: files to edit, exact change, tests) to .plan.md in the worktree root (do not commit .plan.md) and update it as you go. Implement the smallest clean, complete version of task 15 inside this worktree, add unit tests, and run `go test ./...`. Remove .plan.md and commit your changes on this worktree branch when done (never commit or push to `main` or `master`).
+thinking: Okay, I will start by reading `docs/tasks/15-tile-shortcuts.md` and `AGENTS.md` to understand the requirements for task 15.
+tool: read docs/tasks/15-tile-shortcuts.md [running]
+tool: read completed (2ms)
+thinking: Now I will read `AGENTS.md`.
+
+tool: read AGENTS.md [running]
+tool: read completed (1ms)
+thinking: The goal is to implement `Space 1..9` keybindings to toggle/focus tool windows.
+
+The mappings suggested are:
+1. Project
+2. Structure (might be unimplemented)
+3. Problems
+4. Git
+5. Commit
+6. Debug
+7. Tests (might be unimplemented)
+8. Database
+9. Chat/Terminal
+
+Behavior:
+- Hidden -> Open and Focus
+- Visible but unfocused -> Focus
+- Focused -> Hide/Collapse
+
+I need to:
+1.  Find where keybindings are defined (likely `internal/vim` and `internal/select` or a common keymap definition).
+2.  Find the logic for opening/focusing/hiding tiles.
+3.  Implement the `Space 1..9` handlers.
+4.  Update `F1` quick reference and `:help`.
+5.  Update `Find Action` (`Space a`).
+6.  Add tests.
+
+Let's start by exploring the codebase to find where keybindings are defined. I'll check `internal/vim` and `internal/select`.
+
+tool: bash ls -R internal/vim internal/select [running]
+tool: bash failed (5ms)
+  ls: internal/select: No such file or directory
+thinking: Wait, `internal/select` doesn't exist? `AGENTS.md` mentioned `vim` and `select` keymaps. Let me check the project structure again.
+
+
+tool: bash find internal -maxdepth 1 [running]
+tool: bash completed (7ms)
+thinking: Ah, `internal/keymap` might be where common keybindings are defined. Let's check that.
+
+
+tool: bash ls -R internal/keymap [running]
+tool: bash completed (4ms)
+thinking: That's not much. Let's look at `internal/vim/keymap.go`.
+
+
+tool: read internal/vim/keymap.go [running]
+tool: read completed (1ms)
+thinking: I see `internal/vim/vim.go` and `internal/vim/select.go` are likely where the key handlers are. Let's check `internal/vim/vim.go`.
+
+
+tool: read internal/vim/vim.go [running]
+tool: read completed (1ms)
+thinking: In `internal/vim/vim.go`, the `Feed` method calls `v.parse(v.pending)` and then `v.exec(c)`.
+
+The `parse` method doesn't seem to handle `Space` keys explicitly, it just sees them as characters if they aren't in `vimActions`.
+
+Actually, `vimActions` contains keys like `i`, `a`, `o`, etc. If a key is not in `vimActions` and not a motion, `parse` returns `bad`.
+
+Wait, `Space` is handled by `keyRune` as `' '`.
+
+Let's check `internal/vim/select.go`.
+
+
+
+tool: read internal/vim/select.go [running]
+tool: read completed (1ms)
+thinking: Both `Vim` and `Select` keymaps use `common.record` and then `parse` and `exec`.
+
+The keybindings I need to implement are `Space 1..9`.
+
+In `Vim.parse`, `keys[i]` is checked. If it's not a motion or a known action, it's considered `bad`.
+
+I should probably add a check for `<Space>` in both `Vim.parse` and `Select.parse`.
+
+Wait, if I want these to be "Core" level keybindings that work in both `vim` and `select` keymaps, maybe I should add them to `common`? But `common` doesn't have a `parse` or `exec`.
+
+Actually, `Vim` and `Select` both have `Feed` which does `v.pending = append(v.pending, key)` and then `v.parse(v.pending)`.
+
+The `Space 1..9` shortcuts are more like "IDE" commands than "Editor" commands.
+
+Let's see how other IDE-like shortcuts are implemented. `Space e` / `Space b` etc. are mentioned in `AGENTS.md` under M11.
+
+I'll search for `Space e` in the codebase.
+
+
+
+tool: bash rg "Space e" . [running]
+tool: bash completed (21ms)
+thinking: Okay, I see `Space e` is used in `internal/core/help.go` and `internal/core/palette.go`.
+
+But where is the actual key handling for `Space e`? It's not in `internal/vim/vim.go` or `internal/vim/select.go` (I checked them and they don't seem to have `Space e`).
+
+Wait, let me re-read `internal/vim/vim.go`.
+
+I searched for `Space e` in the codebase using `rg`, but I didn't see any code that *handles* the key sequence `<Space>e`.
+
+Maybe it's handled in `internal/client` or `internal/server`?
+
+Actually, `Vim.Feed` calls `v.parse(v.pending)`.
+
+If `keys[0]` is `<Space>`, it's not in `vimActions` and not a motion.
+
+Wait, I might have missed something in `internal/vim/vim.go`. Let me look at it again.
+
+```go
+	if (visual && visualActions[k]) || (!visual && vimActions[k]) {
+		c.key = k
+		if k == "r" {
+			if i+1 >= len(keys) {
+				return c, more
+			}
+			i++
+			if c.arg = keyRune(keys[i]); c.arg == 0 {
+				return c, bad
+			}
+		}
+		return finish(i + 1)
+	}
+```
+
+`vimActions` doesn't have `<Space>`.
+
+Let me check `internal/client` or where the keys are actually fed to the keymap.
+
+Wait, maybe they are handled in `internal/vim/vim.go` but I missed them? No, I read the whole file.
+
+Let me search for "Space" in `internal/vim`.
+
+
+
+tool: bash rg "Space" internal/vim [running]
+tool: bash completed (8ms)
+thinking: Still nothing. How is `Space e` implemented then?
+
+Let's look at `internal/core/project_test.go` since it mentioned `Space e`.
+
+
+
+tool: read internal/core/project_test.go [running]
+tool: read completed (1ms)
+thinking: Wait, look at `TestProjectTreeOpensFilesAndDirectories`:
+```go
+	keys(c, " e")
+	if !c.projectOpen() || !c.projectFocused() {
+		t.Fatal("Space e did not focus the project tile")
+	}
+```
+And `keys(c, " e")` is used. `keys` is a helper function in `internal/core` tests. Let's find where `keys` is defined. It's probably in `internal/core/core_test.go` or similar.
+
+Actually, let's look at `internal/core/core.go` (if it exists) or where `Core` is defined.
+
+Wait, the tests are calling `keys(c, " e")`. Let's see what `keys` does.
+tool: bash grep -r "func keys(" internal/core [running]
+tool: bash completed (12ms)
+thinking: Let's read `internal/core/core_test.go`.
+
+tool: read internal/core/core_test.go [running]
+tool: read completed (1ms)
+thinking: Okay, I see that `keys(c, " e")` calls `c.Key(k)` for each key in `vim.Keys(" e")`.
+
+`vim.Keys(" e")` returns `["<Space>", "e"]`.
+
+So `c.Key("<Space>")` is called, then `c.Key("e")`.
+
+Let's look at `internal/core/core.go` to see how `c.Key` is handled.
+
+
+tool: read internal/core/core.go [running]
+tool: read completed (1ms)
+compact: started (threshold)
+compact: done (49,907 -> 24,289 tokens)
+thinking: Okay, look at `Core.Key` (around line 345):
+```go
+	if (k == " " || k == "<Space>") && c.km.Mode() == vim.Normal && !c.km.Pending() {
+		c.leader = true
+		c.info("leader: Space search · a actions · e project · i agents · d definition · h hover · p problems · o outline · s symbols")
+		return
+	}
+```
+It sets `c.leader = true`. Then if the next key is pressed:
+```go
+	if c.leader {
+		c.leader = false
+		c.leaderKey(k)
+		return
+	}
+```
+It calls `c.leaderKey(k)`. Let's find `leaderKey` in `internal/core/core.go`.
+
+
+tool: bash grep -n "func (c *Core) leaderKey" internal/core/core.go [running]
+tool: bash failed (5ms)
+  (no output)
+thinking: Wait, I must have missed it. Let me search for `leaderKey` in the whole `internal/core` directory.
+
+
+
+tool: bash rg "func .*leaderKey" internal/core [running]
+tool: bash completed (13ms)
+thinking: Aha! It's in `internal/core/project.go`. Let's read that file.
+
+
+
+tool: read internal/core/project.go [running]
+tool: read completed (1ms)
+thinking: Okay, `leaderKey` is in `internal/core/project.go` (lines 583-628). It handles keys after `Space`.
+
+Now I need to implement `Space 1..9`.
+
+Wait, if the user presses `Space` then `1`, `leaderKey("1")` will be called.
+
+According to the task specification:
+- 1: Project
+- 2: Structure (Outline)
+- 3: Debug
+- 4: Git
+- 5: Commit
+- 6: Chat
+- 7: Problems
+- 8: Database
+- 9: Terminal
+
+Behavior:
+- Open and focus if hidden.
+- Focus if visible but unfocused.
+- Hide/collapse if already focused.
+
+This is exactly what `toggleProject()` does:
+```go
+func (c *Core) toggleProject() {
+	if c.projectOpen() {
+		if c.projectFocused() {
+			c.collapseTerminal(projectPanelID)
+		} else {
+			c.FocusTerminal(projectPanelID)
+		}
+		return
+	}
+	c.showProjectPanel()
+}
+```
+
+I should probably create a generic `togglePanel(id string)` helper since many panels share this behavior.
+
+Let's see how other panels are toggled.
+- Project: `toggleProject()`
+- Debug: `toggleDebugPanel()` (not in `project.go`)
+- Problems: `openProblems()` (not in `project.go`)
+
+Let's find `toggleDebugPanel`.
+
+
+
+
+tool: bash rg "func .*toggleDebugPanel" . [running]
+tool: bash completed (30ms)
+thinking: Let's read `internal/core/debug.go`.
+tool: read internal/core/debug.go [running]
+tool: read completed (1ms)
+compact: started (threshold)
+compact: done (49,300 -> 19,841 tokens)
+thinking: `toggleDebugPanel` in `internal/core/debug.go` (lines 720-731) is also identical in behavior to `toggleProject`.
+
+Now let's find where other panels are.
+- Structure (Outline): `documentSymbols()`?
+- Git: `:tile git`?
+- Commit: `:tile commit`?
+- Chat: `:tile chat`?
+- Problems: `openProblems()`?
+- Database: `:tile db`?
+- Terminal: `:tile terminal`?
+
+Wait, the task says:
+- 1: Project
+- 2: Structure (Outline)
+- 3: Debug
+- 4: Git
+- 5: Commit
+- 6: Chat
+- 7: Problems
+- 8: Database
+- 9: Terminal
+
+Let's check `internal/core/core.go` for panel IDs.
+I saw `projectPanelID = "project"` and `debugPanelID` probably exists.
+
+Let's search for `panel` and `id` in `internal/core/core.go`.
+tool: bash rg "id: .*panel" internal/core/core.go [running]
+tool: bash failed (17ms)
+  (no output)
+thinking: Maybe I should look for `showPanel`.
+
+tool: bash rg "showPanel" internal/core/core.go [running]
+tool: bash failed (5ms)
+  (no output)
+thinking: Wait, `showProjectPanel` calls `c.showPanel`. Let's find `showPanel` definition.
+
+tool: bash rg "func (c *Core) showPanel" internal/core/core.go [running]
+tool: bash failed (6ms)
+  (no output)
+thinking: Where is `showPanel`? Maybe in `internal/core/terminal.go`? (I didn't see `terminal.go` in my first `ls` but let me check `internal/core` files).
+
+
+tool: bash ls internal/core [running]
+tool: bash completed (4ms)
+thinking: It's probably in `internal/core/terminal.go`. Let's read it.
+
+
+tool: read internal/core/terminal.go [running]
+tool: read completed (2ms)
+thinking: Okay, I see `terminalState` and `panelKind`.
+I also see `showPanel(state terminalState)`.
+
+Let's implement a `togglePanel(id string)` method in `Core`. I'll put it in `internal/core/terminal.go`.
+
+Wait, if I want to implement `Space 1..9`, I need to map these numbers to panel IDs.
+
+The panel IDs are:
+- Project: `projectPanelID = "project"` (in `internal/core/project.go`)
+- Debug: `debugPanelID = "debug"` (presumably, let me check `internal/core/debug.go`)
+- Git: `gitPanelID = "git"` (presumably)
+- Commit: `commitPanelID = "commit"` (presumably)
+- Problems: `problemsPanelID = "problems"` (presumably)
+- DB: `dbPanelID = "db"` (presumably)
+- Test: `testPanelID = "test"` (presumably)
+
+Let's verify the panel IDs.
+I'll check `internal/core/terminal.go` again. It has `reopenCollapsed`.
+
+```go
+func (c *Core) reopenCollapsed(id string) {
+	switch id {
+	case projectPanelID:
+		c.showProjectPanel()
+	case debugPanelID:
+		c.showDebugPanel(true)
+	case gitPanelID:
+		if c.git.view.kind != gitViewNone {
+			c.showGitPanel(true)
+		}
+	case problemsPanelID:
+		c.showProblemsPanel()
+	case commitPanelID:
+		if c.git.commit.active {
+			c.showCommitPanel(true)
+		}
+	case testPanelID:
+		c.showTestPanel(true)
+	case dbPanelID:
+		c.showDBPanel(true)
+	default:
+		c.agentReq = &AgentRequest{Action: AgentShow, ID: id}
+	}
+}
+```
+
+I need to find where these `*PanelID` constants are defined.
+Searching for `PanelID` in `internal/core`.
+
+
+tool: bash rg "PanelID =" internal/core [running]
+tool: bash completed (20ms)
+thinking: Okay, we have:
+- `projectPanelID = "project"`
+- `debugPanelID = "debug"`
+- `gitPanelID = "git"`
+- `commitPanelID = "commit"`
+- `problemsPanelID = "problems"`
+- `testPanelID = "tests"` (Note: it's "tests" not "test")
+- `dbPanelID = "db"`
+
+Now I need to map `Space 1..9`.
+The specification says:
+1: Project
+2: Structure (Outline)
+3: Debug
+4: Git
+5: Commit
+6: Chat
+7: Problems
+8: Database
+9: Terminal
+
+Wait, "Structure (Outline)" - what is the panel ID for that?
+In `internal/core/core.go`, there is `documentSymbols()`. Does it open a panel?
+
+Let's look at `internal/core/core.go` again for `documentSymbols`.
+
+
+
+tool: bash rg "func (c *Core) documentSymbols" internal/core/core.go [running]
+tool: bash failed (16ms)
+  (no output)
+thinking: Maybe it's in another file.
+
+
+
+tool: bash rg "func (c *Core) documentSymbols" internal/core [running]
+tool: bash failed (15ms)
+  (no output)
+thinking: Wait, in `internal/core/project.go` `leaderKey` has:
+```go
+	case "o", "O", "щ", "Щ":
+		c.documentSymbols()
+```
+Wait, if it's not in `internal/core/core.go` or anywhere else... oh, maybe I missed it.
+Let me grep for `documentSymbols` in `internal/core`.
+
+
+
+tool: bash rg "documentSymbols" internal/core [running]
+tool: bash completed (10ms)
+thinking: It's in `internal/core/lsp.go`. Let's read it.
+
+
+
+tool: read internal/core/lsp.go [running]
+tool: read completed (1ms)
+compact: started (threshold)
+compact: done (51,824 -> 16,509 tokens)
+thinking: Okay, `documentSymbols()` just queues an LSP request. It doesn't open a panel.
+Wait, if it doesn't open a panel, where are the symbols displayed?
+`ShowSymbols` does:
+```go
+func (c *Core) ShowSymbols(title string, symbols []SymbolChoice) {
+    // ...
+	c.palette = paletteState{kind: paletteLocations, width: 72, title: " " + title + " "}
+    // ...
+}
+```
+It uses the palette!
+
+So for `Space 2` (Structure/Outline), it should trigger `documentSymbols()`.
+
+Now let's define the mapping.
+1: Project (`projectPanelID`)
+2: Structure (`c.documentSymbols()`)
+3: Debug (`debugPanelID`)
+4: Git (`gitPanelID`)
+5: Commit (`commitPanelID`)
+6: Chat (`chatPanelID` - I need to check if there is one)
+7: Problems (`problemsPanelID`)
+8: Database (`dbPanelID`)
+9: Terminal (Maybe a default terminal? Or `panelTerminal`?)
+
+Let's check `chatPanelID`.
+Search for `chatPanelID` in `internal/core`.
+
+
+
+
+tool: bash rg "chatPanelID" internal/core [running]
+tool: bash failed (9ms)
+  (no output)
+thinking: Maybe it's just called `chat`?
+Looking at `internal/core/terminal.go` again:
+```go
+const (
+	panelTerminal panelKind = iota
+	panelProject
+	panelDebug
+	panelGit
+	panelChat
+	panelProblems
+	panelCommit
+	panelTest
+	panelDB
+)
+```
+And `reopenCollapsed` uses `AgentShow` for things that aren't explicitly handled.
+For Chat, maybe it's `chatPanelID` but defined somewhere else?
+Wait, `internal/core/terminal.go` doesn't have `chatPanelID`.
+Let's check `internal/core/core.go` or other files.
+
+Wait, `internal/core/terminal.go` had `reopenCollapsed`.
+```go
+	default:
+		c.agentReq = &AgentRequest{Action: AgentShow, ID: id}
+```
+Chat is an agent.
+
+If I want to toggle Chat, I might need to know which chat agent is active.
+But maybe there's a default one?
+
+Let's look at `internal/core/core.go` for anything related to "chat".
+`core.chat` is a `chatState`.
+Wait, `core.chat` is `chatState` in `internal/core/core.go`.
+Let's see `chatState` definition.
+
+
+
+
+tool: bash rg "type chatState struct" internal/core/core.go [running]
+tool: bash failed (5ms)
+  (no output)
+thinking: Maybe it's in `internal/core/chat.go`? (if it exists)
+Let's see files in `internal/core`.
+
+
+
+
+
+tool: bash ls internal/core [running]
+tool: bash completed (4ms)
+thinking: Okay, `internal/core/chat.go` exists. Let's read it.
+
+
+
+
+tool: read internal/core/chat.go [running]
+tool: read completed (1ms)
+thinking: I see `ShowChat(id, title string, lines []string, busy bool, status string)`.
+It takes an `id`.
+The `Core` struct has `chat chatState`.
+And `c.chat.id` is the current active chat.
+
+If we want to "toggle" chat, we probably want to show the last active chat or some default.
+But the specification says `Space 6: Chat`.
+If there's an active chat, focus it. If it's focused, hide it.
+
+Wait, `internal/core/terminal.go` has `showPanel(state terminalState)`.
+If I use `showPanel` with `kind: panelChat`, it should work.
+But `ShowChat` is the one that actually sets up the `chatState`.
+
+Actually, if `c.chat.id != ""` then we have a chat.
+We can then call `showPanel(terminalState{id: c.chat.id, title: c.chat.title, kind: panelChat})`.
+
+What about `Space 9: Terminal`?
+Maybe it should open a terminal agent? Or focus the last one?
+Usually "Terminal" in an IDE means a built-in terminal.
+In `ezh`, agents are terminals.
+
+Let's implement `togglePanel(id string)` in `internal/core/terminal.go`.
+Wait, if I have `togglePanel(id string)`, I can use it for Project, Debug, Git, etc.
+
+```go
+func (c *Core) togglePanel(id string) {
+	if c.terminal.id == id {
+		c.collapseTerminal(id)
+		return
+	}
+	c.reopenCollapsed(id)
+}
+```
+
+Wait, `reopenCollapsed` calls `showPanel` (via `showProjectPanel`, `showDebugPanel`, etc.).
+Let's check `showProjectPanel`. It's in `internal/core/project.go`.
+
+```go
+func (c *Core) showProjectPanel() {
+	c.showPanel(terminalState{id: projectPanelID, title: "Project", kind: panelProject})
+}
+```
+
+So `togglePanel` can be implemented.
+
+Now for the mappings:
+1: Project -> `c.togglePanel(projectPanelID)`
+2: Structure -> `c.documentSymbols()`
+3: Debug -> `c.togglePanel(debugPanelID)`
+4: Git -> `c.togglePanel(gitPanelID)`
+5: Commit -> `c.togglePanel(commitPanelID)`
+6: Chat -> `c.togglePanel(c.chat.id)` (if not empty)
+7: Problems -> `c.togglePanel(problemsPanelID)`
+8: Database -> `c.togglePanel(dbPanelID)`
+9: Terminal -> `c.togglePanel(c.terminal.id)` (maybe the last terminal?)
+
+Actually, for `Space 9`, maybe we want a specific "Terminal" panel if one exists?
+Let's see what `panelTerminal` is.
+In `internal/core/terminal.go`, `panelTerminal` is a kind.
+
+If I want to focus the current terminal:
+`c.togglePanel(c.terminal.id)`
+
+Let's implement `togglePanel` in `internal/core/terminal.go`.
+
+Wait, I should check where to put `togglePanel`. `internal/core/terminal.go` seems appropriate since it deals with panels.
+
+Let's check `internal/core/terminal.go` again.
+tool: read internal/core/terminal.go [running]
+tool: read completed (1ms)
+compact: started (threshold)
+compact: done (53,389 -> 18,736 tokens)
+thinking: I'll implement `togglePanel(id string)` in `internal/core/terminal.go`.
+
+```go
+// togglePanel focuses a panel if it's visible but not focused, opens it if it's collapsed,
+// and collapses it if it's currently focused.
+func (c *Core) togglePanel(id string) {
+	if id == "" {
+		return
+	}
+	if c.terminal.id == id {
+		c.collapseTerminal(id)
+		return
+	}
+	if c.terminalIndex(id) >= 0 {
+		c.FocusTerminal(id)
+		return
+	}
+	c.reopenCollapsed(id)
+}
+```
+
+Wait, `reopenCollapsed` calls `showProjectPanel`, etc., which calls `showPanel`, which focuses the panel.
+So this logic seems correct.
+
+Now I need to add this to `internal/core/terminal.go`.
+
+And then update the keymaps.
+
+Wait, `internal/core/terminal.go` already has `reopenCollapsed`.
+If `id` is not in `c.terminals`, `reopenCollapsed` will check if it's one of the known panel IDs.
+
+Let's check `reopenCollapsed` again.
+```go
+func (c *Core) reopenCollapsed(id string) {
+	switch id {
+	case projectPanelID:
+		c.showProjectPanel()
+	case debugPanelID:
+		c.showDebugPanel(true)
+	case gitPanelID:
+		if c.git.view.kind != gitViewNone {
+			c.showGitPanel(true)
+		}
+	case problemsPanelID:
+		c.showProblemsPanel()
+	case commitPanelID:
+		if c.git.commit.active {
+			c.showCommitPanel(true)
+		}
+	case testPanelID:
+		c.showTestPanel(true)
+	case dbPanelID:
+		c.showDBPanel(true)
+	default:
+		c.agentReq = &AgentRequest{Action: AgentShow, ID: id}
+	}
+}
+```
+
+If `id` is `projectPanelID`, it calls `showProjectPanel()`, which calls `showPanel(terminalState{id: projectPanelID, ...})`.
+`showPanel` sets `c.terminal = state`. So it focuses.
+
+What if the panel was not collapsed but just not visible (e.g. never opened)?
+`reopenCollapsed` still works for `projectPanelID`, etc. because they are handled explicitly.
+For `AgentShow`, the server will probably show it.
+
+One detail: `Space 2: Structure`.
+`c.documentSymbols()` is what we want.
+`internal/core/lsp.go` has `documentSymbols()`.
+
+Wait, `documentSymbols()` in `internal/core/lsp.go` probably opens the locations palette.
+Let's check `internal/core/lsp.go`.
+
+tool: read internal/core/lsp.go [running]
+tool: read completed (1ms)
+thinking: `c.documentSymbols()` just calls `requestLSP(LSPDocumentSymbols)`.
+And `ShowSymbols` will eventually be called by the server, which sets `c.palette = paletteState{kind: paletteLocations, ...}`.
+So it opens the locations palette. This matches the requirement "Structure: open the locations palette with symbols".
+
+Now I will:
+1. Implement `togglePanel` in `internal/core/terminal.go`.
+2. Update `internal/vim/vim.go` and `internal/vim/select.go` to map `Space 1..9`.
+
+Wait, I should check if `togglePanel` should be public. `internal/core` is used by `internal/vim`?
+

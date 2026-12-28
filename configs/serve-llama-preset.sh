@@ -12,6 +12,7 @@
 #   muse-q4        — Muse-Glimmer-1.5-30B UD-Q4_K_XL + DFlash-2 (~18 GiB RSS, запас под 64K)
 #   gemma4-26b-mtp — Gemma 4 26B-A4B-it UD-Q4_K_XL + MTP (лёгкий RSS, до ~95-101 t/s)
 #   gemma4-31b-mtp — Gemma 4 31B-it UD-Q4_K_XL + MTP (dense, 13/16, 1 err в pi)
+#   gpt-oss-20b    — gpt-oss-20b MXFP4 (11.3 GiB, 15/16, быстрый MoE)
 set -euo pipefail
 
 PRESET="${1:-qwen4}"
@@ -77,9 +78,12 @@ case "$PRESET" in
     DRAFT_PATH="$(latest_file "$HF_HUB/models--unsloth--gemma-4-31B-it-GGUF/snapshots/*/mtp-gemma-4-31B-it.gguf")"
     EXTRA_ARGS+=(--no-mmproj --model-draft "$DRAFT_PATH" --spec-type draft-mtp -ngld 999)
     ;;
+  gpt-oss-20b)
+    MODEL_PATH="$(latest_file "$HF_HUB/models--ggml-org--gpt-oss-20b-GGUF/snapshots/*/gpt-oss-20b-MXFP4.gguf")"
+    ;;
   *)
     echo "Неизвестный пресет: $PRESET" >&2
-    echo "Доступные: qwen4 | qwen4-low | qwen4-low-preserve | qwen4-nothink | qwen4-thinkingless | muse-q6 | muse-q4 | gemma4-26b-mtp | gemma4-31b-mtp" >&2
+    echo "Доступные: qwen4 | qwen4-low | qwen4-low-preserve | qwen4-nothink | qwen4-thinkingless | muse-q6 | muse-q4 | gemma4-26b-mtp | gemma4-31b-mtp | gpt-oss-20b" >&2
     exit 1
     ;;
 esac
@@ -96,4 +100,4 @@ exec llama-server \
   -ctk q8_0 \
   -ctv q8_0 \
   --metrics \
-  "${EXTRA_ARGS[@]}"
+  ${EXTRA_ARGS[@]+"${EXTRA_ARGS[@]}"}

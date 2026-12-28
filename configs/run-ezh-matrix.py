@@ -196,7 +196,10 @@ def capture_git_diff_stat(worktree: Path, base_ref: str) -> tuple[str, bool]:
             ["git", "rev-list", "--count", f"{base_ref}..HEAD"], cwd=worktree, timeout=15
         )
         diff_out = proc.stdout.strip()
-        status_out = untracked.stdout.strip()
+        status_lines = [
+            ln for ln in untracked.stdout.splitlines() if ln.strip() and not ln.strip().endswith(".plan.md")
+        ]
+        status_out = "\n".join(status_lines)
         ahead_n = 0
         if ahead.returncode == 0 and ahead.stdout.strip().isdigit():
             ahead_n = int(ahead.stdout.strip())
