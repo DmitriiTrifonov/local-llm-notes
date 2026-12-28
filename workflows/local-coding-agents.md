@@ -58,6 +58,17 @@ sysctl vm.swapusage
 #     "off": "off", "minimal": null, "low": "low",
 #     "medium": null, "high": "high", "xhigh": "xhigh", "max": null
 #   }
+#
+# Для Muse-Glimmer-1.5-30B (дефолт шаблона: xhigh=512; есть low=8, medium=32, high=256, xhigh=512):
+#   "compat": {
+#     "supportsReasoningEffort": true,
+#     "thinkingFormat": "chat-template",
+#     "chatTemplateKwargs": { "reasoning_effort": { "$var": "thinking.effort", "omitWhenOff": true } }
+#   },
+#   "thinkingLevelMap": {
+#     "off": "low", "minimal": null, "low": "low",
+#     "medium": "medium", "high": "high", "xhigh": "xhigh", "max": null
+#   }
 ```
 
 ## 4. Подключение `opencode` (`v2.6.4`)
