@@ -1,0 +1,2024 @@
+connected to pi --mode rpc --no-session --offline --provider local --model qwen4-35b-a3b-128k
+model: Qwen4 35B A3B 128K (local) (local/qwen4-35b-a3b-128k) · effort: high
+worktree: /Users/comanche_ak/.ezh/state/worktrees/bench-ezh-task16-ud35-128k/exp-ezh-task16-ud35-128k-qwen4-ud35-128k-low-preserve-pi-rpc__16-general-diff-view (branch exp/ezh-task16-ud35-128k/qwen4-ud35-128k-low-preserve-pi-rpc__16-general-diff-view)
+permissions: auto
+you: Read docs/tasks/16-general-diff-view.md and AGENTS.md. First write a concise checklist (5-15 lines: files to edit, exact change, tests) to .plan.md in the worktree root (do not commit .plan.md) and update it as you go. Implement task 16 inside this worktree following existing repo conventions, add focused tests, and run `go test ./...`. Remove .plan.md and commit your changes on this worktree branch when done (never commit or push to `main` or `master`).
+thinking: Let's start by reading the task file and AGENTS.md first.
+tool: read /Users/comanche_ak/.ezh/state/worktrees/bench-ezh-task16-ud35-128k/exp-ezh-ta... [running]
+tool: bash cd /Users/comanche_ak/.ezh/state/worktrees/bench-ezh-task16-ud35-128k/exp-ezh... [running]
+tool: read failed (3ms)
+  ENOENT: no such file or directory, access '/Users/comanche_ak/.ezh/state/worktrees/bench-ezh-task16-ud35-128k/exp-ezh-task16-ud35-128k-low-preserve-pi-rpc__16-general-diff-view/docs/tasks/16-general-diff-view.md'
+tool: bash failed (4ms)
+  /bin/bash: line 0: cd: /Users/comanche_ak/.ezh/state/worktrees/bench-ezh-task16-ud35-128k/exp-ezh-task16-ud35-128k-low-preserve-pi-rpc__16-general-diff-view: No such file or directory
+thinking: The cwd doesn't exist? Let me check the environment.
+tool: bash pwd; ls; echo ---; ls /Users/comanche_ak/.ezh/state/worktrees/ 2>/dev/null | ... [running]
+tool: bash completed (8ms)
+thinking: The current directory exists, but the read tool failed — probably due to a difference in path resolution. In fact, pwd is showing that path. The read failed with ENOENT for the task file. Maybe the file doesn't exist. Let me check docs/tasks.
+tool: bash ls docs/tasks/ | head -50; git branch --show-current; git log --oneline -3 [running]
+tool: bash completed (15ms)
+tool: read docs/tasks/16-general-diff-view.md [running]
+tool: read completed (1ms)
+thinking: Let me look into the relevant code: internal/core/review.go, internal/core/git_ui.go, merge, and how commands are registered.
+tool: bash ls internal/core/ internal/merge/; wc -l internal/core/review.go internal/cor... [running]
+tool: bash completed (7ms)
+tool: read internal/core/review.go [running]
+tool: read completed (1ms)
+thinking: Let's take a look at git_ui.go and merge.go, and how the commands are structured. Also, the diff computation (diffLines) and changesetHunk. Let's look at the important parts. This is a big task. Let's check what already exists: does the `:diff` command already exist? I'll try grepping.
+tool: bash grep -rn "diffthis\|:diff\b\|\"diff\"" internal/ cmd/ --include=*.go | grep -... [running]
+tool: bash completed (72ms)
+tool: read internal/core/git.go [running]
+tool: read internal/core/changeset.go [running]
+tool: read completed (1ms)
+tool: read completed (1ms)
+thinking: Let me take a closer look at git_ui.go, especially openGitDiff and the side-by-side rendering, and check the docs/git.md and ARCHITECTURE docs. Also, check how the `:diff` command can be routed (the command dispatch inside core). Let me look at how the git diff view is rendered, and whether a side-by-side toggle already exists.
+tool: bash grep -n "sideBySide\|side-by-side\|unified\|toggle" internal/core/git_ui.go |... [running]
+tool: bash completed (9ms)
+thinking: Let me look at the git diff request flow: how `openGitDiff` and `SetGitDiffText` work, and how the server runs git diff. Also check the existing `:diff` handling in `internal/core/agent.go:108` and `help.go`. Furthermore, look at `merge.go` to avoid logic duplication, and also check the Core's command dispatch (the handling of `:` commands).
+tool: bash grep -n "case \"" internal/core/core.go | head -5; grep -n "func (c \*Core) c... [running]
+tool: bash failed (26ms)
+  326:	case "<F5>":
+tool: bash grep -rn "case \"git\"" internal/core/*.go internal/server/*.go | grep -v _te... [running]
+tool: bash completed (41ms)
+tool: read internal/core/core.go [running]
+tool: read completed (1ms)
+thinking: Let me look at the beginning part of the command function, understand the dispatch, and check openGitDiff / SetGitDiffText / the git diff flow. Also, let me check docs/git.md and the architecture docs.
+tool: bash grep -n "func (c \*Core)" internal/core/core.go | sed -n '1,40p'; echo ---; l... [running]
+tool: bash completed (11ms)
+tool: read internal/core/core.go [running]
+tool: read internal/core/git_ui.go [running]
+tool: read completed (1ms)
+tool: read completed (1ms)
+thinking: OK, now I understand the structure. Let me think about the design of the `:diff` feature.
+
+Key acceptance criteria:
+1. `:diff <fileA> <fileB>` opens a navigable diff view (unified and side-by-side).
+2. `:diff <refA> <refB>` compares two git branches/commits.
+3. Comparing an unsaved/conflicting buffer with disk works without losing changes.
+4. Hunk navigation `]h`/`[h` and close `q`/`Esc` work consistently.
+5. Tests cover the diff model, conflict comparison, and rendering. `make check` and gofmt pass.
+
+Existing infrastructure:
+- `unifiedDiff(oldText, newText string) []string` in review.go computes a unified diff with LCS (O(n*m) memory — capped at 1M cells).
+- The changeset review state in review.go/changeset.go has hunks, ]h/[h navigation via `selectHunk`.
+- The git tile has `SetGitDiffText` for the unified text.
+- Git requests go through `core.GitRequest` and are handled in `internal/server/git.go`.
+
+Design decision: keep it simpler — implement a new `diff` state in core, either as a reviewState with a new kind, or as a new dedicated state. The task says to reuse/generalize the rendering and hunk navigation from review.go/git_ui.go, avoid duplication with review.go and merge, and compute the diff off the core goroutine when calling git or reading large files.
+
+Plan:
+- Add `internal/core/diff.go` with a `diffState` that reuses the `reviewState`-like machinery. The simplest and most robust approach: generalize the review state with a new kind `reviewDiff` that reuses `ReviewKey`/`renderReview` etc. Actually, changeset review already does ]h/[h via changesetKey. Maybe we can add a `reviewDiff` kind that uses similar keys (q/Esc to close, ]h/[h, j/k scroll, `d` to toggle unified/side-by-side?).
+
+Hmm, side-by-side view: is there existing side-by-side rendering? Let me grep for it… "sideBySide" wasn't found. So we need to implement side-by-side rendering. Zero allocation: render from precomputed lines. We could precompute both unified and side-by-side line arrays when the diff is computed, and toggle just picks which slice to render. But "zero allocation in steady state" — rendering only allocates when data changes, that's fine.
+
+Actually more simply: keep two line slices in the diff state: `lines` (unified) and `sideLines` (side-by-side), plus hunks for both? Hunk navigation could work on the unified line indices. To keep it manageable, compute the diff once, build both views, and store hunk ranges for each view.
+
+Simplification: store the diff ops (kind+line), build display lines per view. For hunk navigation, use the hunk header line in the unified view. In the side-by-side view, we can still navigate to the same hunk (mapping to side-by-side line numbers). Let me think about how changeset.go builds hunks: `hunkRanges(ops)` returns changesetHunk with opStart etc. Let me read the relevant part of changeset.go and the diffOp type.
+
+Let me read around lines 300–400 and 700–760 of changeset.go.
+tool: read internal/core/changeset.go [running]
+tool: read internal/core/changeset.go [running]
+tool: read completed (1ms)
+tool: read completed (2ms)
+thinking: Now I have a good grasp of the overall picture. Next, I'll also check the following:
+1. How git requests are defined (`core.GitRequest`, kinds) — internal/core/git.go.
+2. How the server handles GitRequest in internal/server/git.go — to add ref comparison (git diff refA refB).
+3. docs/git.md and the relevant sections of ARCHITECTURE.md.
+4. How the review rendering is integrated into render.go (renderReview is called when review.kind != none).
+5. Where `]h`/`[h` are used — changesetKey handles "]" and "[". The task specifies `]h`/`[h` for hunk jumping. In the changeset review, "]" alone works. In the diff view, I'll support "]" / "[" and possibly "]h". Hmm, "]" alone would be a jump; "h" after "]"... let's keep it simple: support "]" and "[" like the changeset review does.
+
+Let me check the GitRequest kind and the server's git.go.
+tool: bash grep -n "GitRequest\|GitKind\|Git[A-Z][a-z]* GitRequest\|Kind " internal/core... [running]
+tool: bash completed (7ms)
+thinking: Next, check the handling of GitDiff in internal/server/git.go, and check internal/git/diff.go.
+tool: read internal/git/diff.go [running]
+tool: bash grep -n "GitDiff\|GitShow\|SetGitDiffText\|SetGitShow" internal/server/*.go [running]
+tool: read completed (1ms)
+tool: bash completed (16ms)
+thinking: Alright, let me check internal/server/git.go to understand how GitRequest is handled and how to add a new request type (e.g., GitDiffRef). I'll also check docs/git.md and the related sections of ARCHITECTURE.md. Additionally, I'll check how the review state is rendered and integrated in render.go, as well as the places where keys are routed to ReviewKey (Key dispatch in core.go).
+tool: bash sed -n '100,200p' internal/server/git.go; echo ===; grep -n "ReviewKey\|revie... [running]
+tool: bash completed (24ms)
+thinking: Let's check how review is rendered in render.go, how keys are dispatched when review is active (Key function in core.go), and further the git docs. Also, check whether `:diffthis` exists somewhere.
+
+Given the scale, I need to design the implementation. Let's think about scope management:
+
+Acceptance criteria:
+1. `:diff <fileA> <fileB>` — compares two files on disk (relative paths resolved against project root/cwd), opens a navigable diff view with unified and side-by-side toggle.
+2. `:diff <refA> <refB>` — compares two git refs. Needs async git invocation: new GitRequest kind `GitDiffRef` with RefA/RefB and optional path. Server runs `git diff refA refB` (via internal/git — add a method like `DiffRefs(ctx, refA, refB, path)` that returns text). Core fills the view via `SetDiffRefText(title, lines)`.
+3. `:diffthis` — compares active buffer (unsaved contents) with the file on disk. Can be done synchronously inside core: read disk file (may be large — task says compute diff off core goroutine for large files, but for simplicity and testability, read disk and diff inside core… hmm, "compute diff off core goroutine when invoking git or reading large files from disk". For buffer-vs-disk, we can do it synchronously inside core like the changeset review does (lineDiff is O(n*m) LCS, potentially heavy). But changeset review runs on core. For consistency, and to avoid the complexity of async plumbing for the file case, maybe run `:diff fileA fileB` through the server's git worker too? But then tests need the server… core tests drive Core directly.
+
+Simpler approach consistent with the repo: core computes file diffs synchronously using existing `lineDiff`/`hunkRanges` (same as changeset review, which is also core-side). For git ref diff, add a GitRequest kind that the server runs off-core and returns lines via `SetGitDiffRefText`.
+
+Actually wait — how do core tests test async git requests? They drive core directly and set state via SetGit* methods. That works.
+
+Design:
+
+New file `internal/core/diff.go`:
+
+- `diffViewState` struct? Or reuse reviewState? Reusing reviewState seems attractive: review.go's renderReview draws `c.review.lines` with +/-/@@ coloring, ReviewKey handles scrolling, changesetKey handles ]h/[h. Task says reuse/generalize review rendering and hunk navigation and avoid duplication.
+
+Plan: add a new review kind `reviewDiff`. When review.kind == reviewDiff:
+- keys: q/Esc close, ]/[ hunk nav (reuse selectHunk), j/k/PgUp/PgDn scroll, `d` toggle unified/side-by-side, maybe `r` refresh/reload.
+- Rendering: reuse renderReview; add side-by-side support.
+
+Side-by-side rendering: store `sideLines []string` (each line is left+right concatenated? or two separate arrays?). Zero-alloc rendering: precompute display strings. Simplest: precompute `c.review.sideLines` where each entry is "left | right" formatted to width. Toggle `c.review.sideBySide bool`; renderReview picks lines = unified or side. Hunk navigation: hunks' dispStart/dispEnd refer to unified display. For side view, need a mapping. Alternative: store hunk display range per view. Can compute both line arrays and both hunk disp ranges at build time.
+
+Simpler: keep a single `lines []string` for active view, and on toggle rebuild lines from stored ops. Store `ops []diffOp` in review state? Memory-wise fine. Actually let me restructure: reviewState already has `lines` and `hunks []changesetHunk` with dispStart/dispEnd. Add fields:
+
+```go
+ops      []diffOp // stored diff for view rebuild
+side     bool     // side-by-side mode
+sideLines []string
+hunkAtSide []... 
+```
+
+Hmm, this is getting complex. Cleaner alternative: build a dedicated `diffState` in a new file with its own rendering? That duplicates review rendering.
+
+Let me look at how renderReview is called and whether review occupies the whole editor area. renderReview fills the grid. Key dispatch: core.go's Key() probably routes to ReviewKey when review is active. Let's check core.go lines 283-360.
+
+Also let's check render.go to see where renderReview is invoked, and check docs/git.md.
+
+Actually let me reconsider: given the constraints of this benchmark environment (this is a "low effort preserved" experiment), the pragmatic approach is a focused implementation:
+
+1. `internal/core/diff.go`:
+   - `func (c *Core) diffCommand(arg string)` parses `:diff`:
+     - `:diffthis` or `:diff` with 0 args? Task: `:diffthis` compares active buffer with the file on disk. Also `:diff` with 1 arg could compare file vs disk? Keep it: `:diffthis` compares buffer vs disk (or buffer vs git HEAD if no disk file? keep disk-only, fail if no path).
+     - `:diff <a> <b>`: if both are files (exist on disk) → file diff. If they look like git refs and inside repo → ref diff via git request. Ambiguity: if both exist as files, treat as files; else if inside git repo, try refs; else fail.
+   - File diff: read both files (core side; large files risk but acceptable — same as changeset), compute `lineDiff`, build hunks, open review with kind reviewDiff.
+   - Buffer vs disk (`:diffthis`): use `c.doc.buf` text vs disk content via `os.ReadFile(doc.Path)`; must not lose changes — read-only.
+   - Ref diff: `c.git.req = &GitRequest{Kind: GitDiffRef, ...}` with fields RefA, RefB, Path; set review state as pending? Simpler: reuse the git tile? Task asks for `:diff [refA] [refB]` comparing refs — show in the same diff view. Make review kind reviewDiff with title "a..b", request git, and when the response arrives the server calls `c.SetDiffRefLines(title, lines)` which fills review lines. But review key handling while waiting… keep simple: show "loading" lines? Actually the git response is async; core can show a placeholder. Hmm, but if not a repo, fail.
+
+   Wait — simpler: for refs, we can reuse the existing git diff tile view (SetGitDiffText shows raw unified text in the git tile). `:diff refA refB` → open git tile with raw diff text. That gives clean branch comparison, navigable by scrolling in git tile. But the acceptance criteria says "hunk navigation and close work consistently" — probably for the whole feature. Raw unified text in git tile has no hunk nav.
+
+   Let me think about what's testable and consistent: implement reviewDiff with hunk nav for file/buffer diffs, and also route ref diffs through review: server computes `git diff refA refB -- path` text, parses it into diffOps (kind/line) via git.ParseDiff or simple line parsing, and calls core method `SetDiffRefOps(title, ops)` which builds the same display. Actually parsing unified diff text into ops is easy: lines starting with +/-/space, skip @@ headers… but we want our own @@ hunk headers for nav. Can parse hunks from @@ lines.
+
+   Even simpler: server runs `git diff refA refB` and passes the raw text; core stores lines and renders in the same review view (coloring +/-/@@). Hunk nav: hunks are derivable from the lines themselves (lines starting with "@@"). We could compute hunks from display lines generically: scan lines for "@@" prefix. That works for both ops-built display and raw git output!
+
+   Oh, nice simplification: in reviewDiff, don't rely on changesetHunk's dispStart/dispEnd from ops, instead compute hunks directly from the lines: any line starting with "@@" starts a hunk; dispEnd = next @@ or end. Then `]`/`[` jumps to next/prev @@ line. This is consistent across file diffs (build lines with @@ hunk headers like changeset does: "@@ hunk N/M @@") and raw git diffs (git's own @@ lines).
+
+   And side-by-side: precompute sideLines from ops (for file/buffer diffs). For ref diffs from raw text, side-by-side can be built by pairing consecutive - and + lines. Hmm, to keep scope manageable: build side view from ops in all cases. For ref diffs, convert raw unified text to ops in core: parse lines: kind = first char if +/-/space, text = rest; skip "\ No newline"; @@ lines become hunk header lines in display. So core method `applyDiffLines(title string, lines []string)`.
+
+   Let me define display building from ops (reuse changeset-style):
+   - Header line: "@@ a vs b @@"
+   - For each hunk: "@@ hunk i/n @@" followed by op lines with marker prefix.
+   
+   For ref diffs from git output: keep git's own @@ lines as hunk starts (no synthetic header). Hunks computed from "@@" prefix lines.
+
+2. Side-by-side toggle key `d`? But `d` might conflict… in reviewDiff kind, handle keys ourselves in changesetKey-like function `diffKey`. Keys:
+   - q/Q/Esc: close (review = reviewState{})
+   - ] or ]h: next hunk; [ or [h: prev hunk. Note: `]h` means pressing ] then h. changesetKey handles "]" alone. For `]h` support, we'd need to remember the pending `]`. Hmm — task says "]h/[h jump between hunks". In changeset review, "]" alone works. For diff view, support "]" and "[" alone, and also "]h"/"[h" via a small pending-prefix flag (diffPending byte). Let's implement pending prefix: on "]", set pending=']'… actually simpler: treat "]" as immediate jump, and if next key is 'h'… that would double-jump. Use pending: on "]" set pending=true and return; on "h" if pending==']' jump. But bare "]" should also jump for consistency with changeset… changeset review jumps on bare "]". Make bare "]" jump immediately, and also accept "]h"? Can't do both without ambiguity. Decision: "]" jumps immediately (consistent with changeset review and git tile?). Let me check git tile's hunk nav keys. git_ui.go's gitTileKey — let me check.
+
+Let me check what keys the git tile uses for hunk nav.
+tool: bash sed -n '762,880p' internal/core/git_ui.go [running]
+tool: bash completed (4ms)
+thinking: Next, I'll check the Key dispatch in core.go for when review is active, and the call to renderReview in render.go. Also, I'll check docs/git.md and the review section of ARCHITECTURE.md. Furthermore, I'll check review_test.go for the testing conventions.
+tool: bash sed -n '283,330p' internal/core/core.go; echo ===; grep -n "renderReview\|rev... [running]
+tool: bash completed (9ms)
+thinking: Interesting — `c.bracketDir` exists! Let me check how `]h`/`[h` is currently being handled (bracketDir suggests that `]` sets a pending direction, and then `h` jumps). Let me grep for bracketDir.
+tool: bash grep -rn "bracketDir" internal/core/*.go | grep -v _test; echo ===; grep -n "... [running]
+tool: bash completed (18ms)
+thinking: The core's Key() doesn't route to ReviewKey? Let me check where ReviewKey gets called from within core (probably via the server's api.go Key method, and core.Key for review?). I'll search for callers of "ReviewKey(".
+tool: bash grep -rn "ReviewKey(\|ReviewMouse(" internal/ --include=*.go | grep -v _test;... [running]
+tool: bash completed (37ms)
+thinking: I see, `]h` in the editor context jumps between git hunks via bracketDir + jumpHunk. In the review view, keys are routed through the server's `ReviewKey`. So how does the client send keys during review? In api.go's Key handler, if a review is active, it calls ReviewKey. So for the new reviewDiff kind, ReviewKey needs to dispatch to diffKey, similar to changesetKey.
+
+Next, let me check docs/git.md and the relevant sections of ARCHITECTURE.md, and also review_test.go for testing conventions. I'll also check how core tests are set up (test_ui.go, core_test.go helpers).
+tool: bash grep -n "diff\|review" docs/git.md | head -30; echo ===; grep -n "review\|Rev... [running]
+tool: bash completed (8ms)
+thinking: Alright, let's check review_test.go to understand the testing conventions, and also take a look at the test helpers (newTestCore, etc.).
+tool: bash sed -n '1,80p' internal/core/review_test.go; echo ===; grep -n "func newTest\... [running]
+tool: bash completed (12ms)
+thinking: Let's check the newCore helper (probably in core_test.go) and test_ui_test.go. Also, let's check how the server's git.go loadDiff works, and how the review's key routing works in server/api.go (around lines 340–350). Furthermore, let's also check `gitSigns` and `jumpHunk`.
+tool: bash grep -n "func newCore\|func keys\|func text(\|func readFile" internal/core/*_... [running]
+tool: bash completed (14ms)
+thinking: Now I have a good grasp of the overall picture. Let me check the newCore helper and git_test.go in core_test.go to see how the git repository tests are structured (whether there's a helper that creates a git repository).
+tool: bash sed -n '1,60p' internal/core/core_test.go; echo ===; grep -n "git\b\|initGit\... [running]
+tool: bash completed (16ms)
+thinking: The core tests use a fake git status (setTestGit) and don't use an actual git repository. Is there an actual git repository test somewhere? Let me check for git init in internal/server/git_test.go.
+tool: bash grep -rn "git init\|initRepo\|GitInit" internal/server/git_test.go internal/g... [running]
+tool: bash completed (10ms)
+thinking: Alright. Now I have enough info to design. Let me also check how the server handles GitRequest (the runGit loop) — where the case statements are, and how errors are reported, plus how `TakeGitRequest` works, and whether there's a way for core to know that a request was consumed. Also, I'll check the `git.root` setting in core (when does it get set?).
+
+Let me check the beginning of internal/server/git.go (the runGitRequest function) and where git.root gets set in core.
+tool: bash sed -n '1,100p' internal/server/git.go; echo ===; grep -n "git.root =" intern... [running]
+tool: bash completed (12ms)
+thinking: Okay, I now have enough understanding to write the plan. Design decisions:
+
+**Scope of implementation** (keeping it focused, following existing conventions):
+
+1. New file `internal/core/diff.go`:
+   - `:diff` command parsing (`diffCommand(arg)`), registered in the `exec` switch in core.go.
+   - `:diffthis` command: compares the active buffer against the file on disk (read-only, no changes). Registered as `diffthis`.
+   - `:diff <a> <b>`:
+     - If both paths exist as files (resolving relative paths against the project root / directory of the current document) → file-vs-file diff, computed synchronously with `lineDiff` (reusing changeset.go's LCS — no duplication).
+     - Otherwise, if inside a git repo → treat as refs and issue a `GitDiffRef` request (async, executed by the server).
+   - New review kind `reviewDiff` in reviewState: title, lines (unified view), sideLines (side-by-side view), hunks computed from the "@@" header lines, selected hunk, `side bool` toggle.
+   - Keys (via ReviewKey dispatch → `diffKey`): q/Q/Esc to close, `]`/`[` (and `]h`/`[h`? — changeset uses bare `]`/`[`; support bare `]`/`[` and also `]h`/`[h` via a pending bracket? To keep it simple and consistent: bare `]`/`[` jumps, and additionally support `]h`/`[h` via a small pending flag `diffBracket`. Hmm — actually the editor's bracketDir mechanism handles `]c` for git hunks. In the review view, ReviewKey receives raw keys. The task explicitly says "]h/[h jump between hunks". Implement pending: on `]` set pending=1 and don't jump yet? But then bare `]` wouldn't jump… changeset review jumps on bare `]`. Decision: on `]` jump immediately, and if the next key is `h`, it's ignored (consumed as no-op? no — `h` would fall through to default no-op anyway). Wait, but then `]h` would jump once (on `]`) and `h` would do nothing. That satisfies "]h jumps between hunks" (one jump per `]h`). Hmm, but the user might expect `]h` = one jump. Bare `]` = one jump. Both work, `h` is a no-op. This is acceptable and simple. Actually, to be more faithful, use a pending flag: `]` sets pending and jumps? No. Keep it simple: `]`/`[` jump immediately; `h` after is harmless. Document in help/options.
+   - `d` toggles unified/side-by-side. Wait, in changesetKey `d` is… not used. In reviewDiff, `d` toggles the view. Also support `u` for unified? Just the `d` toggle.
+   - j/k/PgUp/PgDn to scroll (reuse reviewTextRows).
+   - `y`/`n`? Not applicable — the diff view is read-only. Don't return accept/reject.
+   - Rendering: extend renderReview to handle reviewDiff: choose lines or sideLines based on `side`; color lines; highlight the selected hunk header. Footer options: "q close · ]/[ hunk · d view".
+   - ActiveReview: for reviewDiff, return something like "diff:"+title so the server knows a review is active (keys get routed). Check server api.go behavior — `ActiveReview` returns (string, bool); decision is only used for accept/reject. For reviewDiff, ReviewKey always returns ReviewNone, so no problem. But note: `internal/server/api.go:188` and session.go check `ActiveReview()` to block certain actions (e.g., closing tabs?). Let me check what those do… line 188: `if _, active := c.ActiveReview(); !active { ... }`. Need to check the context. Also reviews.go uses ActiveReview for the Claude bridge. For safety, returning ("diff:"+title, true) seems reasonable — it means "a review is open".
+
+2. Side-by-side rendering: build from ops. For file diffs we have ops from lineDiff. For ref diffs (git text), the server passes raw unified lines; the core can parse them into ops: lines starting with "+"/"-"/" " become ops; "@@" lines are kept as header lines in the display; "\ No newline" is skipped. Then build both views from the same structure:
+   - Unified view lines: for each hunk: "@@ hunk i/n @@" header? For git diffs, keep git's own @@ lines. Simpler unified approach: for each hunk, emit a header line "@@ hunk i/n @@" (same as changeset), followed by the op lines. For git text diffs, the "@@" lines from git themselves serve as hunk boundaries — but mixing them gets complex.
+
+   Decision: normalize everything to ops + hunk headers. For git ref diffs, the server parses the raw text into ops (kind, text), skipping @@/diff/index/---/+++ lines… but then we lose the line numbers from the @@ headers. We could keep them as hunk section text. Hmm, simpler: server converts git output to `[]core.DiffLine`? proto changes… Actually, the server just needs to call a core method with the raw text and the core parses it. Parsing unified diff text in the core is easy and testable:
+
+   ```go
+   func parseUnifiedDiff(text string) (ops []diffOp, headers []string)
+   ```
+   Hmm. Let me simplify further:
+
+   For ref diffs, keep git's raw lines as the unified view's lines (like SetGitDiffText does today), and compute hunks from the "@@" prefix. Side-by-side for ref diffs: build by pairing runs of '-'/'+' lines… that's real work. Alternative: for ref diffs, also convert to ops: iterate lines; "+"/"-"/" " prefix → op; "@@" line → start a new hunk, save the header text as the hunk's display header; skip other lines (diff --git, index, ---, +++, \). Then build both views uniformly with hunkRanges(ops) and a header line "@@ hunk i/n @@ <git header>".
+
+   This gives consistent hunk navigation and side-by-side for all diff sources.
+
+3. Side-by-side line format: each display line = left text + separator + right text, truncated to the grid width at render time (g.Text handles width). Pre-compute the full string once (allocation at build time is fine). Format: `old | new`? Use "│" separator? For zero-allocation rendering, g.Text(line) truncates. Build like: left padded? Padding requires knowing the width… don't pad; just concatenate left + "  │  " + right? Without padding, columns won't align. Common approach: pad left to max left width (computed at build time, capped at some max like 200 chars). Compute maxLeft = max display width of left lines (capped at, say, 120), pad each left with spaces. Use ui.TextWidth? That's for rendering; for building, use rune count or utf8.RuneCountInString. Keep it simple: pad with `strings.Repeat(" ", n)` — allocation at build time is fine.
+
+   Side-by-side line for each op:
+   - ' ': both columns have the line
+   - '-': left = "-"+line? Or just the line in the left column, right is empty
+   - '+': left is empty, right = "+"+line?
+   Convention: prefix markers are omitted in side-by-side; color conveys it. Render: left column shows '-' lines in red, right column shows '+' lines in green. But renderReview colors by line prefix. In side-by-side, we need per-side coloring. Store sideLines as strings but render with a marker: e.g., prefix each side-by-side line with a kind byte? Simplest: store `sideLines []string` where each string starts with a marker character that renderReview interprets: ' ' context, '-' deletion-only, '+' addition-only, '@' hunk header. Then rendering splits: first char is the marker, rest is the padded "left│right". Hmm, but unified lines also use +/- prefixes.
+
+   Cleaner: add to reviewState: `sideLines []string` and `sideKinds []byte`? Or encode kinds in the first rune. Let's do this: sideLines[i] = string(kind) + paddedLeft + "│" + right, where kind is one of ' ', '-', '+', '@'. renderReview for side view: for each visible line, take the marker, draw the left part (columns 0..split) in one color, the separator, and the right part in another color. Split position: we need the pad width. Store `sideSplit int` (pad width + 1). Rendering: g.Text(0, y, split-1, left, stLeft); g.Text(split, y, ..., "│", stSep); g.Text(split+1, ..., right, stRight). But g.Text writes as much as fits in width — need to limit width. g.Text(x, y, w, s, st) probably draws up to w columns. Let me check the ui.Grid.Text signature.
+
+   Actually, simpler and safer: pre-compute the full side-by-side line string (left padded + "│" + right), and render it with a single g.Text call, coloring the whole line by kind (context = normal, '-' = reddish? but the line contains both sides…). Hmm, in side-by-side, a '-' op line only has content on the left, '+' only on the right, ' ' on both. So coloring the whole line by kind works: '-' lines are red (content is only on the left anyway), '+' lines are green (content only on the right), context is normal. Hunk headers are blue.
+
+   So sideLines[i] is a fully formatted string, and the kind is derivable from the first character if we keep the marker? If we drop the marker, we can't color. Keep the marker as the first character of the stored string, and rendering strips it: draw the substring after the marker. Or store two parallel slices. Store `sideLines []sideLine`? reviewState is a value struct; a slice of structs is fine:
+
+   Actually, the simplest with minimal changes: store `side []string` where each entry is "marker rest". renderReview's side mode: for each line, marker := line[0], text := line[1:]; color by marker; g.Text(0, y, g.W, text, st).
+
+   Wait, but the unified view's lines already have markers as the first character ("+"/"-"/" "). The side view can reuse the same convention: line[0] is the marker, the rest is "left│right". And hunk headers "@@ ..." are marker '@'. Unified hunk header lines start with "@@" and are colored blue via HasPrefix "@@". Consistent!
+
+   So: `sideLines` entries: for op ' ': " " + line (same as unified, but no need for two columns since both sides are equal)… wait, context lines in side-by-side show the same text in both columns. That's redundant but standard (like vimdiff). Show in both columns? vimdiff shows context on both sides. Let's do this: ' ' → " " + line + pad? Just " "+line on the left, right empty? Looks weird. Standard unified-style side-by-side (like `git diff --stat`? no). Let's do vimdiff-style: context line shows text in both columns: " " + pad(line) + "│" + line? Doubles the width. Hmm.
+
+   Alternative simpler side-by-side: only show changed regions: '-' lines on the left, '+' lines on the right, paired; context lines shown once spanning…
+
+   Let's not overthink. Decision: side-by-side shows each diff op as:
+   - ' ': marker ' ', text = line in the left column, right column empty (context shown once, like a gutter). Hmm, but then it's basically the same as unified.
+
+   Okay, the real vimdiff behavior: all lines appear in both panes, aligned. Let's do that: every op produces a line with left and right columns:
+   - ' ': left=line, right=line
+   - '-': left="-line"? no marker… left=line, right=""
+   - '+': left="", right=line
+   Coloring by kind as above. For context lines, duplicating the text in both columns is vimdiff's behavior and looks correct.
+
+   Padding: padWidth = max width of the left column across all lines, capped at 100 runes; lines longer than the cap get truncated at render time by g.W anyway. Actually, if left exceeds the cap, alignment breaks for long lines — acceptable; cap at say 200.
+
+   Hmm wait — do we really need side-by-side? Acceptance criteria: "opens a navigable diff view (unified and side-by-side)" and "toggle unified vs side-by-side view". Yes, needed.
+
+4. `:diffthis`: buffer vs disk. If doc.Path == "" → fail "no file". Read the disk file; if it doesn't exist → diff against "" (all additions). Use the current buffer text (including unsaved changes) — read-only, doesn't lose changes. Also handle conflict state: works fine.
+
+5. Git ref diff:
+   - Add `GitDiffRef` to GitRequestKind; add `RefA`, `RefB` fields to GitRequest.
+   - Add `DiffRefs(ctx, refA, refB, path)` to internal/git: `git diff --no-color --no-ext-diff -U3 refA refB -- path` (if path is empty, no --). Return the text.
+   - Server: `case core.GitDiffRef:` run DiffRefs, split into lines, call `c.SetDiffRefText(title, lines)`.
+   - Core's `SetDiffRefText(title string, lines []string)`: parse into ops, build the review diff state (kind reviewDiff), show it. If there are no changes → show "(no changes)"? For refs, empty diff → info "no changes" and don't open. Hmm, but async: the review isn't open yet; the server calls SetDiffRefText, which opens the review. If empty, just c.info("refs are identical")? Let's do this: if no ops, close/don't open and info. But core opened a "loading" state when issuing the request? Simpler: when issuing a ref request, don't open the review; show an info "diffing refA refB…". When the result arrives, open the review view. If not a git repo → fail immediately.
+
+   Edge case: `:diff` with one ref and no second: `:diff <ref>` → compare worktree vs ref? The task says "default to worktree vs HEAD, or current branch vs base". `:diff` with no args → if in a repo: worktree vs HEAD (DiffHead) for the current file? That's what :git diff does. Hmm, the task's command list:
+   - `:diff <fileA> <fileB>` files
+   - `:diff [refA] [refB]` refs, defaults to worktree vs HEAD or current branch vs base
+   - `:diffthis` buffer vs disk
+
+   So `:diff` with no args → worktree vs HEAD (for the active file if in a repo, otherwise fail). `:diff <one>` → ambiguous: could be a file (vs disk? vs HEAD?) or a ref vs HEAD. Let's define:
+   - 0 args: if doc.Path is in the repo → ref diff HEAD vs worktree for that file (i.e., GitDiffRef with RefA="HEAD", RefB="worktree"?) hmm. Simpler: 0 args → GitDiffRef{RefA: "HEAD"} meaning HEAD vs worktree. Actually, we already have GitDiff with DiffHead mode that shows raw text in the git tile. To avoid duplication: 0 args → reuse openGitDiff(false, "")? That shows raw text in the git tile, no hunk nav. But the acceptance criteria want consistent hunk nav… The acceptance criteria list doesn't explicitly require 0-arg behavior. Let's implement 0 args as HEAD vs worktree via the new ref mechanism (RefB empty = worktree): title "HEAD vs worktree".
+
+   - 1 arg: if the arg is an existing file path → compare the file against its… hmm. Or a ref vs HEAD. Definition: 1 arg: if the file exists → compare the file against the version on disk? It is on disk. Compare the active buffer? No, that's diffthis. Let's do this: 1 arg = ref, compared against HEAD (or worktree if no HEAD). If the arg is an existing file path and doc.Path != "" → file vs active buffer? That's confusing. Keep it: 1 arg → ref vs HEAD; if the path exists as a file and is inside the repo → also allow as a ref-like path? git diff HEAD -- path works with paths. Hmm.
+
+   Simplify to reduce ambiguity:
+   - `:diff` (0 args): HEAD vs worktree (async ref diff, RefA="HEAD", RefB="").
+   - `:diff <a>`: if a is an existing file → file vs active buffer? No… the task says `:diff [refA] [refB]` — both optional, defaults to worktree vs HEAD. So `:diff <a>` = a vs worktree? Or a vs HEAD? "Default to worktree vs HEAD, or current branch vs base" — for `:diff a`, compare a against the worktree? Let's define: `:diff <ref>` compares ref vs worktree (RefA=ref, RefB=""). If ref doesn't exist as a git ref → git error surfaces.
+   - `:diff <a> <b>`: if both exist as files on disk → file diff; otherwise ref diff a vs b.
+   - `:diffthis`: buffer vs disk.
+
+   That's clean.
+
+6. Also "allow opening from the Git tile (e.g., right-click a branch → Compare with current) and from the Project tree" — this is in Scope but not in the acceptance criteria. To keep scope limited, maybe add a branch context menu item "Compare with current" → `:diff <branch>` (branch vs worktree? or vs HEAD?). Let me check the items in openGitBranchContext… this adds surface area
+tool: bash grep -n "func (g \*Grid) Text\|func (g \*Grid) Fill\|func TextWidth" internal... [running]
+tool: bash completed (12ms)
+thinking: Alright. Next, I'll check the branch context menu (openGitBranchContext, gitBranchContextAction) and add "Compare with current". Also, I'll check the context items in the project tree. Let's take a look at those functions.
+tool: bash sed -n '539,640p' internal/core/git_ui.go; echo ===; grep -n "paletteItem{" i... [running]
+tool: bash completed (9ms)
+thinking: Let's check the gitMenu* action constants and how the palette actions are dispatched (the paletteKey / action switch).
+tool: bash grep -rn "gitMenuCheckout\|gitMenuMerge\b" internal/core/*.go | grep -v _test... [running]
+tool: bash completed (23ms)
+thinking: Where are the gitMenu constants defined? Let me grep for them.
+tool: bash grep -rn "gitMenuCheckout =" internal/core/; grep -rn "gitMenu" internal/core... [running]
+tool: bash completed (19ms)
+thinking: Okay. The branch context menu item "Compare with current" can be added with a new action constant. Let me check the gitMenu constants around line 529 of git_ui.go.
+
+Next, the project tree — "from the Project tree". Let me check the project context menu (paletteProject / paletteContext). This might be scope creep. The acceptance criteria don't mention it. The Scope says "allow opening from the Git tile (e.g., right-click branch → Compare with current) and from the Project tree". I'll add the branch context menu item ("Compare with current" → diff branch vs current branch/HEAD... "Compare with current" probably means comparing the branch with the currently checked-out branch/working tree). And for the project tree, I'll check what kind of context actions exist there.
+
+Let me take a look at the project context menu.
+tool: bash sed -n '525,540p' internal/core/git_ui.go; echo ===; grep -n "paletteContext\... [running]
+tool: bash completed (7ms)
+thinking: The project tree context is a general-purpose context menu (openContext). To add "Compare with saved file" to the project tree, we need to identify where the project file's context menu is (paletteProject?). Let me quickly check what paletteProject is and whether there's a right-click menu for project files. Actually, to keep the scope narrow, I'll implement the following:
+
+- Git tile branch context: "Compare with current" (comparing branch with HEAD / current branch) — small scale.
+- Project tree: skip it, or add ":diffthis"? Hmm, the scope says "from the Project tree". Let me check whether the project tree has a right-click menu with per-file actions.
+tool: bash grep -n "paletteProject\b" internal/core/*.go | grep -v _test | head; grep -n... [running]
+tool: bash completed (13ms)
+thinking: Let me look at the project tree's context menu and check what items are there (palette.go:382 and project.go:397-430).
+tool: bash sed -n '380,430p' internal/core/project.go; sed -n '378,395p' internal/core/p... [running]
+tool: bash completed (6ms)
+thinking: Now I've grasped the overall picture. The project context menu has per-file actions, and I can add "Diff with saved file" (diffthis-style: compare the buffer with the file on disk) — this fits "from the project tree". Let me look for projectActionOpen etc. and projectContextAction.
+
+Alright, let me write the plan. First, I'll create .plan.md.
+
+## Implementation Plan
+
+**Files to edit/create:**
+
+1. `internal/core/diff.go` (new):
+   - `diffCommand(arg string)` — parses `:diff`:
+     - 2 arguments: both are files that exist on disk (resolve relative paths based on the project root or the current directory) → `openFileDiff(a, b)`; otherwise ref diff (git repo required) → `requestRefDiff(a, b)`.
+     - 1 argument: if it's an existing file → file diff with an empty old side? No — 1 argument: ref vs worktree? Let me decide: 1 argument that's an existing file → compare the active buffer with that file? Hmm. The simplest and most consistent rule:
+       - `:diff` (no args): if the current file is in a git repo → HEAD vs worktree for that file; otherwise error.
+       - `:diff a`: if `a` is an existing file path → compare with the active buffer? No… compare a with its git HEAD? I think the cleanest is: `:diff a` where a is a file → file diff a vs active buffer? That's weird.
+       
+       Let me re-read the task: "`:diff <fileA> <fileB>` — compare two files"; "`:diff [refA] [refB]` — compare git refs/branches (default is worktree vs HEAD, or current branch vs base)". So the default for 0/1 args is refs. `:diff` → worktree vs HEAD. `:diff a` → a vs HEAD? Or a vs worktree? "Default is worktree vs HEAD" refers to no arguments. For 1 argument, compare `a` vs worktree (i.e., `git diff a`)? git's `git diff a` compares a with the worktree. Hmm, but "current branch vs base"… let's do this: `:diff a` → `git diff a` (a vs worktree). `:diff a b` → `git diff a b`.
+       
+       Disambiguating files vs refs for 2 arguments: if both arguments resolve to existing files → file diff; otherwise ref diff. For 1 argument: if it's an existing file and the active buffer has a different path… hmm, `:diff file` — file vs what? If the active buffer is that file → diffthis semantics (buffer vs disk)? Let's do this: 1 argument that's an existing file → compare that file with the active buffer's file? Too clever. Keep it: 1 argument → ref diff `a` vs worktree, unless `a` is an existing file, in which case compare `a` with the active buffer (if the active buffer's path differs)… no.
+
+       Final decision (documented in help):
+       - `:diff` — HEAD vs worktree (current file if in a repo, otherwise the whole repo).
+       - `:diff <a> <b>` — both existing files → file diff; otherwise refs a..b.
+       - `:diff <a>` — a is an existing file → a vs active buffer? No — a vs disk is meaningless (it's the disk itself). Let's do this: a is a file → compare a with the active buffer's contents (useful for "what would change if I loaded this?")? Hmm, risky.
+       
+       Simpler: 1 argument must be a ref (compared against the worktree). If the user passes 1 file argument, treat it as a ref; git will fail with an error message, which gets displayed. Actually, to be friendlier: if the 1 argument is an existing file, treat it as `:diffthis`-style: compare the active buffer with that file. This is genuinely useful and matches "compare the active buffer with the saved file on disk". Let's do this: `:diff <file>` where file exists → buffer vs file diff (old = file on disk, new = active buffer). This covers the conflict case nicely.
+     - `:diffthis` — active buffer vs the file on disk (old = disk, new = buffer). Read-only.
+   - `openFileDiff(titleA, titleB string, oldText, newText string)` — build the review state of reviewDiff: ops := lineDiff(old, newText); hunks := hunkRanges(ops); build unified lines and side lines; set review{kind: reviewDiff, title, lines, sideLines, hunks...}.
+   - `SetDiffRefText(title string, lines []string)` — parse git's unified output into ops + hunk headers, build the same display. (Called from the server on the core goroutine.)
+   - Parsing helper: `diffOpsFromUnified(lines []string) []diffOp` — keep only +/-/space lines, skip @@/diff/index/---/+++/\.
+   - Building the display: `buildDiffDisplay(title, ops)` sets review.lines (unified: "@@ hunk i/n @@" header + marked lines) and review.sideLines (side-by-side), and hunks with dispStart/dispEnd for both views? Hunks need display ranges per view. Store two sets: hunks (unified display indices) and sideHunks? Or store hunk ranges in op indices and map them. Simpler: compute `hunks` for the active view when toggling? Toggling rebuilds the lines and hunk display ranges from the stored ops. Let me store `ops []diffOp` in reviewState (only for reviewDiff) and rebuild the display on toggle: `rebuildDiffView()`.
+
+   Hmm, wait, reviewState is used in 3 kinds; adding fields is fine.
+
+   Keys `diffKey(key)`:
+   - q/Q/й/Й/<Esc> → close (review = reviewState{})
+   - ] / ъ → next hunk; [ / х → previous hunk (reuse the selectHunk logic but for the diff view — selectHunk uses c.review.hunks and dispStart, which works if hunks have display ranges for the active view)
+   - j/k/<Down>/<Up>/<PgDn>/<PgUp> scroll
+   - d/D → toggle side/unified: rebuild lines from ops, keep the selected hunk, adjust top.
+   - <C-q> detach prefix? The review view supports Ctrl-q d detach in ReviewKey. For consistency, keep it: detachPrefix handling like changesetKey.
+   - g/G? Not needed.
+   
+   ReviewKey dispatch: add `if c.review.kind == reviewDiff { return c.diffKey(key) }`.
+   
+   Note: ReviewKey for reviewDiff must not return accept/reject. Also, the blocking review's y/n handling is separate.
+
+2. `internal/core/review.go`:
+   - Add `reviewDiff` kind + fields to reviewState: `ops []diffOp`, `side bool`, `sideLines []string`, `sideHunks []changesetHunk`? Let me think about hunk display ranges for both views.
+
+   Cleaner: store hunks with op-based ranges (opStart, oldStart...) from hunkRanges(ops), plus dispStart/dispEnd for the unified view, plus sideDispStart/sideDispEnd for the side view. selectHunk sets top based on the active view's disp. Add fields `sideStart, sideEnd int` to changesetHunk? changesetHunk is shared with changeset review — adding 2 fields is harmless.
+
+   Actually, the simplest: keep a single `hunks []changesetHunk` where dispStart/dispEnd refer to the *current* view, and rebuild them on toggle (rebuildDiffView recomputes both line arrays and disp ranges from ops). The selected index is preserved.
+
+   - renderReview: handle the side view (render sideLines; color by marker: '+' green, '-' red, '@' blue… sideLines entries are stored with a leading marker character like unified lines? Store sideLines without markers and keep a parallel `sideKind []byte`? Hmm. Let me store side lines as full strings and a parallel `sideKinds []byte` slice. Wait, reviewState fields… okay: `sideLines []string`, `sideKinds []byte`.
+
+   Hmm, actually simpler: make sideLines entries have the same format as unified lines: first character is ' '/'+'/'-'/'@', followed by "left│right" content. Then renderReview's side mode can reuse the prefix-based coloring: strings.HasPrefix(line, "+") etc. And the '@@' prefix check colors headers. So a side line = marker + pad(left) + "│" + right? For a '-' op: marker '-', left = old line, right = "". For context: ' ' with both sides = line. Rendering just draws the whole string with the prefix's color. The │ separator is drawn in the same color — fine.
+
+   But wait: for context lines, showing the same text twice doubles the width; if the terminal is narrow, the right side gets cut off. Acceptable.
+
+   Padding: compute the max width of the left column at build time (capped at, say, 256 columns… use rune count; ui.TextWidth handles wide characters — use that, capped). Pad left with spaces to that width.
+
+   - Footer options for reviewDiff: `diffReviewOptions = []string{"q close", "]h/[h hunks", "d view"}`. Set in reviewState.options when opening. reviewFooterRows/renderReviewFooter work generically with options/status. But the footer also draws Accept/Decline buttons! renderReviewFooter always draws accept/decline buttons. For reviewDiff we don't want those buttons. Need to adjust renderReviewFooter: skip buttons when kind == reviewDiff (or when options are empty?). Let me add a condition: only draw buttons when kind != reviewDiff. Also layoutReviewButtons is used for the limit… for the diff view, limit = g.W. Let me minimally restructure renderReviewFooter: if review.kind == reviewDiff, draw status + options across the full width without buttons.
+
+   - ActiveReview: return "diff:"+title for reviewDiff? The server uses ActiveReview to route keys and block actions. Check the usage sites: api.go:188 (block?), session.go:659, 777. Let me check what they do — they might prevent closing tabs etc. during review. Returning true seems correct ("a review is open"). reviews.go:105 matches by id for the Claude bridge — a diff review id won't match a tab name, fine.
+
+   - Title() already handles review.kind != none → "review: title". Good.
+
+3. `internal/core/core.go`:
+   - exec(): add `case "diff": c.diffCommand(arg)` and `case "diffthis": c.diffThis()`.
+   - Hmm wait, check the dispatch in help.go:143 — `case "git", "diff", "commit", "blame", "log"` — what is this? Let me check. Probably command completion or help grouping. Let me take a look.
+
+4. `internal/core/git.go`:
+   - Add `GitDiffRef` kind + `RefA`, `RefB string` fields to GitRequest.
+
+5. `internal/git/diff.go`:
+   - Add `DiffRefs(ctx, refA, refB, path string) (string, error)`: args are diff --no-color --no-ext-diff --unified=3 [refA] [refB] [-- path]. If refB is empty → worktree comparison (git diff refA). If refA is empty → just git diff.
+
+6. `internal/server/git.go`:
+   - `case core.GitDiffRef:` → DiffRefs → lines → `s.run(func(c){ c.SetDiffRefText(title, lines) })`. Error → gitError + close any pending? Core only opens the review on success, so on error just gitError. But core showed "diffing..." info; fine.
+
+7. `internal/core/git_ui.go`:
+   - Branch context menu: add "Compare with current" item (action gitMenuCompare), for non-current branches: `c.requestRefDiff(b.Name, "")`? "Compare with current" — compare branch with the currently checked-out branch? Or with the worktree? Let's compare branch vs HEAD (current): `:diff <branch> HEAD`? Hmm "Compare with current" → branch vs current branch. Use requestRefDiff(b.Name, currentBranch). For the current branch itself, maybe "Compare with HEAD"… keep the item for non-current branches only.
+
+8. Project tree: add "Diff with buffer"/"Compare with saved file"? For a file entry: "Diff with saved file" → if that file is open in a tab, compare the tab buffer with disk; otherwise compare with…? Simplest and most meaningful: `:diffthis`-style for the selected file: if open, compare the open buffer with disk, otherwise fail? Or compare two files? The project tree menu acts on a single file. Add "Diff with buffer" only when the file is open in a tab: old = disk contents, new = buffer contents. Hmm — actually, to limit scope: add a menu item "Compare with disk (buffer)" that calls diffThis for that path if it's open. Let me check projectContextAction and add it there.
+
+   Actually, let me reconsider — is it worth doing? The scope explicitly lists it. It's a small addition: in openProjectContext for non-directory entries, add item {label: "Diff with buffer", path, action: projectActionDiffBuffer}; in projectContextAction, find the tab for that path, get the buffer text, read the disk, and open a file diff. If not open → fail("file is not open"). Let me check the projectAction constants and projectContextAction.
+
+9. Docs: update docs/git.md (add a section for :diff) and docs/ARCHITECTURE.md (a brief note), plus the progress log + status in docs/tasks/16-general-diff-view.md, and maybe also the README tracker. AGENTS.md says to update task files and the README when starting/completing.
+
+10. Tests:
+   - `internal/core/diff_test.go` (new):
+     - Diff model: lineDiff/hunkRanges are already tested? Check whether changeset_test covers lineDiff. Test parse of unified text (SetDiffRefText), file diff open, side toggle, hunk navigation, close, diffthis with unsaved buffer + conflict (buffer differs from disk; verify the buffer is unchanged after diffing), read-only guarantee.
+     - Rendering: render with review open (rows(c)), verify no allocations? There's a TestRenderDoesNotAllocate guard — check what it does; the diff view should also be allocation-free in steady state. Maybe add an allocation test for diff rendering.
+   - `internal/git/diff_test.go`: does it exist? Check. Add a test for DiffRefs? It needs a real git repo — check the conventions of existing git tests (maybe there are real repo tests using t.TempDir + git init, possibly skipped if git is absent).
+   - Server test for GitDiffRef? Check the conventions of server/git_test.go (uses a real git repo? line 122 uses callT GitDiff…). Let me check how server tests set up git.
+
+Let me check a few more things: help.go:143, projectAction constants, changeset_test for lineDiff tests, the allocation test, and the server's git test setup.
+tool: bash sed -n '130,160p' internal/core/help.go; echo ===; grep -n "projectAction" in... [running]
+tool: bash completed (23ms)
+thinking: Let's check TestRenderDoesNotAllocate and see whether the diff view needs to satisfy it. Also, I'll check the git test setup in the server tests. Furthermore, I'll check the command list in the help text (the "Commands" help section) and add :diff there. Let me take a look at the help content regarding commands.
+tool: bash sed -n '300,340p' internal/core/core_test.go; echo ===; grep -rn ":git diff\|... [running]
+tool: bash completed (11ms)
+thinking: The server tests use an actual git repository. Good — I can add server tests for ref diff.
+
+Next, I'll check the command list in help.go around line 281 and add the :diff documentation. I'll also check the "Commands" section of help.
+tool: bash sed -n '255,320p' internal/core/help.go [running]
+tool: bash completed (3ms)
+thinking: Let's check the Git help section further, and the Commands section too, to figure out where to add the :diff documentation.
+tool: bash sed -n '320,400p' internal/core/help.go [running]
+tool: bash completed (4ms)
+thinking: Now I have a comprehensive overall picture. Time to write the plan in .plan.md and start the implementation.
+
+Let me also quickly check how `merge.go` opens the merge view (to avoid duplication) — the task says to avoid duplication with internal/merge, but my diff view is a separate thing from the 3-way merge view, so that's fine.
+
+One more thing to check: how `c.gitContains` and `gitAbsolute` work, and how to get the project root for relative path resolution in `:diff`. Let me check gitAbsolute and project root.
+tool: bash grep -n "func (c \*Core) gitAbsolute\|func (c \*Core) gitContains\|func (c \*... [running]
+tool: bash completed (11ms)
+thinking: I now have sufficient understanding. I'll write the plan file, then implement.
+
+Plan summary:
+
+**Files:**
+1. `.plan.md` — checklist (do not commit).
+2. `internal/core/diff.go` (new) — `:diff`/`:diffthis` commands, diff view state, keys, display construction, parsing of unified text.
+3. `internal/core/review.go` — add `reviewDiff` kind + fields (ops, side, sideLines), dispatch in ReviewKey, side handling + footer without buttons in renderReview/renderReviewFooter, ActiveReview.
+4. `internal/core/core.go` — exec(): `case "diff"`, `case "diffthis"`.
+5. `internal/core/git.go` — `GitDiffRef` kind + RefA/RefB fields.
+6. `internal/git/diff.go` — `DiffRefs`.
+7. `internal/server/git.go` — handle `core.GitDiffRef` → `SetDiffRefText`.
+8. `internal/core/git_ui.go` — branch context "Compare with current" (gitMenuCompare).
+9. `internal/core/project.go` + palette — "Diff with buffer" in the project file context? Hmm — maybe "Diff with saved file" for open files. Let's include it: for non-directory entries, if the file is open in a tab, add a "Diff with buffer" item.
+10. `internal/core/help.go` — add `:diff`/`:diffthis` lines to the Git help section.
+11. Docs: `docs/git.md`, `docs/ARCHITECTURE.md` (briefly), `docs/tasks/16-general-diff-view.md` (status + progress), `docs/tasks/README.md`.
+12. Tests: `internal/core/diff_test.go`, possibly additions to `internal/server/git_test.go` (ref diff via a real repository), and additions to `internal/git` tests? Check whether internal/git has diff tests… there's ParseDiff. DiffRefs needs a real repository. The server tests cover that path with a real git. That's enough.
+
+Key design details:
+
+reviewState additions:
+```go
+ops       []diffOp // diff of reviewDiff, for rebuilding the view
+side      bool     // side-by-side display
+sideLines []string // preformatted side-by-side lines (marker + left│right)
+```
+Hunks: reuse `hunks []changesetHunk` with dispStart/dispEnd pointing to the active view's lines. On toggle, rebuild lines + disp ranges from ops.
+
+Display construction (shared):
+```go
+func (c *Core) buildDiffReview(title string, ops []diffOp) 
+```
+- hunks := hunkRanges(ops)
+- unified lines: header "@@ a ↔ b @@"? changeset uses "@@ %s -> current @@". For diff: "@@ diff: title @@", then per hunk "@@ hunk i/n @@" + lines with markers.
+- If no hunks: lines = ["(no changes)"]? For `:diff a b` with identical files, show a "no changes" review or just info? Show info and don't open the view? Hmm — for consistency, open a view with a single line "(no changes)"? I'd rather show info and not open. But for SetDiffRefText async… the server could just call c.Info. Let's decide: no hunks → close review (if it was open) + info "no changes between a and b". Simpler and avoids a pointless view.
+
+Wait, but for `:diffthis` on an unmodified file, "no changes" info is fine.
+
+- sideLines: for each op: marker + pad(left) + "│" + right:
+  - ' ': left=right=line
+  - '-': left=line, right=""
+  - '+': left="", right=line
+  Hunk header lines in the side view: "@@ hunk i/n @@" with '@' prefix… unified header lines start with "@@" and renderReview colors them via HasPrefix "@@". Side header lines also start with "@@". Good — but for coloring in side mode, check the prefix the same way. So sideLines entries can start with "@@ ..." for headers, and marker+content otherwise. In side mode, renderReview colors: "+"/"-"/"@@" prefix just like unified.
+
+  Padding width: compute maxLeft = max of ui.TextWidth(line) over all '-' and ' ' ops? Cap at 120 to avoid pathological cases? If left is wider than the cap, truncate? g.Text truncates at the grid width anyway. Alignment only matters within the visible area. Compute padW = min(maxLeft, 100)? Hmm, if padW caps at 100 and some left line is 150 wide, the right column starts after the actual text… no — pad with max(padW - len, 0). Lines longer than padW just push the separator right. That's fine, standard behavior.
+
+  Actually simpler: padW = max width of left-side content, uncapped (build-time cost is acceptable). But a pathological 10k-char line would make the right column invisible anyway (truncated by width). OK, no cap needed, but let's cap at 200 for memory. Eh — keep it simple, no cap.
+
+- Hunk disp ranges: for unified, dispStart = index of the "@@ hunk" header line, dispEnd = end (next header or len). selectHunk sets top = dispStart-2.
+
+For the side view, hunks' dispStart/dispEnd must point to side view indices. Build both, store side ranges in the hunk? changesetHunk has dispStart/dispEnd. Add `sideStart, sideEnd int`. selectHunk uses the active view's range. renderReview highlights the selected hunk header when lineNo == dispStart (unified). For side, use sideStart. Let's add a helper `hunkDispStart(h)` that picks based on side. Actually simpler: on toggle, rewrite dispStart/dispEnd to the active view's values (keep sideStart/sideEnd separately for the other view). selectHunk and rendering just use dispStart/dispEnd. Toggle rebuilds both line arrays and swaps disp ranges into the active one.
+
+Keys (diffKey):
+```go
+func (c *Core) diffKey(key string) ReviewDecision {
+  detachPrefix handling (Ctrl-q d)
+  switch key {
+  case "q","Q","й","Й","<Esc>": c.review = reviewState{}
+  case "]", "ъ": c.selectHunk(1)
+  case "[", "х": c.selectHunk(-1)
+  case "d","D","в","В": c.toggleDiffView()
+  case "j","<Down>": scroll...
+  ...
+  }
+}
+```
+Wait — selectHunk updates the status via the changeset format " REVIEW %s hunk %d/%d". That's fine, reusable. But selectHunk sets top = dispStart-2 — works for both views.
+
+Also `]h`/`[h`: in the review view, keys go through ReviewKey (server routes all keys there when a review is active). Bare "]" jumps. "h" does nothing. The task says "]h/[h jump between hunks" — changeset review already documents "]h/[h" in options but implements bare "]"… changesetReviewOptions? Let me check: changesetKey handles "]" and "[". The option string says "]h/[h". So the convention: "]" alone is enough. Do the same, and put "]h/[h" in the options string for consistency.
+
+Hmm wait, but actually in the editor, `]h`… bracketDir + "c" jumps git hunks (]c). In the review view there's no editor keymap. OK.
+
+toggleDiffView:
+```go
+func (c *Core) toggleDiffView() {
+  if len(c.review.ops) == 0 { return } // can't rebuild without ops (ref diffs have ops too)
+  c.review.side = !c.review.side
+  rebuild lines from ops: if side → lines = sideLines? 
+}
+```
+Actually simplest: keep `lines` as the active display. Keep both `uniLines` and `sideLines`? reviewState.lines is the active one. Let's store `uniLines []string` and `sideLines []string`… but lines is used everywhere (rendering, scrolling). On toggle: copy the other slice into lines? That's an allocation per toggle (fine, not per frame). But zero-allocation rendering is maintained since lines is precomputed.
+
+Hmm, but changeset review also uses `lines` and rebuilds it. For reviewDiff, add fields `uniLines`, `sideLines` and a method `applyDiffView()` that sets `c.review.lines = uni or side` and rewrites hunk disp ranges. Wait — disp ranges: hunks are built once with ranges for both views. Store sideStart/sideEnd in changesetHunk, and on toggle rewrite dispStart/dispEnd from the appropriate pair.
+
+Simpler alternative: keep two parallel hunk slices: `hunks` (for unified) and `sideHunks`. selectHunk/rendering uses `c.review.hunks` — set a pointer? Can't easily. Go with the rewrite approach: changesetHunk gets sideStart/sideEnd. applyDiffView swaps dispStart↔(sideStart), dispEnd↔sideEnd… no, just copy: dispStart = active's start; dispEnd = active's end.
+
+Hmm wait, actually even simpler: don't store ranges per view. Hunk display ranges are derivable: unified hunk i covers lines [dispStart_i, dispEnd_i). When building, build both views in one pass and store both ranges in the hunk (dispStart/dispEnd = unified, sideStart/sideEnd = side). selectHunk needs the active view's range: add a method:
+
+```go
+func (h *changesetHunk) disp(start int) ... 
+```
+No — let's just do the swap in applyDiffView. Actually cleanest: `applyDiffView(side bool)` sets c.review.lines and, for each hunk, sets dispStart/dispEnd from the stored pair based on side. Store the pair as (uniStart, uniEnd, sideStart, sideEnd) — dispStart/dispEnd are the "current" ones. OK.
+
+Rendering in renderReview for reviewDiff:
+- Color lines by prefix (existing code handles +/-/@@).
+- Selected hunk highlight: existing changeset code highlights when kind == reviewChangeset. Extend to reviewDiff (hunkAtLine works with hunks' disp ranges — valid for the active view).
+- Also for reviewDiff, the title row is drawn when tabRows() != 0 — fine.
+- Footer: options without buttons. renderReviewFooter draws Accept/Decline buttons unconditionally. Need a branch: if kind == reviewDiff → draw status + options without buttons, limit = g.W. Let's restructure: compute `btns` only for non-diff kinds. For diff: footerRows is computed from text width only.
+
+reviewFooterRows uses layoutReviewButtons for width — for the diff kind, skip the button width.
+
+ActiveReview for reviewDiff: return "diff:"+title? Let me check what ActiveReview's callers do with the id… api.go:346-347: `reviewID, decision = c.ActiveReview(); ...` then probably sends the decision to the Claude bridge if it's a changeset. reviews.go:105: matches id for the Claude bridge's diff tab — a random id won't match. session.go:659/777: only checks `active` bool. So returning ("diff", true) is safe. Hmm, api.go:422: `if id, review := c.ActiveReview(); review {` for mouse → ReviewMouse. ReviewMouse for reviewDiff: wheel scrolls. Press does nothing (no buttons). ReviewMouse currently handles buttons via layoutReviewButtons for changeset. For reviewDiff, only handle wheel (return ReviewNone for Press). Let me guard: in ReviewMouse, if kind == reviewDiff → wheel only.
+
+Also `ReviewKey` early dispatch: add reviewDiff → diffKey before the detachPrefix logic? diffKey handles detachPrefix itself.
+
+Title(): already fine.
+
+Now — `:diff` argument parsing. Relative paths: resolve against c.git.root? Or the project root? Use: if filepath.IsAbs use as-is. Otherwise try relative to project root (c.project.root), then relative to the active file's directory, then cwd? Keep it simple: relative to project root if set, else the active doc's directory, else cwd. Actually the git commands use c.gitAbsolute (git root). For files, project root is more natural. Let's resolve: rel → first check project.root join, then doc dir join. Take the first that exists? For file diff both must exist. If neither exists, treat as ref.
+
+```go
+func (c *Core) resolveDiffPath(p string) string {
+  if filepath.IsAbs(p) { return filepath.Clean(p) }
+  for _, base := range []string{c.project.root, docDir, ""} {
+    if base == "" { return filepath.Clean(p) } // cwd
+    cand := filepath.Join(base, p)
+    if _, err := os.Stat(cand); err == nil { return cand }
+  }
+  return filepath.Clean(p)
+}
+```
+Hmm wait, project root — is c.project.root always set? It's set when the project tile is loaded… New() might not set it without a project. Let's guard for "".
+
+diffCommand(arg):
+```go
+fields := strings.Fields(arg)
+switch len(fields) {
+case 0:
+  // HEAD vs worktree for the active file if in a repo, else whole repo
+  if c.git.root == "" { c.fail(":diff needs a git repository or two files"); return }
+  path := ""
+  if c.doc.Path != "" && c.gitContains(c.doc.Path) { path = c.doc.Path }
+  c.requestRefDiff("HEAD", "", path, "HEAD vs worktree")
+case 1:
+  p := c.resolveDiffPath(fields[0])
+  if _, err := os.Stat(p); err == nil && !isDir {
+    // file vs active buffer? or file vs disk?
+  }
+  ...
+}
+```
+
+Hmm, single argument. Decision: `:diff <file>` where file exists → compare the active buffer against that file (old=file on disk, new=buffer). If the active doc has no path → fail? Or treat as a ref. Let's do: file exists AND c.doc.Path != "" → buffer vs file. Otherwise treat as a ref (ref vs worktree… or ref vs HEAD?).
+
+Ugh, ambiguity. Let me simplify the semantics doc:
+- `:diff` — HEAD vs worktree (whole repo or active file).
+- `:diff a b` — if both are existing files → file diff. Otherwise refs a vs b.
+- `:diff a` — if a is an existing file → compare a against the active buffer (requires an open file). Otherwise ref a vs worktree? Hmm "default to worktree vs HEAD" — for one ref, `git diff a` = a vs worktree. Let's do a vs worktree.
+
+Hmm wait, actually for `:diff a` with a being a file: maybe better to compare a against its own disk copy? That's trivially equal. Buffer vs file is the useful one. OK, going with buffer vs file.
+
+- `:diffthis` — buffer vs its disk file.
+
+requestRefDiff(refA, refB, path, title):
+```go
+if c.git.root == "" { c.fail(...); return }
+c.git.req = &GitRequest{Kind: GitDiffRef, RefA: refA, RefB: refB, Path: path}
+c.info("diffing " + refA + " " + refB)
+```
+Wait — GitRequest.Path is documented as "absolute path for file operations". The server converts it to a relative path. For ref diff with a path, pass the absolute path and let the server do the Relative conversion. But for a whole-repo ref diff, Path="" is fine.
+
+Also validate refs? `git diff badref` errors → gitError shows the message. Good.
+
+SetDiffRefText(title string, lines []string):
+- Parse lines into ops: for each line:
+  - prefix "@@ " → skip (hunk header. hunkRanges derives hunks from ops). But git's @@ contains line numbers — nice to keep as context? Skip for simplicity. Hunks are labeled "hunk i/n".
+  - "+" → op{'+', line[1:]}; "-" → op{'-', line[1:]}; " " → op{' ', line[1:]}; "" → op{' ', ""} (empty context lines can be empty); "\\" skip; "diff --git"/"index "/"--- "/"+++ " skip.
+- If no changed ops → info "no changes" (+ close review? no, review isn't open). Also handle "(no changes)" sentinel? Server sends raw text. If empty → no ops → info.
+- Otherwise build the review.
+
+Title for refs: "a..b" or "a vs b"? Use "DIFF a → b"? reviewState.title is used in the " REVIEW " status and Title(). Set title like "main..feature". For file diff: "base.go ↔ other.go"? Use filepath.Base names: "a.go vs b.go". diffthis: "main.go (disk) vs buffer"? title = base + " (saved vs buffer)"? Keep: `filepath.Base(path) + " — buffer vs disk"`. Hmm, avoid fancy characters. Use "buffer vs disk: main.go".
+
+Now the review options string: `diffReviewOptions = []string{"]h/[h", "d view", "q close"}`.
+
+Status: " REVIEW <title>  hunk i/n" via selectHunk's format.
+
+Edge case: AcceptReview etc. must not apply to reviewDiff (server only acts on decisions. diffKey returns ReviewNone, so no decision is ever returned. Good).
+
+CloseReview sets review = reviewState{} — fine.
+
+Now `renderReview` currently fills the entire grid and draws the title row when tabRows() != 0. For reviewDiff, same behavior is fine.
+
+One more: `c.review.lines` for reviewDiff is built by the builder. Rendering uses `c.reviewTextRows()` etc. — generic. OK.
+
+Mouse: ReviewMouse — add an early branch:
+```go
+if c.review.kind == reviewDiff {
+  switch m.Action { case WheelUp:
+tool: bash grep -n "func (c \*Core) projectContextAction" -A 40 internal/core/project.go... [running]
+tool: bash completed (31ms)
+thinking: Good. `BufferTextPath(path)` returns BufferInfo (which has Version) and text for the tab's path.
+
+Now, let's write .plan.md and get started on the implementation. First, I'll write the plan.
+agent: Now I have a full picture. Writing the plan file:
+tool: write .plan.md [running]
+tool: write completed (1ms)
+thinking: Starting the implementation. First, from the smallest parts:
+
+1. `changesetHunk.sideStart/sideEnd` in changeset.go.
+2. GitDiffRef + RefA/RefB in git.go.
+3. DiffRefs in internal/git/diff.go.
+4. Handling in server/git.go.
+5. review.go: kind, fields, dispatch, rendering.
+6. diff.go: main logic.
+7. exec case in core.go.
+8. Menu items.
+9. help.
+
+Let's start with the easy ones first.
+tool: edit internal/core/changeset.go [running]
+tool: edit internal/core/git.go [running]
+tool: edit completed (6ms)
+tool: edit completed (6ms)
+thinking: Next is `internal/git/diff.go` — I'll add `DiffRefs`:
+tool: edit internal/git/diff.go [running]
+tool: edit completed (4ms)
+thinking: Wait — `git diff refA refB` where refA is a path... if refA is empty and refB is set, then `git diff refB` compares refB against the worktree. But my ordering appends refA first, then refB. If refA="" and refB="feature", then args = diff feature → worktree vs feature? Actually `git diff feature` shows the diff from feature to the worktree. Hmm, `git diff <commit>` = commit vs worktree. So if refB is set and refA is empty, we'd be comparing refB against the worktree — but the caller intends refB as the second argument. For the one-argument case, we call DiffRefs(ref, "", "") → `git diff ref` → ref vs worktree. Good. And DiffRefs("", refB, "") would produce `git diff refB` — same thing. The ordering only matters when both are set. No problem.
+
+Next, the server handler. Add the following after `case core.GitDiff:`:
+
+```go
+case core.GitDiffRef:
+    rel := ""
+    if req.Path != "" {
+        var ok bool
+        rel, ok = s.git.Relative(req.Path)
+        if !ok {
+            s.gitError("diff", errors.New("file is outside the repository"))
+            return
+        }
+    }
+    text, err := s.git.DiffRefs(ctx, req.RefA, req.RefB, rel)
+    if err != nil {
+        s.gitError("diff", err)
+        return
+    }
+    title := strings.TrimSpace(req.RefA + " → " + req.RefB)
+    if req.RefB == "" {
+        title = strings.TrimSpace(req.RefA + " → worktree")
+    }
+    if rel != "" {
+        title += " (" + rel + ")"
+    }
+    lines := strings.Split(strings.TrimRight(text, "\n"), "\n")
+    s.run(func(c *core.Core) { c.SetDiffRefText(title, lines) })
+```
+
+Hmm, the title containing "→" — the review title gets rendered. Unicode is fine (the theme uses Cyrillic and such). But let's keep it simpler and use " vs ". Let's go with `refA + " vs " + refB`, and use "worktree" for the empty case. Also, handling for when the text is empty → SetDiffRefText handles "no changes" (displays info and doesn't open the view).
+
+Note: gitError probably displays an error message. Also, should we close the review that's pending while waiting? We're not opening the view until the result arrives, so there's nothing to close. However, if a review is already open (e.g., a changeset review) and the user runs :diff, the review state gets replaced when SetDiffRefText arrives. OK.
+
+Edge case: if the user closes... the view isn't open while waiting. No problem.
+agent: Now the server handler in `internal/server/git.go`:
+tool: edit internal/server/git.go [running]
+tool: edit completed (3ms)
+thinking: Next up is the core part: changes to review.go. Let's check the current reviewState and the parts that need to be modified:
+
+1. Add the `reviewDiff` kind.
+2. Add fields to reviewState: `ops []diffOp`, `side bool`, `sideLines []string`.
+3. ReviewKey: dispatch reviewDiff → diffKey.
+4. ReviewMouse: wheel-only for reviewDiff.
+5. renderReview: side view support + highlighting of the selected hunk for reviewDiff.
+6. renderReviewFooter / reviewFooterRows: no buttons for reviewDiff.
+7. ActiveReview: handle reviewDiff.
+
+Alright, let's do the edits to review.go.
+agent: Now the core review changes in `internal/core/review.go`:
+tool: edit internal/core/review.go [running]
+tool: edit completed (3ms)
+thinking: Next, update renderReview, reviewFooterRows, and renderReviewFooter for reviewDiff (no button, side view, hunk highlighting).
+
+Current renderReview:
+```go
+func (c *Core) renderReview(g *ui.Grid) ui.Cursor {
+	th := &c.theme
+	g.Fill(0, 0, g.W, g.H, ' ', th.Text)
+	if c.tabRows() != 0 {
+		x := g.Text(0, 0, g.W, " REVIEW ", th.ModeNormal)
+		x = g.Text(x, 0, g.W, c.review.title, th.ModeNormal)
+		g.Text(x, 0, g.W, " ", th.ModeNormal)
+	}
+	y0 := c.tabRows()
+	footerRows := c.reviewFooterRows(g.W, g.H)
+	rows := max(g.H-1-footerRows-y0, 1)
+	for y := 0; y < rows && c.review.top+y < len(c.review.lines); y++ {
+		lineNo := c.review.top + y
+		line := c.review.lines[lineNo]
+		st := th.Text
+		if strings.HasPrefix(line, "+") {
+			st.Fg = ui.Palette(2)
+		} else if strings.HasPrefix(line, "-") {
+			st.Fg = ui.Palette(1)
+		} else if strings.HasPrefix(line, "@@") {
+			st.Fg = ui.Palette(4)
+		}
+		if c.review.kind == reviewChangeset {
+			if h := c.hunkAtLine(lineNo); h != nil {
+				...
+			}
+		}
+		g.Text(0, y0+y, g.W, line, st)
+	}
+	...
+}
+```
+
+For reviewDiff, the lines are the active view (unified or side). The prefix-based coloring works for both. That's because sideLines also start with a marker character. Highlighting of the selected hunk: extend the condition to `c.review.kind == reviewChangeset || c.review.kind == reviewDiff`.
+
+For the side view, should we also draw a vertical separator column? sideLines already contains "│" between the columns. OK.
+
+reviewFooterRows: currently uses layoutReviewButtons(width, hasAuto). For reviewDiff, the button width isn't needed. Add the following:
+
+```go
+func (c *Core) reviewFooterRows(width, height int) int {
+	if height < c.tabRows()+4 {
+		return 1
+	}
+	btnW := 0
+	if c.review.kind != reviewDiff {
+		btns := layoutReviewButtons(width, c.reviewHasAuto())
+		btnW = btns.width + 2
+	}
+	... textW ...
+	if textW > 0 && textW+btnW > width { return 2 }
+	return 1
+}
+```
+Hmm, the original code is: `if textW > 0 && textW+2+btns.width > width`. btns.startX-1 is used as the limit. For diff: limit = g.W.
+
+renderReviewFooter: for reviewDiff, draw status and options across the full width, without buttons. The current code draws a single row or two rows with buttons. For diff, we can reuse the same layout code with limit = g.W and skip drawing the buttons. The simplest approach: at the top of renderReviewFooter:
+
+```go
+if c.review.kind == reviewDiff {
+	c.renderDiffFooter(g, footerRows)
+	return
+}
+```
+
+And write renderDiffFooter that handles 1 or 2 rows with status + options, full width. Let's write a compact version:
+
+```go
+func (c *Core) renderDiffFooter(g *ui.Grid, footerRows int) {
+	th := &c.theme
+	statusRow := g.H - 2
+	if statusRow < 0 {
+		return
+	}
+	if footerRows == 1 {
+		g.Fill(0, statusRow, g.W, 1, ' ', th.Status)
+		x := g.Text(0, statusRow, g.W, c.review.status, th.Status)
+		for i, opt := range c.review.options {
+			if i > 0 {
+				x = g.Text(x, statusRow, g.W, " · ", th.Status)
+			}
+			x = g.Text(x, statusRow, g.W, opt, th.Status)
+		}
+		return
+	}
+	row1, row2 := g.H-3, g.H-2
+	g.Fill(0, row1, g.W, 2, ' ', th.Status)
+	x := g.Text(0, row1, g.W, c.review.status, th.Status)
+	nextOpt := 0
+	if ui.TextWidth(c.review.status) < g.W {
+		for nextOpt < len(c.review.options) {
+			sep := " · "
+			if nextOpt == 0 && x > 0 {
+				sep = "  "
+			}
+			need := ui.TextWidth(sep) + ui.TextWidth(c.review.options[nextOpt])
+			if x+need > g.W {
+				break
+			}
+			x = g.Text(x, row1, g.W, sep, th.Status)
+			x = g.Text(x, row1, g.W, c.review.options[nextOpt], th.Status)
+			nextOpt++
+		}
+	}
+	x2 := 0
+	for i := nextOpt; i < len(c.review.options); i++ {
+		sep := ""
+		if i > nextOpt {
+			sep = " · "
+		}
+		x2 = g.Text(x2, row2, g.W, sep, th.Status)
+		x2 = g.Text(x2, row2, g.W, c.review.options[i], th.Status)
+	}
+}
+```
+
+Wait, about the separator on the first row for the options: the original code uses "  " (two spaces) after status when x>0. Let's keep it simple.
+
+Hmm — but wait: is the footer even necessary in the first place? reviewFooterRows returns 1 unless the text is too wide. Our options are short: "]h/[h hunks · d view · q close" plus the status " REVIEW title hunk 1/3". At narrow widths it wraps to two rows. No problem.
+
+Also `reviewHasAuto` returns false for diff (kind check) — good, it's only used in non-diff paths.
+
+Next, the changes to renderReview:
+tool: edit internal/core/review.go [running]
+tool: edit completed (7ms)
+thinking: Wait — there's a problem with `hunkAtLine` and the selection highlight: in reviewDiff, the hunk's dispStart/dispEnd point to the active view (applyDiffView sets them). OK.
+
+But there's a subtle point: `hunkAtLine` iterates over `c.review.hunks` — in reviewDiff it's built by buildDiffReview. OK.
+
+Next, write `internal/core/diff.go`. Main functions:
+
+```go
+package core
+
+import (
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+
+	"github.com/DmitriiTrifonov/ezh/internal/ui"
+)
+
+// diffCommand parses :diff.
+func (c *Core) diffCommand(arg string) {
+	fields := strings.Fields(arg)
+	switch len(fields) {
+	case 0:
+		c.diffHeadWorktree()
+	case 1:
+		p := c.resolveDiffPath(fields[0])
+		if info, err := os.Stat(p); err == nil && !info.IsDir() {
+			// Compare that file with the active buffer.
+			if c.doc.Path == "" {
+				c.fail(":diff <file> needs an open buffer; :diffthis compares the buffer with disk")
+				return
+			}
+			c.diffFileVsBuffer(p)
+			return
+		}
+		c.requestRefDiff(fields[0], "", "")
+	default:
+		a, b := c.resolveDiffPath(fields[0]), c.resolveDiffPath(fields[1])
+		ai, aerr := os.Stat(a)
+		bi, berr := os.Stat(b)
+		if aerr == nil && berr == nil && !ai.IsDir() && !bi.IsDir() {
+			c.openFileDiff(a, b)
+			return
+		}
+		c.requestRefDiff(fields[0], fields[1], "")
+	}
+}
+```
+
+Hmm wait — for refs, we should pass the original field strings (not resolved paths) to git. resolveDiffPath might mangle ref names containing "/" (e.g. "origin/main" → if it doesn't exist as a file, it stays as-is — resolveDiffPath only joins with the root if the file exists… let's make resolveDiffPath return the joined candidate only if it exists, otherwise return the cleaned original string). Actually, for refs we should use the raw fields. For file detection we use the resolved path. Let me restructure:
+
+```go
+func (c *Core) diffFileIfExists(p string) (string, bool) {
+	if p == "" { return "", false }
+	cand := p
+	if !filepath.IsAbs(p) {
+		cand = ""
+		for _, base := range c.diffSearchDirs() {
+			j := filepath.Join(base, p)
+			if _, err := os.Stat(j); err == nil { cand = j; break }
+		}
+		if cand == "" { return "", false }
+	} else {
+		if _, err := os.Stat(p); err != nil { return "", false }
+	}
+	cand = filepath.Clean(cand)
+	if info, err := os.Stat(cand); err != nil || info.IsDir() { return "", false }
+	return cand, true
+}
+```
+
+diffSearchDirs: project root, doc's directory, cwd ("").
+
+For the 2-arg case: if both exist as files → file diff. Otherwise → ref diff with the raw arguments. But what if one is a file and the other is a ref? Edge case: treat both as refs (git will error out). OK.
+
+1-arg case: file exists → buffer vs file. Otherwise → ref vs worktree.
+
+Hmm wait, one more consideration for the 1-arg file case: if the active buffer is exactly that file, this becomes diffthis (buffer vs disk). Consistent.
+
+diffthis:
+```go
+func (c *Core) diffThis() {
+	if c.doc.Path == "" {
+		c.fail(":diffthis: the buffer has no file")
+		return
+	}
+	disk, err := os.ReadFile(c.doc.Path)
+	if err != nil && !os.IsNotExist(err) {
+		c.fail("diffthis: " + err.Error())
+		return
+	}
+	_, text := c.BufferText()
+	oldText := string(disk)
+	if !os.IsNotExist(err) && oldText == text {
+		c.info("no changes vs disk in " + c.doc.short())
+		return
+	}
+	c.openDiffReview(filepath.Base(c.doc.Path)+" (disk vs buffer)", oldText, text)
+}
+```
+
+Wait: what does BufferText return? `(string, uint64)` — let me check: `func (c *Core) BufferText() (string, uint64)` — what's the order? api.go:33. In review_test: `_, version := c.BufferText()`. So the first is text, the second is version. OK.
+
+openFileDiff(a, b):
+```go
+func (c *Core) openFileDiff(a, b string) {
+	ab, err := os.ReadFile(a); if err != nil { c.fail(...); return }
+	bb, err := os.ReadFile(b); ...
+	title := filepath.Base(a) + " vs " + filepath.Base(b)
+	c.openDiffReview(title, string(ab), string(bb))
+}
+```
+
+diffFileVsBuffer(p): read p, get the buffer text, title is base(p)+" vs buffer"? old=file, new=buffer.
+
+openDiffReview(title, oldText, newText):
+```go
+func (c *Core) openDiffReview(title, oldText, newText string) {
+	ops := lineDiff(oldText, newText)
+	c.buildDiffReview(title, ops)
+}
+```
+
+buildDiffReview(title string, ops []diffOp):
+```go
+func (c *Core) buildDiffReview(title string, ops []diffOp) {
+	hunks := hunkRanges(ops)
+	if len(hunks) == 0 {
+		c.review = reviewState{}
+		c.info("no changes: " + title)
+		return
+	}
+	uni := make([]string, 0, len(ops)+2*len(hunks)+1)
+	uni = append(uni, "@@ "+title+" @@")
+	side := make([]string, 0, len(uni)+...)
+	side = append(side, "@@ "+title+" @@")
+	padW := sidePadWidth(ops)  // max width of the left column
+	hi := -1
+	for i, op := range ops {
+		if idx, ok := hunkAt(ops, hunks, i); ok { ... }
+	}
+```
+
+Hmm, hunkRanges returns hunks with opStart. Let's build a map opStart→hunk index like rebuildChangesetReview does. Then iterate:
+
+```go
+	hunkAt := make(map[int]int, len(hunks))
+	for i, h := range hunks { hunkAt[h.opStart] = i }
+	uniStart, sideStart := -1, -1
+	cur := -1
+	for i, op := range ops {
+		if idx, ok := hunkAt[i]; ok {
+			if cur >= 0 {
+				c.review.hunks[cur].dispEnd = len(uni)
+				c.review.hunks[cur].sideEnd = len(side)
+			}
+			cur = idx
+			h := &c.review.hunks[idx]
+			uniStart = len(uni)
+			sideStart = len(side)
+			hdr := fmt.Sprintf("@@ hunk %d/%d @@", idx+1, len(hunks))
+			uni = append(uni, hdr)
+			side = append(side, hdr)
+			h.uniStart?? 
+		}
+		...
+	}
+```
+
+Wait — I said changesetHunk has dispStart/dispEnd (current view) and sideStart/sideEnd (side view). For the unified view, the "current" range is the unified one. Let's store it like this: during build, set h.sideStart/sideEnd for the side view, and set dispStart/dispEnd for the unified view. Then applyDiffView(side bool) copies the appropriate pair into dispStart/dispEnd. So during build:
+
+```go
+h.dispStart = len(uni); h.sideStart = len(side)
+```
+At hunk end:
+```go
+h.dispEnd = len(uni); h.sideEnd = len(side)
+```
+And applyDiffView(side): for each hunk, if side { h.dispStart, h.dispEnd = h.sideStart, h.sideEnd } else { h.dispStart, h.dispEnd = h.sideStart?? } — no wait, that would overwrite. We need to keep the unified range somewhere too. Store 4 fields: uniStart, uniEnd, sideStart, sideEnd, and dispStart/dispEnd are derived. Hmm, changesetHunk currently has dispStart/dispEnd used by the changeset review. Adding 4 more fields is ugly but fine. Alternative: rename the semantics: keep dispStart/dispEnd as the "unified view" range, and sideStart/sideEnd as the side range. applyDiffView copies into a separate "active range"? selectHunk and rendering use dispStart…
+
+Cleanest way: applyDiffView(side) sets `c.review.lines` and rewrites dispStart/dispEnd from the stored pair. To restore the unified pair after the side view, we need to keep the unified range. So the fields are: `uniStart, uniEnd, sideStart, sideEnd` plus the existing dispStart/dispEnd as "active". During build, fill both pairs. applyDiffView copies pair→disp.
+
+Actually wait — simpler: the changeset review always uses the unified display and never toggles, so dispStart/dispEnd for changeset = the only range. For reviewDiff, we need two ranges. Let's do this:
+
+During build (both views built simultaneously):
+- h.dispStart/dispEnd ← unified range (default active view = unified)
+- h.sideStart/sideEnd ← side range
+
+applyDiffView(side bool):
+```go
+for i := range c.review.hunks {
+	h := &c.review.hunks[i]
+	if side {
+		h.dispStart, h.dispEnd = h.sideStart, h.sideEnd
+	} else {
+		h.dispStart, h.dispEnd = h.uniStart?? 
+	}
+}
+```
+Problem: once we overwrite dispStart with the side range, we can't restore the unified range unless we keep it. So we do need 4 storage fields after all. OK: add `sideStart, sideEnd` and also `uniStart, uniEnd`? Hmm. Or: keep dispStart/dispEnd as the unified range always, and add a helper for rendering/selection that picks the range based on the side flag:
+
+```go
+func (c *Core) hunkDispStart(h *changesetHunk) int {
+	if c.review.side { return h.sideStart }
+	return h.dispStart
+}
+```
+And selectHunk uses hunkDispStart, and top = hunkDispStart-2. hunkAtLine uses both ranges:
+
+```go
+func (c *Core) hunkAtLine(line int) *changesetHunk {
+	for i := range c.review.hunks {
+		h := &c.review.hunks[i]
+		s, e := h.dispStart, h.dispEnd
+		if c.review.side { s, e = h.sideStart, h.sideEnd }
+		if line >= s && line < e { return h }
+	}
+	return nil
+}
+```
+But hunkAtLine is also used by the changeset review — for changeset, side=false so the behavior doesn't change.
+
+And the selected-hunk highlight in renderReview: `lineNo == h.dispStart` → need the active start: use the helper. Let's update renderReview accordingly.
+
+selectHunk is shared with the changeset review — modify it to use the helper. OK, minimal changes:
+
+In changeset.go's selectHunk:
+```go
+h := c.review.hunks[c.review.selected]
+c.review.top = max(c.hunkDispStart(h)-2, 0)
+```
+Hmm, but selectHunk is in changeset.go. Add a method hunkDispStart in diff.go? Same package — fine. Or put the helper in review.go. Let's add it to diff.go.
+
+And the status update in selectHunk: `" REVIEW %s  hunk %d/%d"` — fine for diff too.
+
+Building the side lines:
+```go
+marker + pad(left) + "│" + right
+```
+- ' ': left=line, right=line → " " + line + pad + "│" + line? That doubles context lines. Hmm wait — I decided earlier that context is shown in both columns. Let me reconsider: showing context only in the left column makes the right column mostly empty except for + lines… vimdiff shows context in both columns. Let's show context in both columns.
+
+Actually wait, let me reconsider padW: the left column's width = max over all ops of width(line) ('-' and ' ' ops; '+' ops have empty left). Cap at 160 to avoid weird huge pads? If a line is longer than the cap, pad with max(0, cap - w) = 0 → separator follows immediately → misalignment for shorter lines? No: shorter lines are padded to cap, longer lines exceed cap and push their separator right — misaligned but readable, and g.Text truncates at the terminal width anyway. Cap at 200.
+
+Use ui.TextWidth for width (handles wide runes). Pad with strings.Repeat(" ", cap-w).
+
+Side line for op:
+- ' ': " " + padTo(left, "│", left)? Both sides are the same text: " " + line + strings.Repeat(" ", padW-w(line)) + "│" + line. Hmm, that's "left│right" with both = line.
+- '-': "-" + line + pad + "│"
+- '+': "+" + strings.Repeat(" ", padW) + "│" + line
+
+Header lines: "@@ hunk i/n @@" in both views (same string).
+
+Rendering side view: prefix coloring works ("+"/"-"/"@@").
+
+applyDiffView:
+```go
+func (c *Core) applyDiffView() {
+	if c.review.side {
+		c.review.lines = c.review.sideLines
+	} else {
+		c.review.lines = c.review.uniLines?? 
+	}
+}
+```
+Hmm — we need to keep the unified lines somewhere too! reviewState.lines is the active one. Keep `uniLines []string`? That's a 4th field… or: don't keep the unified lines separately — rebuild the unified lines from ops when toggling back? Rebuild cost is fine (only on toggle). But simpler to keep both slices: add `uniLines []string` and `sideLines []string` fields. reviewState.lines points to one of them.
+
+Wait, actually — do we really need to keep `lines` separately from uniLines? lines is used in rendering/scrolling. Just set lines = uniLines or sideLines on toggle. Keep both fields. OK.
+
+toggleDiffView:
+```go
+func (c *Core) toggleDiffView() {
+	if len(c.review.ops) == 0 { return }
+	c.review.side = !c.review.side
+	c.applyDiffView()
+	// Keep the selected hunk visible.
+	if c.review.selected >= 0 && c.review.selected < len(c.review.hunks) {
+		h := c.review.hunks[c.review.selected]
+		c.review.top = max(c.hunkDispStart(&h)-2, 0)
+	} else {
+		c.review.top = min(c.review.top, max(len(c.review.lines)-c.reviewTextRows(), 0))
+	}
+}
+```
+Hmm wait, after applyDiffView, dispStart reflects the active view, so hunkDispStart is… let's define hunkDispStart(h) = if side then sideStart, else dispStart (dispStart is always the unified range — we never overwrite it). Right: dispStart/dispEnd = unified range, sideStart/sideEnd = side range, never rewritten. hunkAtLine and selectHunk and rendering pick based on c.review.side.
+
+But wait — the changeset review uses dispStart/dispEnd via hunkAtLine and selectHunk and rendering. With my helper changes, the changeset review has side=false → uses dispStart/dispEnd. No behavior change.
+
+Status update on toggle: keep the same status.
+
+diffKey:
+```go
+func (c *Core) diffKey(key string) ReviewDecision {
+	if c.detachPrefix {
+		c.detachPrefix = false
+		if key == "d" || key == "D" || key == "в" || key == "В" {
+			c.detach = true
+		}
+		return ReviewNone
+	}
+	switch key {
+	case "<C-q>":
+		c.detachPrefix = true
+	case "q", "Q", "й", "Й", "<Esc>":
+		c.CloseReview()
+	case "]", "ъ":
+		c.selectHunk(1)
+	case "[", "х":
+		c.selectHunk(-1)
+	case "d", "D", "в", "В":
+		c.toggleDiffView()
+	case "j", "<Down>":
+		c.review.top = min(c.review.top+1, max(len(c.review.lines)-c.reviewTextRows(), 0))
+	case "k", "<Up>":
+		c.review.top = max(c.review.top-1, 0)
+	case "<PgDn>":
+		c.review.top = min(c.review.top+c.reviewTextRows(), max(len(c.review.lines)-c.reviewTextRows(), 0))
+	case "<PgUp>":
+		c.review.top = max(c.review.top-c.reviewTextRows(), 0)
+	case "g":
+		c.review.top = 0
+	case "G":
+		c.review.top = max(len(c.review.lines)-c.reviewTextRows(), 0)
+	}
+	return ReviewNone
+}
+```
+Note: CloseReview resets the state and detachPrefix. Fine.
+
+Wait — the detachPrefix "d" collision: Ctrl-q then d detaches. Plain d toggles the view. OK, same pattern as changesetKey.
+
+SetDiffRefText(title string, lines []string):
+```go
+func (c *Core) SetDiffRefText(title string, lines []string
+tool: bash grep -n "func (c \*Doc) short\|func (c \*Core) short\|func (d \*Doc) short" i... [running]
+tool: bash completed (72ms)
+thinking: Alright. Next, I'll write internal/core/diff.go.
+agent: Now the main new file `internal/core/diff.go`:
+tool: write internal/core/diff.go [running]
+tool: write completed (2ms)
+thinking: Next, update reviewState to add the `uniLines` field (I was referencing `c.review.uniLines`). Also update selectHunk and hunkAtLine to use the active view's range, and update the rendering of the selected hunk's header as well.
+
+Add to reviewState: `uniLines []string`.
+tool: edit internal/core/review.go [running]
+tool: edit internal/core/review.go [running]
+tool: edit completed (3ms)
+tool: edit completed (4ms)
+thinking: Next, I'll update `selectHunk` in changeset.go to use `hunkDispStart`, and update the highlight in renderReview (`lineNo == h.dispStart`) to use the active start position. Let's check the current code of selectHunk and the highlight in renderReview.
+tool: edit internal/core/changeset.go [running]
+tool: edit internal/core/review.go [running]
+tool: edit completed (1ms)
+tool: edit completed (1ms)
+thinking: Wait a sec — inside selectHunk, `h := c.review.hunks[c.review.selected]` is a value copy. `c.hunkDispStart(&h)` takes the address of the local copy — no problem.
+
+Also, openChangesetFile sets `c.review.top = max(c.review.hunks[0].dispStart-2, 0)` — for changesets, side=false so dispStart is correct. OK.
+
+Next, the exec cases in core.go. Add the following:
+```go
+case "diff":
+    c.diffCommand(arg)
+case "diffthis":
+    c.diffThis()
+```
+Place them near "git". Also, check whether the "review"/"changeset" cases are nearby. Add them after `case "git": c.gitCommand(arg)`.
+agent: Now register the commands in `core.go`:
+tool: edit internal/core/core.go [running]
+tool: edit completed (3ms)
+thinking: Next up is the context menu for the Git tile branch: "Compare with current". Add the action constant `gitMenuCompare`, and add the menu item and handler. For branches other than the current one: "Compare with current" → compare branch vs current branch (or HEAD). Use requestRefDiff(b.Name, cur), where cur = c.git.branch (or "HEAD" if empty).
+
+Wait — "Compare with current" — current branch vs selected branch: `git diff <current> <branch>`? Order: refA=current, refB=branch? The title would be "main vs feature". Let's go with requestRefDiff(cur, b.Name, "").
+agent: Now the Git tile branch context menu ("Compare with current"):
+tool: edit internal/core/git_ui.go [running]
+tool: edit completed (2ms)
+thinking: Wait — gitBranchContextAction: does requestRefDiff need the palette to close first? The palette activation flow probably closes the palette before calling the action (palette.go:365 `case paletteGitBranch...: c.gitBranchContextAction(item)` — let me check whether the palette closes before dispatch). Looking at the flow — other actions like gitCheckout are called directly, so requestRefDiff should be fine.
+
+Next, the project tree's "Diff with buffer" menu item. Add the constant `projectActionDiffBuffer`, and add the menu item to openProjectContext for non-directory entries, and also add the handler to projectContextAction:
+
+```go
+case projectActionDiffBuffer:
+    c.diffProjectFile(item.path)
+```
+
+Handler:
+```go
+// diffProjectFile compares an open file's buffer with its copy on disk.
+func (c *Core) diffProjectFile(path string) {
+	_, text, err := c.BufferTextPath(path)
+	if err != nil {
+		c.fail(filepath.Base(path) + " is not open")
+		return
+	}
+	c.openDiffReview(...)  // old = on disk, new = buffer
+}
+```
+Actually, reuse diffFileVsBuffer? That one uses the active buffer. Let me generalize: diffFileVsBuffer uses BufferText (active). For the project menu, the buffer is at `path`. Let me write a small helper in diff.go:
+
+```go
+func (c *Core) diffOpenFileVsDisk(path string) {
+	_, text, err := c.BufferTextPath(path)
+	if err != nil {
+		c.fail(filepath.Base(path) + ": not open in a tab")
+		return
+	}
+	disk, err := os.ReadFile(path)
+	if err != nil && !os.IsNotExist(err) {
+		c.fail("diff: " + err.Error())
+		return
+	}
+	c.openDiffReview(filepath.Base(path)+" (disk vs buffer)", string(disk), text)
+}
+```
+
+Hmm wait — what does BufferTextPath return on error? Let me check the signature: `func (c *Core) BufferTextPath(path string) (BufferInfo, string, error)`. Good.
+
+Menu item: add it after "Open" in openProjectContext:
+```go
+if !entry.dir {
+	c.palette.all = append(c.palette.all, paletteItem{label: "Open", path: entry.path, action: projectActionOpen})
+	c.palette.all = append(c.palette.all, paletteItem{label: "Diff with buffer", path: entry.path, action: projectActionDiffBuffer})
+}
+```
+
+Add the constant after projectActionCopyRelPath? The constants are:
+```go
+projectActionOpen = iota + 1
+projectActionNewFile
+projectActionNewDirectory
+projectActionRename
+projectActionDelete
+projectActionCopyRelPath
+projectActionConfirmDelete
+```
+Add `projectActionDiffBuffer` after projectActionConfirmDelete (to avoid renumbering... renumbering wouldn't actually be a problem, but adding it at the end is safer).
+agent: Now the Project tree menu item:
+tool: bash sed -n '330,345p' internal/core/project.go; sed -n '210,230p' internal/core/t... [running]
+tool: bash completed (16ms)
+thinking: Let's add the "Diff with buffer" action to the project tree. Actually, thinking about it again—the task says "allow opening from the Git tile (e.g., right-click a branch → Compare with current) and from the Project tree."
+
+As for the project tree, a reasonable action would be to compare a file in the tree with the currently open buffer, or with the saved version on disk. However, the simplest and most useful thing would be: "Diff with buffer"—if that file is open in a tab, compare the buffer on disk with the contents of the tab. Let's add this.
+
+Actually, let me reconsider. The `:diff` command already covers file-vs-file comparison. As for the project tree, adding a "Diff with buffer" item for files that are open makes sense. Let's add it.
+
+Let me check projectContextAction and the paletteItem struct, and add the action.
+tool: edit internal/core/project.go</parameter>\n<parameter name="edits">[{\"oldText\": ... [running]
+tool: edit failed (1ms)
+  Could not edit file: internal/core/project.go</parameter>\n<parameter name="edits">[{\"oldText\": \"\\tcase projectActionCopyRelPath:\\n\\t\\tc.copyToClipboard(c.projectRelPath(item.path))\\n\\tcase projectActionConfirmDelete:\\n\\t\\tc.deleteProjectPath(item.path)\\n\\t}\", \"newText\": \"\\tcase projectActionCopyRelPath:\\n\\t\\tc.copyToClipboard(c.projectRelPath(item.path))\\n\\tcase projectActionConfirmDelete:\\n\\t\\tc.deleteProjectPath(item.path)\\n\\tcase projectActionDiffBuffer:\\n\\t\\tc.diffProjectFile(item.path)\\n\\t}\"}]</parameter>. Error code: ENOENT.
+thinking: My edit call was in an invalid format. I'll redo it correctly. Also, I need to check whether `tabForPath` exists. Let me verify.
+tool: bash grep -n "func (c \*Core) tabForPath\|func (c \*Core) buffer(" internal/core/*... [running]
+tool: bash completed (29ms)
+thinking: `tabForPath` doesn't exist. `buffer(path)` returns (tabState, error), but it might "open" the buffer as a side effect. Let me check `buffer`:
+tool: bash sed -n '175,215p' internal/core/tabs.go [running]
+tool: bash completed (3ms)
+thinking: `buffer(path)` is read-only with respect to existing tabs (it returns an error if not found). Therefore, we can use `c.buffer(entry.path)` to check whether a file is open. However, in the menu construction (openProjectContext), it's fine to call c.buffer — syncTab is called, but that's okay.
+
+Let's fix the edit for project.go with the correct format. We'll use `c.buffer(entry.path) == nil` as the check... buffer returns (*tabState, error). So `if _, err := c.buffer(entry.path); err == nil`.
+tool: edit internal/core/project.go [running]
+tool: edit completed (1ms)
+thinking: Oops — I introduced a typo: `c.deleteProjectPath(item.path))` has one extra parenthesis. Let me fix it.
+tool: edit internal/core/project.go [running]
+tool: edit internal/core/diff.go [running]
+tool: edit completed (3ms)
+tool: edit completed (4ms)
+thinking: Alright, let's build and check for compile errors. Also, I'll add the help text too. First, let's build:
+tool: bash cd /Users/comanche_ak/.ezh/state/worktrees/bench-ezh-task16-ud35-128k/exp-ezh... [running]
+tool: bash failed (3ms)
+  /bin/bash: line 0: cd: /Users/comanche_ak/.ezh/state/worktrees/bench-ezh-task16-ud35-128k/exp-ezh-task16-ud35-128k-low-preserve-pi-rpc__16-general-diff-view: No such file or directory
+thinking: Weird — pwd was showing that directory earlier. Maybe the shell's cwd got reset. Let me check pwd and the directory listing.
+tool: bash pwd; ls -d /Users/comanche_ak/.ezh/state/worktrees/bench-ezh-task16-ud35-128k... [running]
+tool: bash completed (7ms)
+thinking: The directory exists, and pwd is there too. The `cd` failure is strange—maybe it's a transient issue. Anyway, let's just run `go build` without `cd`.
+tool: bash go build ./... 2>&1 | head -20 [running]
+tool: bash completed (698ms)
+thinking: `BufferText()` returns `(string, uint64)` — I had the order mixed up. The text comes first! Let me fix it: `text, _ := c.BufferText()`.
+tool: bash sed -i '' 's/_, text := c.BufferText()/text, _ := c.BufferText()/g' internal/... [running]
+tool: bash completed (2.5s)
+thinking: The build passes. Next, I'll add help text to the Git section of help.go. I'll add a `:diff` line after the `:git` command. Let's insert it after `:git merge         open the 3-way merge view for the active file`:
+
+```
+  :diff <fileA> <fileB>   compare two files (or two git refs)
+  :diff [refA] [refB]     compare git refs; no args: HEAD vs worktree
+  :diffthis               compare the buffer with the file on disk
+```
+
+Also, I'll mention the keys of the diff view. Alright, let's add it.
+agent: Build passes. Now add help text:
+tool: edit internal/core/help.go [running]
+tool: edit completed (3ms)
+thinking: Wait — helpSection maps the topic "diff" to "Git". Good, `:help diff` will display the Git section.
+
+Hmm, but there might be a test that verifies the contents of the help text, or a test that counts the number of lines. Let me check the help tests. Also, I'll check whether there are any tests that snapshot the help output.
+tool: bash grep -n "func Test" internal/core/help_test.go | head; go test ./internal/cor... [running]
+tool: bash completed (1.2s)
+thinking: Next, I'll write the tests. First, let me check how the review rendering test and the `rows` helper behave, and check whether there are any existing tests for the changeset review rendering that I can reference. Also, I'll check how the tests trigger `:cmd<CR>` — via `keys(c, ":git status<CR>")`.
+
+Test plan for `internal/core/diff_test.go`:
+
+1. `TestDiffCommandComparesFiles` — create two files in a temp directory, run `:diff a b<CR>`, verify that the review opens with kind reviewDiff, that the lines contain +/- markers, that hunk navigation works, that `d` toggles side view, and that `q` closes it.
+
+Wait — `:diff a.go b.go` — path resolution: relative paths are resolved against the project root / document directory / cwd. In newCore, the document is at tmpdir/main.go. If I create the files in the same directory as main.go, then relative names will resolve via the document directory.
+
+But note: `:diff` with two arguments where both exist as files → openFileDiff. The review opens. Check the contents of `c.review.lines`.
+
+2. `TestDiffThisComparesBufferWithDisk` — newCore writes "old\n" to main.go; type edits to make it dirty (e.g., `Anew\n<Esc>`), then `:diffthis<CR>`; verify that the diff shows -old +new; verify that the buffer is unchanged and not saved; verify that it closes with q.
+
+3. `TestDiffThisConflictKeepsChanges` — simulate an external edit: write different content to the disk file (doc.conflict?). Verify that the diff opens and the buffer's text is intact.
+
+4. `TestDiffRefParsing` — call `c.SetDiffRefText("main vs feature", lines)` with raw unified diff lines; verify ops/lines/hunks; verify that `]`/`[` navigation works; that the side view is built.
+
+5. `TestDiffNoChanges` — identical files → info message, no review.
+
+6. `TestDiffRenderDoesNotAllocate` — open a diff review, render, AllocsPerRun == 0.
+
+7. Ref request test: `:diff main feature<CR>` — git.root is empty in the core test → fails with "not a git repository". This is testable: keys(c, ":diff a b<CR>") without a git repo → msgErr contains "not a git repository".
+
+8. Server test for GitDiffRef using a real git repo: create a branch, commit a change on the branch, then request `:diff main feature`... how does the server test drive `:diff`? Check how git_test drives `:git status` — probably via the RPC key input or the Core API. Let me look at server/git_test.go some more.
+
+Also, I need to double-check that `selectHunk` works when called via diffKey — it updates the status with the changeset format " REVIEW %s hunk %d/%d" — no problem.
+
+One issue: in `buildDiffReview`, I set `c.review = reviewState{...}` and then set selected/top. But `c.review.status` = " REVIEW title" — selectHunk later sets it to " REVIEW title hunk 1/2". No problem.
+
+Another issue: `renderReview` draws the title row at row 0 when tabRows() != 0 — for a diff review opened via `:diff`, tabRows is probably 1 (the tab strip). No problem.
+
+Now — an important check: `Key()` dispatch. When the review is active, does `c.Key` route to ReviewKey? In the server, api.go routes keys. But in core tests, `keys(c, ":diff a b<CR>")` types into the command line; after Enter, exec runs. Then, subsequent `keys(c, "]")` — does Core.Key route to ReviewKey when a review is active? Let me check the review handling in core.go's Key... I didn't see a ReviewKey call in core.Key. Let me search for where review keys are handled in core.Key.
+tool: bash grep -n "review" internal/core/core.go | head; echo ===; sed -n '340,425p' in... [running]
+tool: bash completed (11ms)
+thinking: In other words, Core.Key doesn't route review keys — that's the server's job (api.go:346-347: if a review is active, call ReviewKey). Let's check how the review key tests are done in core — review_test.go calls `c.ReviewKey("y")` directly. And for the changeset tests, let's check how changeset_test.go handles keys — it probably calls c.ReviewKey directly too.
+
+So in my tests, after opening the diff with `keys(c, ":diff a b<CR>")`, I'll navigate with `c.ReviewKey("]")` and so on. And for rendering tests, I'll use c.Render.
+
+Wait — but how does the client's key input reach ReviewKey? In the server's api.go Key handler: if a review is active → ReviewKey. Let me check around lines 340-350 of api.go to confirm that reviewDiff keys are routed (ActiveReview returns true for reviewDiff — yes, I made it do so).
+
+Let's check api.go:340-360.
+tool: bash sed -n '330,365p' internal/server/api.go; sed -n '180,200p' internal/server/a... [running]
+tool: bash completed (9ms)
+thinking: Good — the server routes all keys to ReviewKey when ActiveReview() is true. reviewDiff works with this.
+
+One concern: `api.go:188` — `if _, active := c.ActiveReview(); !active { c.OpenChangeset(...) }` — if a diff review is open and the agent edits a file, OpenChangeset gets skipped. This is an existing behavioral pattern, and it's acceptable.
+
+Also session.go:659/777 — check what these do with ActiveReview:
+tool: bash sed -n '650,665p' internal/server/session.go; sed -n '770,785p' internal/serv... [running]
+tool: bash completed (9ms)
+thinking: These are all consistent with the semantics of "review is open → don't interrupt with a changeset." No problem.
+
+Alright, let's write the tests. First, I'll check changeset_test.go to see how the changeset review is opened/tested, and how `:agent review` and such are being tested, so I can follow the conventions. Also, I'll check how the tests are asserting the review lines.
+tool: bash grep -n "func Test" internal/core/changeset_test.go; sed -n '1,60p' internal/... [running]
+tool: bash completed (9ms)
+thinking: The conventions are clear. Next, I'll write `internal/core/diff_test.go`:
+tool: write internal/core/diff_test.go [running]
+tool: write completed (1ms)
+thinking: Wait — `gitBranch` type — let me check the actual type name of a branch in git_ui.go. `openGitBranchContext(b git.Branch, ...)` — this is `git.Branch` from internal/git. And `c.git.menuBranch` — let me check its type. Also `requestRefDiff` when git.root == "" — it calls c.fail, and req is not set. Good.
+
+Let me check the type of the menuBranch field.
+tool: bash grep -n "menuBranch" internal/core/git.go internal/core/git_ui.go | head -3; ... [running]
+tool: bash completed (9ms)
+thinking: `gitBranch` should be `git.Branch` — my test was using the non-existent `gitBranch{name: "feature"}`. In fact, the last test doesn't even need menuBranch. Let's fix the test: remove that line. Also, check the field names of git.Branch (Name).
+tool: edit internal/core/diff_test.go [running]
+tool: bash go test ./internal/core/ -run 'TestDiff' 2>&1 | tail -20 [running]
+tool: edit completed (1ms)
+tool: bash completed (251ms)
+thinking: `c.Message()` returns `(string, bool)` — the second value is msgErr (bool), not error. Let's fix it: `msg, isErr := c.Message(); isErr && strings.Contains(...)`. In the "needs git repository" test, we expect an error message: `if msg, err := c.Message(); !err || !strings.Contains(...)`.
+tool: bash cd internal/core 2>/dev/null; sed -i '' 's/if msg, err := c.Message(); err ||... [running]
+tool: bash failed (7ms)
+  sed: internal/core/diff_test.go: No such file or directory
+thinking: The `cd internal/core` succeeded, so the subsequent path was wrong. Let's use the edit tool instead — that's cleaner.
+tool: edit internal/core/diff_test.go [running]
+tool: edit failed
+  edits[2] and edits[3] overlap in internal/core/diff_test.go. Merge them into one edit or target disjoint regions.
+thinking: Hmm, edits[2] and edits[3] — the last two both target the "not a git repository" block. There are two occurrences of that pattern (TestDiffNeedsGitRepoForRefs and TestDiffBranchContextCompare). The oldText of edit[2] includes the trailing context `func TestDiffRenderDoesNotAllocate`, and edit[3] ends at EOF. These don't overlap textually, but... the tool determined they overlap — probably because edit[3]'s oldText is a substring that appears within edit[2]'s region? edit[3]'s oldText is `if msg, err := c.Message(); err == nil || !strings.Contains(msg, "not a git repository") {\n\t\tt.Fatalf(...)\n\t}\n}\n`, which appears in two places (not unique!). Let's handle each one with more context included.
+tool: edit internal/core/diff_test.go [running]
+tool: edit completed (1ms)
+thinking: Also, in TestDiffThisWithoutChanges, `c.Message()` returns (string, bool) — already fixed. And in TestDiffBranchContextCompare, the variable name `err` was shadowing... fixed. Running the tests.
+tool: bash go test ./internal/core/ -run 'TestDiff' 2>&1 | tail -20 [running]
+tool: bash completed (1.3s)
+thinking: A panic is occurring at openFileDiff:119. Let me check the beginning of the panic message and line 119 of diff.go.
+tool: bash go test ./internal/core/ -run 'TestDiffCommandComparesFiles' 2>&1 | head -15;... [running]
+tool: bash completed (421ms)
+thinking: Panic at diff.go:206 in buildDiffReview: `c.review.top = max(hunks[0].dispStart-2, 0)` — index out of range, hunks[0] with length 0? No wait, "index out of range [0] with length 0" — hunks is empty? But buildDiffReview should return early if len(hunks)==0… unless line 206 is `hunks[0]` after the check. Wait, ops has length 5 ({0x..., 0x5, 0x8} — len 5? cap 8). Hmm, ops length is 5.
+
+Wait — the actual problem is: `c.review = reviewState{...}` is done after computing hunks, but `h.dispStart` is set on `&c.review.hunks[idx]` before c.review is assigned! Inside the loop I'm doing `h := &c.review.hunks[idx]` — but c.review.hunks is only set at the end via struct literal assignment. During the loop, c.review.hunks is empty (or stale)! This is the bug: I'm writing hunk ranges into c.review.hunks before assigning the new reviewState.
+
+Fix: build a local `hunks` slice, set ranges on it, then assign to c.review. Let me restructure buildDiffReview:
+
+```go
+hunks := hunkRanges(ops)
+...
+for i, op := range ops {
+	if idx, ok := hunkAt[i]; ok {
+		if cur >= 0 {
+			hunks[cur].dispEnd = len(uni)
+			hunks[cur].sideEnd = len(side)
+		}
+		cur = idx
+		h := &hunks[idx]
+		...
+	}
+	...
+}
+if cur >= 0 { hunks[cur].dispEnd = len(uni); hunks[cur].sideEnd = len(side) }
+c.review = reviewState{..., hunks: hunks, ...}
+```
+agent: Found it — I'm writing hunk ranges into `c.review.hunks` before assigning the new state. Fix:
+tool: edit internal/core/diff.go [running]
+tool: bash go test ./internal/core/ -run 'TestDiff' 2>&1 | tail -15 [running]
+tool: edit completed (4ms)
+tool: bash completed (1.1s)
+thinking: Three problems:
+
+1. `side line without separator: "@@ a.txt vs b.txt @@"` — the header line doesn't contain a separator. My test asserts that every side line contains a separator. The header line is identical in both views (no separator). Fix the test: skip the "@@" line.
+
+2. `TestDiffThisComparesBufferWithDisk`: minus is "old line" but plus is "" — the plus line wasn't found? keys(c, "Anew line\n<Esc>") — in normal mode, `A` appends at the end of line! Not prepend. `A` = append at end of line. So the text became "old line\nkeep\nnew line\n"? Then the diff would be: keep/old line unchanged, +new line at the end. Hmm, but the test says plus is "" — meaning no "+" line was found?? Wait, the diff is old="old line\nkeep\n" new="old line\nkeep\nnew line\n" — one hunk with "+new line". plus should be "new line". Could it be… `A` in vim.Keys — "Anew line\n<Esc>": A enters append mode, types "new line", Enter, Esc. Text = "old line\nkeep\nnew line\n". Hmm wait, but the earlier assertion `text(c) != "new line\nold line\nkeep\n"` should also fail… The test failed first on minus/plus. minus="old line" was found. plus="" means no line starting with "+" was found?
+
+Ah wait — maybe the issue is: `keys(c, "Anew line\n<Esc>")` — vim.Keys splits "\n"… the `\n` inside the string is a newline character. How do other tests input Enter? Looking at review_test: keys(c, "A!<Esc>") — no newline. Let me check how tests input CR… maybe vim.Keys("<CR>")? Hmm, "\n" might be interpreted as a literal newline key = Enter. Let me check vim.Keys.
+
+Actually, the problem might be elsewhere: after `Anew line\n<Esc>`, the buffer = "old line\nkeep\nnew line\n"? No wait — A appends at the end of the current line. The cursor starts at line 0 (the "old line" line? or the first line). A appends after "old line" → "old linework new line"? No — "A" appends at end of line, then the typed text "new line" follows, then "\n" creates a new line… so line 0 becomes "old linenew line"? Hmm, no: A enters insert mode at end of line; typing "new line" → "old linenew line"; Enter → new empty line; Esc. So text = "old linenew line\n\nkeep\n"? That's a mess.
+
+Let me check how other tests edit the buffer. In review_test: keys(c, "A!<Esc>") on "abc\n" → "abc!\n". So A appends at end of line. For prepend, use "I...<Esc>" or "ggO...<Esc>". In TestDiffThisConflictKeepsChanges I used "ggOedited<Esc>" — O opens a line above. That's correct.
+
+For TestDiffThisComparesBufferWithDisk, let me use "ggOnew line<Esc>" → prepend "new line" at the top: text = "new line\nold line\nkeep\n". Diff old(disk)="old line\nkeep\n" new="new line\nold line\nkeep\n" → hunk: +new line. minus="" plus="new line". My assertion expects minus="old line" — wrong. Let me restructure: make the disk file different: write disk contents "old line\nkeep\n" and make the buffer "old line\nkeep changed\n" via a substitution on line 1. More simply: use "G$ca..."? Let me do this: cursor starts on line 0; "jj" to line 1? Then "s" to change… Simplest: use $a to append to the last line: keys(c, "G$a changed<Esc>") → "old line\nkeep changed\n". Diff: -keep +keep changed. minus="keep", plus="keep changed".
+
+Let me rewrite that part of the test:
+```go
+keys(c, "G$a changed<Esc>")
+...
+if minus != "keep" || plus != "keep changed" { ... }
+if text(c) != "old line\nkeep changed\n" ...
+```
+Wait, but the buffer's dirty check: after the edit, doc.Dirty() is true. Good.
+
+3. `TestDiffRefTextParsesUnifiedOutput`: hunks = 3, want 2. The "--- a/main.go" and "+++ b/main.go" lines: line[0] is '-' and '+' → parsed as ops! My parser only skips "@@", "diff --git", "index", "\\" — but "--- "/"+++ " lines start with -/+. Need to skip them. How to distinguish: a "--- " line has the form "--- " followed by a path; a real deletion line could be "-function..." but rarely "--- x". git's convention: "--- " and "+++ " appear before the first @@. Common approach: track whether we've seen a @@ header; before the first hunk, skip "---"/"+++" lines. Let me implement: seenHunk bool; if line starts with "--- " or "+++ " and !seenHunk → skip. Set seenHunk=true when we see a line starting with "@@".
+
+Also, "index 1234567..89abcde 100644" starts with 'i' → skipped by default. "diff --git" starts with 'd' → skipped. Good.
+
+Let me fix parseUnifiedOps:
+```go
+func parseUnifiedOps(lines []string) []diffOp {
+	var ops []diffOp
+	seenHunk := false
+	for _, line := range lines {
+		if line == "" {
+			ops = append(ops, diffOp{' ', ""})
+			continue
+		}
+		switch {
+		case strings.HasPrefix(line, "@@"):
+			seenHunk = true
+		case !seenHunk && (strings.HasPrefix(line, "--- ") || strings.HasPrefix(line, "+++ ")):
+			// file headers, not content
+		case line[0] == '+':
+			ops = append(ops, diffOp{'+', line[1:]})
+		case line[0] == '-':
+			ops = append(ops, diffOp{'-', line[1:]})
+		case line[0] == ' ':
+			ops = append(ops, diffOp{' ', line[1:]})
+		}
+	}
+	return ops
+}
+```
+Wait, but empty lines before a hunk… "(no changes)" → no ops → no hunks → info. Good. Edge case: an empty context line "" inside a hunk → op{' ', ""} — but an empty line before any hunk would also add an op… acceptable.
+
+Hmm, one more: a "--- " line after seenHunk (e.g., a deleted line that literally starts with "-- ")? Rare; acceptable heuristic (git itself has this ambiguity too).
+
+Also fix the test's side-line separator assertion to skip the header line.
+tool: edit internal/core/diff.go [running]
+tool: edit internal/core/diff_test.go [running]
+tool: edit completed (3ms)
+tool: edit completed (3ms)
+thinking: Also, in TestDiffThisComparesBufferWithDisk, the side view check `&c.review.lines[0] != &c.review.sideLines[0]` — this is in TestDiffCommandComparesFiles, and it's comparing pointers to slice elements — the address comparison `&c.review.lines[0] != &c.review.sideLines[0]` is valid Go. OK.
+
+Also, TestDiffRefTextParsesUnifiedOutput expects 8 operations: lines within hunks: " func a() {}", "-func b() {}", "+func b() int { return 1 }", "+func c() {}", " func d() {}" = 5 operations; second hunk: "-old", "+new" = 2 operations. Total 7, not 8! Let me count the test input: after the first @@: context, -, +, +, context = 5; after the second @@: -, + = 2. Total 7. The test says 8 — fix it to 7.
+tool: edit internal/core/diff_test.go [running]
+tool: bash go test ./internal/core/ -run 'TestDiff' 2>&1 | tail -15 [running]
+tool: edit completed (1ms)
+tool: bash completed (1.4s)
+thinking: All diff tests passed. Next, let's also verify the side-view pointer check — `&c.review.lines[0] != &c.review.sideLines[0]` — hmm, this was passing. Wait, in the test I wrote `if !c.review.side || &c.review.lines[0] != &c.review.sideLines[0]`. applyDiffView sets lines = sideLines, so they share the same backing array → the pointers are equal. OK.
+
+Next, let's add server tests for GitDiffRef using an actual git repository. Let me look at the existing server git tests and follow that pattern (how they issue `:git` commands and read the results).
+agent: Core tests pass. Now let me look at the server git test to add a ref-diff test:
+tool: bash sed -n '60,140p' internal/server/git_test.go; grep -n "func Test" internal/se... [running]
+tool: bash completed (9ms)
+thinking: The server tests are driven via the RPC client. To test `:diff refA refB` end-to-end, I need to either send keys via the RPC key method, or check how the `:git` command is tested. Let me look for tests that send `:` commands via RPC — I'll grep for MethodKey or input key in the server tests.
+tool: bash grep -rn "MethodKey\|KeyParams\|:git status" internal/server/*_test.go | head... [running]
+tool: bash completed (15ms)
+thinking: There's `input.key` for sending keys. Let's check how other server tests send keys — I'll grep for usages of MethodInputKey within the tests.
+tool: bash grep -rn "MethodInputKey" internal/server/*_test.go internal/client/*.go | he... [running]
+tool: bash completed (12ms)
+thinking: There's a `notify` helper that sends input keys. In the server's git tests, we can do the following:
+
+1. Create a session with newGitTestSession (a repo on the main branch, main.go is already committed).
+2. Create a branch "feature", commit changes on it, then switch back to main? Or leave HEAD on feature? For `:diff main feature`, the refs must exist. Steps:
+   - runGit: `git checkout -b feature`, edit main.go, commit, `git checkout main`? But the editor session has main.go open… switching branches with the file open might be fine.
+   
+   Simpler: stay on main and create a branch from a commit: commit a change on main, record its hash, then `git branch feature HEAD~1`? Then `:diff feature main`… actually the simplest is:
+   - The repo has an "initial" commit on main.
+   - Modify main.go and commit on main → now main is 2 commits ahead.
+   - `git branch feature HEAD~1` → feature points to the initial commit.
+   - Send the keys `:diff feature main<CR>` via input.key.
+   - Then verify the review opened: how? Query the frame or core state… the test can check via RPC… is there a way to inspect the review? There's `ActiveReview` used in the API. Hmm — maybe we can check the rendered frame, or use `s.run` directly against the session's core! The test has a `sess` (*Session) — `sess.core` is accessible within the package. For example:
+
+```go
+var kind int
+sess.run? 
+```
+Hmm, `s.run` is a method on Session (private but same package). In the test: `sess.run(func(c *core.Core) { ... })`? run's signature: `func (s *Session) run(fn func(*core.Core)) bool`. Yeah, it's usable.
+
+But wait — timing: git requests are processed asynchronously on the git worker. We need to wait until the review opens. Poll with sess.run until c.ActiveReview() becomes ok, with a deadline.
+
+Let me check what `notify` does and whether there's a `callT` helper… `notify(t, cli, proto.MethodInputKey, proto.InputKey{Key: ...})`. Let me check the notify helper's signature in acp_config_test or a shared helper.
+
+Also, sending ":diff feature main<CR>" character by character: ':' 'd' 'i' 'f' 'f' ' ' … each via notify. Then wait for the review.
+
+Next, assert: the review's kind is reviewDiff, the title is "feature vs main", and the lines contain the diff. And also test the side toggle via ReviewKey through sess.run.
+
+Let me check the notify helper.
+tool: bash grep -rn "func notify\|func callT\|func dialSession\|func initialize" interna... [running]
+tool: bash completed (19ms)
+thinking: Alright. Next, write the server test. Add to internal/server/git_test.go:
+
+```go
+func TestGitDiffRefCommand(t *testing.T) {
+	opt, sess, cleanup := newGitTestSession(t)
+	defer cleanup()
+	cli := dialSession(t, opt.Paths, opt.Name)
+	defer cli.Close()
+	initialize(t, cli)
+
+	repo := ... // need the repo directory. newGitTestSession returns opt, s, cleanup. opt.Path is the file path, and the repo directory is filepath.Dir(opt.Path).
+	runGit(t, filepath.Dir(opt.Path), "checkout", "-q", "-b", "feature")
+	// modify and commit on feature
+	... write to main.go, git add, commit
+	runGit(t, ..., "checkout", "-q", "main")
+
+	// Send :diff feature main
+	for _, r := range ":diff feature main" { notify(t, cli, proto.MethodInputKey, proto.InputKey{Key: string(r)}) }
+	notify(t, cli, proto.MethodInputKey, proto.InputKey{Key: "<CR>"})
+
+	// Wait for the review to appear
+	deadline := time.Now().Add(5*time.Second)
+	var title string
+	var lines []string
+	for {
+		sess.run(func(c *core.Core) {
+			if id, ok := c.ActiveReview(); ok {
+				title = id
+				lines = append([]string(nil), c.ReviewLines()...)  // need an accessor!
+			}
+		})
+		...
+	}
+}
+```
+
+Hmm — need a core accessor for the review's lines. There's no public accessor for reviewState. Can add a small public method to core: `DiffViewInfo() (title string, lines []string, side bool, hunks int)`? Or expose `ReviewKind()`. For testability, add the following to core:
+
+```go
+// DiffReviewInfo reports the state of the open general diff view.
+func (c *Core) DiffReviewInfo() (title string, lines []string, side bool, hunks int) {
+	if c.review.kind != reviewDiff {
+		return "", nil, false, 0
+	}
+	return c.review.title, c.review.lines, c.review.side, len(c.review.hunks)
+}
+```
+
+This is a reasonable API for tests and the server. Add it to diff.go.
+
+Then the server test:
+- Wait until title == "feature vs main" and hunks >= 1.
+- Verify that lines contain "-func a() {}" etc.
+- Toggle: sess.run(func(c){ c.ReviewKey("d") }) then verify side==true.
+- Close: c.ReviewKey("q").
+
+Also, the repo directory: opt.Dir? newGitTestSession's Options has Dir: repo. opt is returned — use opt.Dir.
+
+Wait — one issue: after `git checkout main` while the editor session has main.go open — the editor buffer still holds the old contents, but that's fine for the diff refs.
+
+Also note: newGitTestSession commits "initial" with contents like "package main\n\nfunc a() {}\n\nfunc b() {}...". On the feature branch, modify the "func a() {}" line and commit. Then `:diff feature main` shows the reverse (feature→main): the diff from feature to main reverses the change: main has the original, feature has the modified version. `git diff feature main` = changes to turn feature into main. So lines: "+func a() {}" (restored in main) and "-func a() modified". Just assert that the hunks count is >= 1 and that lines contain "func a".
+
+Simpler assertion: hunks >= 1, title correct, side toggle works, and closing works. Also verify that the lines contain the string "func a".
+
+Let me also double-check that `sess.run` exists with that signature, and that Session has a `core` field... run is defined in session.go: `func (s *Session) run(fn func(*core.Core)) bool`. Good.
+
+Timing: input keys are processed asynchronously. The git worker runs git diff. Polling sess.run is fine.
+
+One more consideration: `:diff feature main<CR>` — command input: typing ':' opens the command line. Characters are sent one at a time via InputKey. Space character: Key " ". OK.
+
+But wait — the session's editor might be focused on the main.go buffer. No problem.
+
+Potential issue: input.key routing — if a review is active, keys go to ReviewKey. But during typing there's no review. OK.
+
+Also, after the diff view opens, subsequent key inputs go to ReviewKey — we don't send any more.
+
+Let me also double-check that `initialize` and `dialSession` are used similarly in git_test (TestGitAPISeesEditorSavesAndStagesHunk uses them). Good.
+
+Now, add DiffReviewInfo to core and write the server test.
+agent: Let me add a small public accessor for the diff view (used by tests) and write the server test:
+tool: edit internal/core/diff.go [running]
+tool: bash tail -40 internal/server/git_test.go [running]
+tool: edit completed (1ms)
+tool: bash completed (3ms)
+thinking: The existing tests drive the core directly with `sess.run(func(c *core.Core) { c.Key(...) })` — simpler than RPC keys. Let's follow that pattern. Let's look at the beginning of that test (TestServerGitFetchAndCreateBranchFromOriginMain) and copy the setup (the repo variable).
+tool: bash sed -n '303,360p' internal/server/git_test.go [running]
+tool: bash completed (3ms)
+thinking: The pattern is clear. Next, I'll write a server test for `:diff refA refB`. I'll append it to internal/server/git_test.go:
+
+```go
+func TestServerDiffCommandComparesRefs(t *testing.T) {
+	opt, sess, cleanup := newGitTestSession(t)
+	defer cleanup()
+	repo := opt.Dir
+
+	// Advance main and branch off before that, so that feature and main differ.
+	runGit(t, repo, "checkout", "-q", "-b", "feature")
+	mainPath := filepath.Join(repo, "main.go")
+	if err := os.WriteFile(mainPath, []byte("package main\n\nfunc a() int { return 1 }\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	runGit(t, repo, "add", "main.go")
+	runGit(t, repo, "commit", "-q", "-m", "feature change")
+	runGit(t, repo, "checkout", "-q", "main")
+
+	sess.run(func(c *core.Core) {
+		for _, r := range ":diff feature main" {
+			c.Key(string(r))
+		}
+		c.Key("<CR>")
+	})
+
+	deadline := time.Now().Add(5 * time.Second)
+	var title string
+	var lines []string
+	var hunks int
+	var side bool
+	for {
+		sess.run(func(c *core.Core) {
+			title, lines, side, hunks = c.DiffReviewInfo()
+		})
+		if title != "" {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("the :diff feature main view did not open")
+		}
+		time.Sleep(25 * time.Millisecond)
+	}
+	if title != "feature vs main" {
+		t.Fatalf("title = %q", title)
+	}
+	if hunks != 1 {
+		t.Fatalf("hunks = %d, want 1", hunks)
+	}
+	// main restores the original line, and feature replaced it.
+	var joined strings.Builder
+	for _, line := range lines {
+		joined.WriteString(line)
+		joined.WriteString("\n")
+	}
+	if !strings.Contains(joined.String(), "-func a() int { return 1 }") ||
+		!strings.Contains(joined.String(), "+func a() {}") {
+		t.Fatalf("diff lines:\n%s", joined.String())
+	}
+
+	// Toggle to side-by-side display and close the view.
+	sess.run(func(c *core.Core) { c.ReviewKey("d") })
+	sess.run(func(c *core.Core) {
+		_, _, side, _ = c.DiffReviewInfo()
+	})
+	if !side {
+		t.Fatal("d did not switch to the side-by-side view")
+	}
+	sess.run(func(c *core.Core) { c.ReviewKey("q") })
+	sess.run(func(c *core.Core) {
+		if title, _, _, _ := c.DiffReviewInfo(); title != "" {
+			t.Fatal("q did not close the diff view")
+		}
+	})
+}
+```
+
+Wait — regarding direction: `git diff feature main` = the changes needed to turn feature into main. feature has "func a() int { return 1 }", and main has "func a() {}". Therefore, in the diff from feature→main, "-func a() int { return 1 }" and "+func a() {}" are shown.
+
+Hmm — the initial commit's contents: "package main\n\nfunc a() {}\n\nfunc b() {}\n\nfunc c() {}\n\nfunc d() {}\n\nfunc e() {}\n\nfunc f() {}\n". The feature commit replaces the entire file with "package main\n\nfunc a() int { return 1 }\n". Therefore, git diff feature main will have many hunks (deletion of b through f, etc.) — hunks won't be 1! The entire file was replaced → probably one big hunk (the whole file was changed: line 1 "package main" is the same... actually "package main" and the blank line are common, so hunks are: one hunk replacing "func a() {}" with "func a() int { return 1 }", and another hunk deleting b through f. So hunks = 2.
+
+Simpler approach: on feature, change only one line:
+```go
+content := "package main\n\nfunc a() int { return 1 }\n\nfunc b() {}\n\nfunc c() {}\n\nfunc d() {}\n\nfunc e() {}\n\nfunc f() {}\n"
+```
+That is, take the original contents and only modify the func a line. Then git diff feature main → 1 hunk: "-func a() int { return 1 }" "+func a() {}".
+
+I'll construct it explicitly:
+```go
+base := "package main\n\nfunc a() {}\n\nfunc b() {}\n\nfunc c() {}\n\nfunc d() {}\n\nfunc e() {}\n\nfunc f() {}\n"
+feature := strings.Replace(base, "func a() {}", "func a() int { return 1 }", 1)
+```
+
+Also, regarding checkout main with the editor session open: the editor's buffer holds the old contents, but the file on disk changes. The core might mark it as a conflict, but that's fine — :diff uses git refs, not the buffer.
+
+One concern: `git checkout -q main` while the session is watching the file — DiskChanged might fire, but that's fine.
+
+Also, does the review open only after the git worker completes? Yes. And `:diff feature main` — neither "feature" nor "main" exists as a file in the project directory... wait, diffFileIfExists checks for files named "feature"/"main" in the project root/repo directory. There's no file called "feature" in the repo. But note: the document directory is the repo. There's no file called "feature" there. Good → ref diff.
+
+Hmm, wait — one potential pitfall: `:diff feature main` with one argument... no, two arguments. OK.
+
+Also, the title: the server constructs it as "feature vs main" (left=refA="feature", right=refB="main"). Good.
+
+Alright, I'll append this test.
+tool: bash cat >> internal/server/git_test.go <<'EOF' [running]
+tool: bash completed (1.8s)
+thinking: index.lock exists — the session's git worker is running (the initial refresh) and is holding the lock. Need to wait until the session's git becomes idle before running git commands. Options: wait for the git status to become clean via waitGitStatus (like TestGitAPISeesEditorSavesAndStagesHunk does), or add a retry loop to runGit for index.lock. The existing tests run runGit immediately after newGitTestSession (e.g., the fetch test runs `git remote add`, which doesn't need the index lock... `checkout -b` does need it).
+
+Best approach: first wait for the status via the RPC client like TestGitAPISeesEditorSavesAndStagesHunk does, or poll for the existence of .git/index.lock. Let's dial the client, wait for the status, then do the git operations. Actually, more simply: poll until .git/index.lock disappears:
+
+```go
+deadline := time.Now().Add(5 * time.Second)
+for {
+	if _, err := os.Stat(filepath.Join(repo, ".git", "index.lock")); os.IsNotExist(err) {
+		break
+	}
+	if time.Now().After(deadline) { t.Fatal("git lock did not clear") }
+	time.Sleep(25 * time.Millisecond)
+}
+```
+
+However, the session's git worker may grab the lock again later (periodic refresh?). Let's check: does the session periodically refresh git status? refreshGit is called on buffer changes and on request. After the initial New, there's probably one initial refresh. After that it's quiet. The race window is small, but a checkout during a refresh could still collide. As an alternative, use the RPC GitDiff API? No — we need the branch to exist.
+
+Alternative robust approach: retry runGit on failure. Let's add a small helper to the test: runGitRetry that retries up to 5 times on "index.lock" errors. Simple and robust.
+tool: edit internal/server/git_test.go [running]
+tool: edit completed (2ms)
+compact: started (threshold)
+compact: done (115,527 -> 27,754 tokens)
+thinking: Wait — my loop's logic: `for { ... if err == nil return; if !contains index.lock || deadline passed { fatal }; sleep }`. If it's not a lock error → fatal. If it's a lock error and the deadline hasn't passed → sleep and retry. OK.
+
+Run the test.
+tool: bash go test ./internal/server/ -run 'TestServerDiffCommandComparesRefs' -v 2>&1 |... [running]
+tool: bash completed (300ms)
+thinking: runGitRetry already exists at line 80?! I must have added it in a previous edit... no wait—line 80 is where I inserted it (after runGit at lines 68-78). And line 250—did my heredoc append also add it? No... let me verify: my edit replaced the runGit function and added runGitRetry. But the error says there's a redeclaration at line 250. Maybe the append heredoc from earlier... no, that only appended TestServerDiffCommandComparesRefs. Hmm, maybe there was already a runGitRetry somewhere else in the file (from a previous task?), and my edit added a duplicate. Let me check both locations.
+tool: bash sed -n '78,98p' internal/server/git_test.go; echo ===; sed -n '245,265p' inte... [running]
+tool: bash completed (8ms)
+thinking: `runGitRetry` already existed (around line 250, probably added in a merge task). My duplicate should be deleted — the existing one uses `runGitFail`. Delete the one I added.
+tool: edit internal/server/git_test.go [running]
+tool: edit completed (3ms)
+thinking: Wait — the existing runGitRetry is at line 250, which is after my test (the one I appended at the end of the file?). No wait — my test was appended at the end of the file, so it's after line 250? Let me check: the file had runGitRetry around line 250 (inside the merge test section). My test was appended at the very end. No problem. But wait — my test is at the end of the file, and runGitRetry is defined around line 250 — in Go, order doesn't matter. Okay.
+
+Let me run the test.
+tool: bash go test ./internal/server/ -run 'TestServerDiffCommandComparesRefs' -v 2>&1 |... [running]
+tool: bash completed (1.8s)
+thinking: The server tests passed. Next, run the full test suite for the core + git + server packages, then run `go test ./...` afterward. Also, check the zero-allocation test for the review rendering that exists for the changeset (TestChangesetReviewTwoLineFooterAndZeroAllocs) — my diff rendering test covers the allocation.
+
+Also, I should double-check that the `gitMenuCompare` branch in git_ui.go and the project menu are working — compilation passed. But is there a test that verifies the project menu? Let me quickly run the full test suite.
+tool: bash go test ./... 2>&1 | grep -v "^ok\|no test files" | head -20 [running]
+tool: bash completed (9.7s)
+thinking: `TestProjectContextMenuCreatesDirectory` is failing — my changes to project.go affected the context menu items. Let me look at that test.
+tool: bash sed -n '140,185p' internal/core/project_test.go [running]
+tool: bash completed (6ms)
+thinking: The test navigates the context menu with `<Down><Down><CR>` and expects "New directory". The menu items for a directory entry (main.go is a file, not a directory... wait, `projectSelect(t, c, "main.go")` selects main.go — a file). Context menu for a file: the items are... let me look at openProjectContext and check the order of items. My change added "Diff with buffer" conditionally — where? I added it after "Copy relative path" and before "Confirm delete"? Let me check the current item order in project.go.
+tool: bash grep -n "projectAction\|addItem\|items = append" internal/core/project.go | s... [running]
+tool: bash completed (14ms)
+thinking: My "Diff with buffer" item is inserted right after "Open" (line 410), before "New File…". So for a file entry that's open in the editor (main.go is open — the doc's path), the menu becomes: Open, Diff with buffer, New File…, New Directory…, Rename…, Delete…, Copy Relative Path. The test does `<Down><Down><CR>` expecting New Directory (the 2nd Down = New File? No wait…).
+
+Hmm, wait, the test: `c.openProjectContext(2, 2)` then `<Down><Down><CR>` expects "New directory". So originally the menu for a file was: [Open?, New File…, New Directory…, …]. Two Downs from the top… actually maybe the first item is preselected? `<Down>` moves the selection. If the initial selection is item 0, then two Downs → item 2. Originally item 2 = New Directory… (items: 0=Open? or 0=New File?).
+
+Let me look at lines 400–420 to check the exact original ordering.
+tool: bash sed -n '395,425p' internal/core/project.go [running]
+tool: bash completed (10ms)
+thinking: In the test, `main.go` is selected, and this is a file open in the editor (newCore opens main.go). So currently the menu is: Open, Diff with buffer, New File…, New Directory…, … → `<Down><Down>` lands on "New File…" (index 2), not "New Directory…" (index 3). The test types "pkg<CR>" → creates a file named pkg?? But the test failed with "new directory: err=<nil>" — wait, the error says err=<nil> but info is… "info=&{pkg ...}" with err=nil — hmm, the failure message outputs info and err, and err is nil… wait, `err == nil || !info.IsDir()` — the condition that fails is `!info.IsDir()`: "pkg" was created as a file (New File… was selected), so IsDir() is false → fail.
+
+Options:
+1. Move "Diff with buffer" to the end of the menu (after Copy Relative Path) so that the existing indices don't change.
+2. Update the test's navigation.
+
+The test is an existing convention; it's better not to change its navigation semantics… but adding a menu item inevitably shifts positions. The cleanest is: put "Diff with buffer" after "Copy Relative Path" (at the end), so that for files open in the editor, Open=0, New File=1, New Directory=2, … are preserved. Then `<Down><Down>` → New Directory… still works.
+
+But wait — for a file that's not open, the menu is: Open, New File…, New Directory… — the test selects main.go which is open. If I put Diff at the end, the indices for the open-file case are: Open, New File…, New Directory…, Rename…, Delete…, Copy Relative Path, Diff with buffer. `<Down><Down>` = New Directory… ✓.
+
+Let's move it.
+agent: The new menu item shifted indices for an existing test. Move "Diff with buffer" to the end of the menu:
+tool: edit internal/core/project.go [running]
+tool: edit completed (3ms)
+thinking: Wait — but the first failing test (TestProjectContextMenu... the rename test on lines 140–163) uses `<Down><Down><Down><CR>` for Rename. In the case of "other.txt" (not open in the editor — only main.go is open), the menu is: Open, New File…, New Directory…, Rename… → three Downs = Rename ✓ (no Diff item since it's not open). And for main.go (open): Open, New File…, New Directory…, Rename…, Delete…, Copy Relative Path, Diff with buffer.
+
+Hmm, wait, in the first test (around line 140), which entry is selected for rename? `projectSelect(t, c, "other.txt")` — not open → no Diff item → indices don't change ✓.
+
+TestProjectContextMenuCreatesDirectory: main.go is open → Open(0), New File(1), New Dir(2) → `<Down><Down>` = New Dir ✓.
+
+Re-run the core tests.
+tool: bash go test ./... 2>&1 | grep -v "^ok\|no test files" | head -20 [running]
+tool: bash completed (8.7s)
+thinking: All tests passed. Next, run `gofmt -l .` and `make check`. Also, update .plan.md, update the documentation (ARCHITECTURE.md, docs/git.md), update the task file and README, then delete .plan.md and commit.
+
+First, let me check gofmt and make check (make check might take a while — it runs vet and both test matrices).
+agent: All tests pass. Now gofmt and `make check`:
+tool: bash gofmt -l . ; echo "gofmt done"; grep -n "^check:" -A 10 Makefile [running]
+tool: bash completed (39ms)
+thinking: gofmt is flagging diff.go and diff_test.go. Let me check what's wrong — probably alignment or formatting. I'll run gofmt -d to check, and then apply gofmt -w.
+tool: bash gofmt -d internal/core/diff.go internal/core/diff_test.go | head -30; gofmt -... [running]
+tool: bash completed (34ms)
+thinking: Just a missing trailing newline. Fixed. Next, run `make check` (vet + test + test-pure). This might take a few minutes.
+tool: bash make check 2>&1 | tail -15 [running]
+tool: bash completed (9.9s)
+thinking: `make check` passed (both matrices). Next up is documentation:
+
+1. `docs/git.md` — Add a section about the general-purpose diff view.
+2. `docs/ARCHITECTURE.md` — Update the relevant section (Git M5 or review/changeset section). Let me check what's written about changeset review, and where :diff should be documented.
+3. `docs/tasks/16-general-diff-view.md` — Status + progress log.
+4. `docs/tasks/README.md` — Update the tracker.
+
+Let me read the task file and the related docs.
+agent: `make check` passes. Now update docs. Let me read the task file and relevant doc sections:
+tool: bash cat docs/tasks/16-general-diff-view.md; echo ====; grep -n "16" docs/tasks/RE... [running]
+tool: bash completed (10ms)
+thinking: Note: The task mentions `]h`/`[h` — my diffKey handles "h" after the `]`/`[` prefix (prefix state). Let me verify whether diffKey handles the `]`/`[` prefix + "h". I wrote diffKey in diff.go — let me re-check its implementation regarding prefix handling. In review.go, ReviewKey handles "]"/"[" prefixes for changesets. In my diffKey — I need to verify whether `]h` works (i.e., `]` followed by `h`). Let me read the diffKey in diff.go.
+tool: bash grep -n "func (c \*Core) diffKey" -A 40 internal/core/diff.go [running]
+tool: bash completed (4ms)
+thinking: My diffKey treats `]`/`[` directly as next/previous hunk (no `h` suffix). The task says `]h`/`[h`. How does the changeset review handle this? Let me check the hunk navigation keys in review.go — probably `]`/`[` alone, or `]h`. Let me check.
+tool: bash grep -n '"\]" \|"\["\|]h\|\[h' internal/core/review.go | head; grep -rn "]h\|... [running]
+tool: bash completed (11ms)
+thinking: The hint says `]h`/`[h`. Let me check how ReviewKey in review.go handles "]h" — does it consume `]` and then wait for `h`? Let me look at the hunk navigation part of ReviewKey in review.go.
+tool: bash grep -n "func (c \*Core) ReviewKey" -A 60 internal/core/review.go | head -80 [running]
+tool: bash completed (5ms)
+thinking: So, how does the changeset handle `]h`? Let me check the `]`/`[` handling in changesetKey.
+tool: bash grep -n "func (c \*Core) changesetKey" -A 45 internal/core/review.go | grep -... [running]
+tool: bash failed (5ms)
+  (no output)
+thinking: Let's take a look at how changesetKey handles ]h/[h.
+tool: bash grep -n "changesetKey\|selectHunk\|\"]\"\|\"\\[\"" internal/core/review.go in... [running]
+tool: bash completed (7ms)
+thinking: The existing changeset review also treats `]`/`[` on their own as hunk navigation (the hint displays it as `]h`/`[h`, but the actual key is `]`/`[` — the "h" is implicit, vim-style). My diffKey matches this convention. Good — consistent.
+
+Next, update the docs:
+
+1. `docs/git.md` — read the relevant parts and add a section on the general-purpose diff view.
+2. `docs/ARCHITECTURE.md` — find the section on review/changeset and Git.
+3. Task file: status → done, check the checkboxes, progress log.
+4. README tracker: mark 16 as done.
+
+Let me check the structure of docs/git.md and the Git/review section of ARCHITECTURE.md.
+agent: The `]`/`[` convention matches the changeset review. Now the docs:
+tool: bash grep -n "^#" docs/git.md; echo ===; grep -n "changeset\|review\|diff" docs/AR... [running]
+tool: bash completed (9ms)
+thinking: The ARCHITECTURE doc is in Russian. I need to add documentation for the general-purpose diff view. Relevant sections:
+- The M5 Git section (around lines 302–310) — add a bullet point about the general-purpose diff view.
+- Possibly the changeset/review section (around line 141) — mention the reuse of review rendering.
+
+Let me check around lines 300–315 of the Git section of ARCHITECTURE.md and docs/git.md, and add concise entries. Also, I'll check whether there's a "review" bullet point that should mention the diff view.
+tool: bash sed -n '1,30p' docs/git.md; echo =====; sed -n '300,315p' docs/ARCHITECTURE.md [running]
+tool: bash completed (7ms)
+thinking: Add a bullet point about the general-purpose diff view to Section 9 (Git) of ARCHITECTURE.md, and add a section to docs/git.md. Insert the bullet point after the "3-way merge" bullet, or after the commands bullet. Content to add:
+
+- **Общий diff-вид (task 16).** `:diff <fileA> <fileB>` compares two files, `:diff <refA> <refB>` compares git references via `git diff` (executed on the server's worker, `GitDiffRef` request; the core only parses the unified output), and `:diffthis` compares the active buffer with the file on disk (useful for conflicts caused by external edits — the buffer is never modified). The view reuses the review state from `internal/core/review.go`: `]`/`[` (i.e., `]h`/`[h`) move between hunks, `d` switches between unified and side-by-side display, `j`/`k`/PgUp/PgDn scroll, and `q`/`Esc` closes it. The view is read-only and rendered without allocations. It can also be opened from the Git tile (branch context menu → `Compare with current`) and from the project tree (`Diff with buffer`).
+
+And docs/git.md — add commands to the command block, and add a short paragraph:
+
+```
+:diff <fileA> <fileB>  compare two files
+:diff [refA] [refB]    compare git references (no arguments: HEAD vs worktree)
+:diffthis              compare the buffer with the file on disk
+```
+
+Additionally, add a paragraph explaining the keys. Also mention the branch context menu "Compare with current" and the project tree item.
+
+After that, update the task file's status/checkboxes/progress log, and update line 60 of the README tracker.
+
+Also, should I check the CLI help in cmd/ezh for `:diff`? Commands are editor `:` commands, not CLI. No problem.
+
+Furthermore — the task's scope says "optional hunk copy/apply when comparing writable buffers" — optional, skip. "Syntax-highlighted lines if cached spans exist" — my diff view doesn't do syntax highlighting. The review's changeset view probably doesn't either. This is "if cached spans exist" — skip as optional? Hmm, it's listed under "reuse or generalize existing rendering" — the existing review rendering doesn't syntax-highlight diff lines either (it colors +/- prefixes). Leave it as is; note it in the progress log as out of scope (consistent with the changeset review).
+
+Alright, let me write the doc updates.
+agent: Now update the docs:
+tool: edit docs/ARCHITECTURE.md [running]
+tool: edit docs/git.md [running]
+tool: edit completed (6ms)
+tool: edit completed (7ms)
+thinking: Next, update the task file (status, checkboxes, progress log) and the README tracker. After that, update and delete .plan.md, and commit.
+agent: Now update the task file and tracker:
+tool: edit docs/tasks/16-general-diff-view.md [running]
+tool: bash sed -n '55,62p' docs/tasks/README.md [running]
+tool: edit completed (7ms)
+tool: bash completed (11ms)
+thinking: Update line 60 of the README: `| [x] | 16 | ... | done |`. Also, check whether there's a count or summary row (e.g., "15 done") at the top of the README. Let's check the header/summary.
+tool: edit docs/tasks/README.md [running]
+tool: bash grep -n "todo\|done" docs/tasks/README.md | head -8 [running]
+tool: edit completed (1ms)
+tool: bash completed (5ms)
+thinking: Alright. Next, I'll update .plan.md to reflect the completed state, then delete it, and check the git status/diff before committing. First, let me review the full diff to make sure everything is consistent, and check for any leftover unnecessary code. Let me take a look at git status and the diff stat.
+agent: Now let me review the full diff before committing:
+tool: bash git status --short; echo ===; git diff --stat [running]
+tool: bash completed (35ms)
+thinking: Let me review the main diff files for correctness — review.go, changeset.go, git.go, server/git.go, git_ui.go — and double-check for any issues (e.g., unused fields, the `ops` field in reviewState, the diffReviewOptions variable being used, etc.). Also, verify that `diffReviewOptions` is actually used (the footer). Let me quickly check the diff.
+tool: bash git diff internal/core/review.go internal/core/changeset.go internal/core/git... [running]
+tool: bash completed (9ms)
+thinking: The diff looks good. Let me check the remaining parts (the rest of review.go, hunkAtLine, hunkDispStart, server/git.go, git/diff.go).
+tool: bash git diff internal/core/review.go internal/server/git.go internal/git/diff.go ... [running]
+tool: bash completed (10ms)
+thinking: Let's check the remaining parts of the review.go diff (the hunkAtLine and hunkDispStart changes) and the full diff of server/git.go.
+tool: bash git diff internal/core/review.go | sed -n '200,260p'; echo =====; git diff in... [running]
+tool: bash completed (13ms)
+thinking: Wait — the first part of that output was cut off midway: `git diff internal/core/review.go | sed -n '200,260p'` output nothing (the review.go diff is shorter than 200 lines? No — the earlier diff output ended with renderDiffFooter, and after that "title += ..." appeared, but that was server/git.go). Actually, the output of the first command was empty (review.go diff is under 200 lines?), and after that `=====` and the git diff were displayed. Hmm, the earlier `head -260` was cut off in the middle of renderDiffFooter. Let me look at the rest of the review.go diff (from renderDiffFooter onward — the hunkAtLine/hunkDispStart changes).
+tool: bash git diff internal/core/review.go | sed -n '150,200p' [running]
+tool: bash completed (10ms)
+thinking: Hmm — the diff for review.go ends at hunkAtLine. But where is `hunkDispStart`? It should be in diff.go (I defined it there). Let me check whether review.go references `c.hunkDispStart` — yes, it's referenced in selectHunk and renderReview, and it's defined in diff.go. OK.
+
+Wait — one issue: `reviewFooterRows` — I changed it to compute btnW only when it's not reviewDiff, but the original code unconditionally called `layoutReviewButtons(width, c.reviewHasAuto())`. For reviewDiff, btnW=0. OK.
+
+Also, I need to re-check `hunkDispStart` in diff.go — is it defined there? Let me check the entire diff.go once more, and also check whether there are any unused helpers (e.g., `diffFileVsBuffer`, `diffHeadWorktree`, `diffSearchDirs`, `diffProjectFile` — are they all used?). Let me display diff.go in full and review it.
+tool: read internal/core/diff.go [running]
+tool: read completed (3ms)
+thinking: The code looks complete and consistent. A few things to verify:
+
+1. `diffFileVsBuffer(path)` — the title is "base vs buffer" — no problem.
+2. `diffThis` when the file doesn't exist on disk: `err != nil && !os.IsNotExist` → fail; if IsNotExist, then disk="" → diff against empty. OK.
+3. In `buildDiffReview`, when there are no hunks: `c.review = reviewState{}` — this closes the review. But wait — if a review was already open (e.g., a changeset), opening a diff with no changes wipes out the entire review state! `:diff` should probably only close/replace if the current review is a diff. Hmm. Also `openDiffReview`/`SetDiffRefText` replace whatever review is open. The M2 note says "открытие нового ревью отклоняет прежние" (opening a new review rejects the previous one) — for openDiff. In our case: if the user has a changeset review open and runs `:diffthis` on a clean buffer, we'd wipe out the changeset review. Edge case, but let's be careful: only reset when the current review is reviewDiff or reviewNone? Actually, if a changeset is open and the user runs `:diff a b`, replacing it loses the changeset state (the changeset data lives in c.changesets, and the review is just a view — `:agent review` can reopen it). Acceptable, but the "no changes" path wiping out a changeset review is worse. Let's guard it: in the no-hunks path, only reset if kind == reviewDiff; otherwise just show info.
+
+Also `SetDiffRefText` arrives asynchronously from the git worker — if the user closes the view in the meantime, it'll reopen. Acceptable (same as SetGitDiff).
+
+Let's fix the no-hunks path:
+
+```go
+if len(hunks) == 0 {
+	if c.review.kind == reviewDiff {
+		c.review = reviewState{}
+	}
+	c.info("no changes: " + title)
+	return
+}
+```
+
+Hmm, but if a changeset review is open and the user runs `:diff a b` with differences — buildDiffReview overwrites c.review with reviewDiff, and the changeset view is lost. Is that a problem? The changeset review is recoverable with `:agent review`. The server also blocks opening a changeset while a review is active. I think overwriting is acceptable and matches "one review at a time" (the review state is a single struct). But the no-changes case shouldn't destroy an unrelated review. Let's apply the guard.
+
+4. `CloseReview` — check that it exists and handles reviewDiff (resets state). Let's verify.
+
+5. One more check: `selectHunk` uses `c.hunkDispStart(&h)`, where h is a copy — no problem.
+
+6. `diffKey`'s "g"/"G" — the changeset review doesn't have g/G, but adding them is harmless.
+
+7. `renderReview` for reviewDiff: check the coloring of the side lines — the prefix characters are ' ', '+', '-', and the header is "@@ ..." — wait, my header line is "@@ title @@" and starts with "@@" → colored with Palette(4). Good. Side lines start with the op's kind. Good.
+
+8. `reviewFooterRows` for reviewDiff: `btnW` — the original code had `btns := layoutReviewButtons(...)` and used `btns.width`; my change declares `btnW` and only uses `btns` inside the if. But is `btns` used later in reviewFooterRows? Looking at the diff — the only use was `btns.width` in the wrap condition. OK.
+
+Let's check CloseReview.
+agent: One edge case to fix — the no-changes path shouldn't clobber an unrelated open review:
+tool: bash grep -n "func (c \*Core) CloseReview" -A 12 internal/core/review.go internal/... [running]
+tool: bash completed (9ms)
+thinking: CloseReview resets everything — no problem.
+
+Next, fix the no-hunk path of buildDiffReview so that it doesn't overwrite other review types.
+tool: edit internal/core/diff.go [running]
+tool: bash go test ./internal/core/ ./internal/server/ 2>&1 | tail -3 && gofmt -l . && e... [running]
+tool: edit completed (1ms)
+tool: bash completed (8.5s)
+thinking: All good. Next, update .plan.md to the final state, then delete it and commit. Let me quickly check the current contents of .plan.md and update it.
+agent: Now finalize `.plan.md` and remove it, then commit:
+tool: bash cat .plan.md [running]
+tool: bash completed (4ms)
+thinking: Update the checklist to a completed state, then delete the file and commit. Actually, the instructions say "never commit .plan.md" and "delete .plan.md before committing." Updating it is optional, but the instructions said to "update as work progresses." I'll mark the items as completed, then delete it.
+tool: bash sed -i '' 's/^- \[ \]/- [x]/' .plan.md && rm .plan.md && git status --short |... [running]
+tool: bash completed (18ms)
+thinking: .plan.md has been deleted. Before committing, run the full `go test ./...` one more time (already ran make check after the last change? The last change was the no-hunks guard in diff.go — core+server tests have been re-run. Just to be safe, quickly run the full suite, then commit.
+tool: bash go test ./... 2>&1 | grep -v "^ok\|no test files"; echo "SUITE DONE"; git bra... [running]
+tool: bash completed (8.5s)
+thinking: All tests passed, and we're on the worktree branch (not main/master). Committing now.
+agent: All green, on the worktree branch. Committing:
+tool: bash git add -A && git commit -m "feat(core): general diff view for files, buffers... [running]
+tool: bash completed (50ms)
+thinking: Committed. Per AGENTS.md: "After every completed task, always confirm with the user whether to commit and push the changes." The original request instructed to commit (not push) on the worktree branch. The commit is done. Should I confirm about pushing? The task said "commit the changes on the worktree branch (do not commit/push to main or master)." It didn't say to push the worktree branch. Following the repo's rules, I'll confirm with the user about pushing.
+
+Summary of the work.
+agent: Task 16 is complete and committed as `3b86fc6` on the worktree branch (`.plan.md` removed, never committed).
+
+## What was implemented
+
+**General diff view** — a read-only `reviewDiff` kind reusing the existing review state, rendering and hunk navigation:
+
+- **`:diff <fileA> <fileB>`** — compares two files (resolved against project root → doc dir → cwd), diffed in core via the existing `lineDiff`/`hunkRanges`.
+- **`:diff <refA> <refB>`** — new `GitDiffRef` request; the server git worker runs `git diff --unified=3 refA refB -- <path>` (`git.Repo.DiffRefs`), and `SetDiffRefText` parses the unified output in core. No args → HEAD vs worktree; one arg → file vs buffer or ref vs worktree.
+- **`:diffthis`** — active buffer vs disk (the external-edit conflict case); never touches buffer or file.
+- **Keys**: `]`/`[` (`]h`/`[h`) hunk navigation, `d` unified ↔ side-by-side (side columns precomputed at build time so rendering stays allocation-free), `j`/`k`/PgUp/PgDn scroll, `q`/`Esc` close — consistent with the changeset review.
+- **Extra entry points**: Git tile branch context menu → `Compare with current`; project tree → `Diff with buffer` for open files (placed last in the menu so existing navigation indices are unchanged).
+
+**Tests**
+- `internal/core/diff_test.go` (8 tests): file diff model, buffer-vs-disk, conflict preservation, unified parsing (headers/`---`/`+++`/no-newline), no-changes, refs without a repo, side-view toggle, zero-alloc render.
+- `internal/server/git_test.go`: `TestServerDiffCommandComparesRefs` drives `:diff feature main` through a real git repo via the server worker (with a `runGitRetry`-based workaround for `index.lock`).
+
+**Verification**: `go test ./...`, `make check` (vet + CGO + pure-Go matrices), `gofmt -l .` all clean.
+
+**Docs**: `docs/ARCHITECTURE.md` §9 bullet, `docs/git.md` commands + view description, `internal/core/help.go`, task file marked done with progress log, `docs/tasks/README.md` tracker updated.
+
+Per repo convention: want me to push the branch?
+— end_turn

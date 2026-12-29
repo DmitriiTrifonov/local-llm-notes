@@ -1,0 +1,1533 @@
+diff --git a/docs/ARCHITECTURE.md b/docs/ARCHITECTURE.md
+index 778e9b0..c401f06 100644
+--- a/docs/ARCHITECTURE.md
++++ b/docs/ARCHITECTURE.md
+@@ -320,6 +320,7 @@ debug = true                            # логировать входящие
+ ```
+ 
+ Наблюдатель использует fsnotify на папку файла, а не опрос `git status`, поэтому не мешает параллельным git-операциям и видит атомарные переименования. Сессия после выхода из merge-tool продолжает работать, как и после обычного detach: в ней остаются буферы, агенты и LSP.
++- **Общий diff-вид (`:diff`, `:diffthis`, M16)** сравнивает любые два файла, две git-ветки/рефы или активный буфер с файлом на диске. В отличие от ревью changesets агента (`internal/core/review.go`) и 3-way merge (`internal/merge`) это отдельный только-для-чтения вид: он никогда не меняет буфер, поэтому безопасен при несохранённых правках и внешнем конфликте edits. `:diff <fileA> <fileB>` сравнивает два файла на диске, `:diff [refA] [refB]` — git-рефы (без аргументов — worktree против HEAD, с одним — этот реф против worktree), `:diffthis` — активный буфер против файла на диске. Открыть его можно и из Git-тайла (ПКМ по ветке → «Compare with <current>») и из дерева проекта (ПКМ по файлу → «Diff with HEAD»). Diff считается серверным воркером вне core-горутины (`git.Repo.DiffRefs`, чтение файлов и `core.UnifiedDiffLines`); core только рисует результат через `SetDiffView`, поэтому открытие не ждёт CLI. `]h`/`[h` (или `]`/`[`) ходят по ханкам, `Tab`/`v` переключают unified и side-by-side, `j`/`k`/`PgUp`/`PgDn` прокручивают, `q`/`Esc` закрывают. Сравнение файлов и буфера работает и вне git-репозитория. Рендер не аллоцирует (`TestDiffViewRenderDoesNotAllocate`). Side-by-side строки строятся один раз при открытии (пары `-`/`+` склеиваются в строку вне зависимости от порядка, в котором дифф выдал замены), а не на каждый кадр.
+ 
+ ### 9.1 Базы данных (M12, реализован)
+ 
+diff --git a/docs/git.md b/docs/git.md
+index c2143f5..ee4b69e 100644
+--- a/docs/git.md
++++ b/docs/git.md
+@@ -17,12 +17,26 @@ Space g m            merge view for conflict markers
+ :git commit -m "…"   open the commit window with a prefilled message
+ :git merge           open the merge view for the active file
+ :git worktree add <path> [branch]
++:diff <fileA> <fileB> compare two files on disk
++:diff [refA] [refB]   compare two git refs (no args: worktree vs HEAD)
++:diffthis             compare the active buffer with the file on disk
+ ```
+ 
++In the diff view `]h`/`[h` (or `]`/`[`) move between hunks, `Tab`/`v` toggle
++between unified and side-by-side, `j`/`k`/`PgUp`/`PgDn` scroll and `q`/`Esc`
++close it. The view is read-only: it never changes the buffer, so it is safe to
++use with unsaved edits or during an external-edit conflict. Comparing two files
++or a buffer against disk works outside a git repository too; comparing refs
++needs one. It can also be opened from the git tile (right-click a branch →
++“Compare with <current>”) and from the project tree (right-click a file →
++“Diff with HEAD”).
++
+ In the commit window `Space` toggles a file, `a` toggles all, `Tab` moves to the message, `Ctrl-s` commits and `Ctrl-a` toggles amend. In the log, `j`/`k` select a commit and `Enter` opens its patch; `Esc` returns. A conflicting file opens the merge view from the git status palette with `Enter`; there `o` takes ours, `t` theirs, `b` both, `u` undoes a choice, `n`/`p` move between conflicts, and `Ctrl-s` applies the result, saves the file and stages it. Closing the view without `Ctrl-s` leaves the buffer untouched. Git commands run asynchronously in the session: the editor never waits for the CLI, and the branch update still appears after an agent stages or commits through the API.
+ 
+ `git.status`, `git.diff`, `git.stage` and `git.commit` are available to agents through the Core API; `ezh mcp` exposes them as `git_status`, `git_diff`, `git_stage` and `git_commit`.
+ 
++Diffs are computed in the session off the core goroutine (`git diff` for refs, plain file reads for `:diff`/`:diffthis`), so opening a comparison never blocks editing.
++
+ ## git mergetool
+ 
+ `ezh mergetool` opens the same 3-way view from `git mergetool`. It accepts either one merged file or git's `$LOCAL $BASE $REMOTE $MERGED` order. The editor runs in the project session, so the session (with its buffers and agents) survives after the tool exits. Once the saved file has no conflict markers left, the TUI closes by itself, the file is staged and the command exits with code 0; detaching with conflicts still present exits with 1.
+diff --git a/docs/tasks/16-general-diff-view.md b/docs/tasks/16-general-diff-view.md
+index 7515dca..46ab307 100644
+--- a/docs/tasks/16-general-diff-view.md
++++ b/docs/tasks/16-general-diff-view.md
+@@ -1,6 +1,6 @@
+ # 16 — General Diff View (Files & Branches)
+ 
+-- **Status:** todo
++- **Status:** done
+ - **Priority:** medium
+ - **Area:** UX / Git / Editor
+ - **Related:** [11 — Git Commit Graph, Agent History & Worktree Review Hub](11-git-graph-agent-history.md)
+@@ -31,12 +31,31 @@ Provide a reusable diff view for comparing arbitrary pairs of files, buffers, or
+ 
+ ## Acceptance Criteria
+ 
+-- [ ] `:diff <fileA> <fileB>` opens a navigable diff view (unified and side-by-side).
+-- [ ] `:diff <refA> <refB>` compares two git branches/commits cleanly.
+-- [ ] Comparing an unsaved/conflicted buffer against disk works without losing changes.
+-- [ ] Hunk navigation (`]h`/`[h`) and close (`q`/`Esc`) work consistently.
+-- [ ] Tests cover diff model, conflict comparison, and rendering; `make check` and `gofmt -l .` pass.
++- [x] `:diff <fileA> <fileB>` opens a navigable diff view (unified and side-by-side).
++- [x] `:diff <refA> <refB>` compares two git branches/commits cleanly.
++- [x] Comparing an unsaved/conflicted buffer against disk works without losing changes.
++- [x] Hunk navigation (`]h`/`[h`) and close (`q`/`Esc`) work consistently.
++- [x] Tests cover diff model, conflict comparison, and rendering; `make check` and `gofmt -l .` pass.
+ 
+ ## Progress Log
+ 
+-- _Not started._
++- Implemented the general diff view as a new `reviewDiff` kind in `internal/core/diff.go`,
++  reusing the review overlay, hunk model (`changesetHunk`) and rendering path from
++  `internal/core/review.go` instead of duplicating them.
++- `:diff <fileA> <fileB>` compares two files on disk; `:diff [refA] [refB]` compares git
++  refs (no args → worktree vs `HEAD`, one arg → that ref vs the worktree); `:diffthis`
++  compares the active buffer with the file on disk. File/buffer diffs work without a repo.
++- Diffs are computed off the core goroutine: new `GitDiffFiles`/`GitDiffRefs`/`GitDiffBuffer`
++  request kinds are handled by `internal/server/git.go` (`git.Repo.DiffRefs`, file reads and
++  `core.UnifiedDiffLines`), which calls back `SetDiffView` on the core loop.
++- Keys: `]h`/`[h` (and `]`/`[`) hunk navigation, `Tab`/`v` unified↔side-by-side toggle,
++  `j`/`k`/`PgUp`/`PgDn` scroll, `q`/`Esc` close, `Ctrl-q d` detach. Side-by-side rows are
++  paired once at open time; rendering stays allocation-free.
++- Opened from the git tile branch context («Compare with <current>») and the project tree
++  («Diff with HEAD»); documented in `docs/ARCHITECTURE.md` §9, `docs/git.md` and `:help`.
++- Tests: `internal/core/diff_test.go` (diff model, `:diff` parsing, `:diffthis` leaves the
++  buffer/disk untouched, hunk nav, toggle, close, zero-alloc render), `internal/git`
++  `TestDiffRefs`, and `internal/server/diff_test.go` (end-to-end through the real socket).
++- Deferred (optional in scope, not in acceptance criteria): syntax-highlighted diff lines
++  (the existing changeset review also colours by prefix only) and hunk copy/apply, which is
++  ambiguous when comparing arbitrary refs/files rather than a writable buffer.
+diff --git a/docs/tasks/README.md b/docs/tasks/README.md
+index 983da95..18c47a5 100644
+--- a/docs/tasks/README.md
++++ b/docs/tasks/README.md
+@@ -57,7 +57,7 @@ Master index for planned post-M12 features and improvements. Each task has its o
+ | Done | ID | Task | Priority | Area | Status | Depends / Related |
+ | :---: | :---: | :--- | :---: | :--- | :---: | :--- |
+ | [x] | 15 | [Tool Window Quick Shortcuts (`Space 1..9`)](15-tile-shortcuts.md) | low | UX / Layout | `done` | — |
+-| [ ] | 16 | [General Diff View (Files & Branches)](16-general-diff-view.md) | medium | UX / Git / Editor | `todo` | related `11` |
++| [x] | 16 | [General Diff View (Files & Branches)](16-general-diff-view.md) | medium | UX / Git / Editor | `done` | related `11` |
+ | [ ] | 17 | [Settings UI & Config Quick Toggles](17-settings-ui.md) | low | UX / Config | `todo` | related `02`, `08` |
+ | [ ] | 18 | [Crash Recovery UI](18-crash-recovery.md) | low | UX / Server / Buffer | `todo` | related `05`, `16` |
+ 
+diff --git a/internal/core/changeset.go b/internal/core/changeset.go
+index 4ec8b8e..319a064 100644
+--- a/internal/core/changeset.go
++++ b/internal/core/changeset.go
+@@ -707,12 +707,14 @@ func lineDiff(oldText, newText string) []diffOp {
+ 
+ // changesetHunk groups adjacent changed lines. oldStart/oldEnd index the
+ // baseline lines; newStart/newEnd index the current lines; dispStart/dispEnd
+-// index the review display.
++// index the review display; sideStart/sideEnd index the side-by-side display
++// rows (only set by the general diff view).
+ type changesetHunk struct {
+ 	opStart            int
+ 	oldStart, oldEnd   int
+ 	newStart, newEnd   int
+ 	dispStart, dispEnd int
++	sideStart, sideEnd int
+ }
+ 
+ // hunkRanges groups adjacent changed lines.
+diff --git a/internal/core/core.go b/internal/core/core.go
+index 4c9c460..b31a100 100644
+--- a/internal/core/core.go
++++ b/internal/core/core.go
+@@ -248,6 +248,9 @@ func (c *Core) Title() string {
+ 		return prefix + " — chat: " + c.chat.title
+ 	}
+ 	if c.review.kind != reviewNone {
++		if c.review.kind == reviewDiff {
++			return prefix + " — diff: " + c.review.title
++		}
+ 		return prefix + " — review: " + c.review.title
+ 	}
+ 	if c.terminal.id != "" {
+@@ -1150,6 +1153,10 @@ func (c *Core) exec(line string) {
+ 		}
+ 	case "git":
+ 		c.gitCommand(arg)
++	case "diff":
++		c.diffCommand(arg)
++	case "diffthis":
++		c.diffThisCommand()
+ 	case "db", "database":
+ 		c.dbCommand(arg)
+ 	case "debug":
+diff --git a/internal/core/diff.go b/internal/core/diff.go
+new file mode 100644
+index 0000000..b7b5790
+--- /dev/null
++++ b/internal/core/diff.go
+@@ -0,0 +1,409 @@
++package core
++
++import (
++	"fmt"
++	"os"
++	"path/filepath"
++	"strings"
++
++	"github.com/DmitriiTrifonov/ezh/internal/ui"
++)
++
++// diffRow is one line of the side-by-side diff display. kind is 'f' for a
++// file header, '@' for a hunk header, ' ' for a context line, '-' for a line
++// only in the old text, '+' for a line only in the new text and 'x' for a
++// paired change shown in both columns.
++type diffRow struct {
++	kind        byte
++	left, right string
++}
++
++var diffViewOptions = []string{"]h/[h hunk", "Tab view", "q close"}
++
++// diffContext is the number of unchanged lines shown around a change.
++const diffContext = 3
++
++// UnifiedDiffLines formats a unified diff between two texts with three lines
++// of context and real @@ headers. The server calls it off the core goroutine
++// so comparing files or buffers never blocks editing.
++func UnifiedDiffLines(oldLabel, newLabel, oldText, newText string) []string {
++	return formatUnified(lineDiff(oldText, newText), oldLabel, newLabel)
++}
++
++// formatUnified renders line diff ops as a unified diff.
++func formatUnified(ops []diffOp, oldLabel, newLabel string) []string {
++	out := make([]string, 0, len(ops)+2*diffContext+16)
++	out = append(out, "--- "+oldLabel, "+++ "+newLabel)
++	oldLine, newLine := 1, 1
++	i := 0
++	for i < len(ops) {
++		if ops[i].kind == ' ' {
++			oldLine++
++			newLine++
++			i++
++			continue
++		}
++		// One hunk: up to diffContext lines of context before and after.
++		start := max(i-diffContext, 0)
++		oldStart, newStart := 1, 1
++		for k := 0; k < start; k++ {
++			if ops[k].kind != '-' {
++				newStart++
++			}
++			if ops[k].kind != '+' {
++				oldStart++
++			}
++		}
++		end := i
++		ctxOld, ctxNew := 0, 0
++		for end < len(ops) {
++			if ops[end].kind == ' ' {
++				ctxOld++
++				ctxNew++
++				if ctxOld >= diffContext && ctxNew >= diffContext {
++					end++
++					break
++				}
++			} else {
++				ctxOld, ctxNew = 0, 0
++			}
++			end++
++		}
++		var oldCount, newCount int
++		for _, op := range ops[start:end] {
++			if op.kind != '+' {
++				oldCount++
++			}
++			if op.kind != '-' {
++				newCount++
++			}
++		}
++		out = append(out, fmt.Sprintf("@@ -%d,%d +%d,%d @@", oldStart, oldCount, newStart, newCount))
++		for _, op := range ops[start:end] {
++			out = append(out, string(op.kind)+op.line)
++		}
++		for k := i; k < end; k++ {
++			if ops[k].kind != '-' {
++				newLine++
++			}
++			if ops[k].kind != '+' {
++				oldLine++
++			}
++		}
++		i = end
++	}
++	return out
++}
++
++// SetDiffView opens the general diff view from unified diff lines. The lines
++// may come from git (refs) or from UnifiedDiffLines (files, buffer vs disk);
++// parsing only scans the lines once, so opening never waits on a parse.
++func (c *Core) SetDiffView(title string, lines []string) {
++	c.review = reviewState{
++		kind:    reviewDiff,
++		title:   title,
++		status:  " DIFF " + title,
++		options: diffViewOptions,
++	}
++	c.buildDiffView(lines)
++	c.detachPrefix = false
++}
++
++// buildDiffView splits unified diff lines into hunks for both display modes.
++// hunks[i].dispStart/dispEnd index the unified lines; sideStart/sideEnd index
++// the paired side-by-side rows.
++func (c *Core) buildDiffView(lines []string) {
++	c.review.lines = c.review.lines[:0]
++	c.review.rows = c.review.rows[:0]
++	c.review.hunks = c.review.hunks[:0]
++	hunkStart := -1
++	for i, line := range lines {
++		if strings.HasPrefix(line, "@@") {
++			if hunkStart >= 0 {
++				c.review.hunks[len(c.review.hunks)-1].dispEnd = i
++			}
++			c.review.hunks = append(c.review.hunks, changesetHunk{dispStart: i})
++			hunkStart = i
++		}
++	}
++	if hunkStart >= 0 {
++		c.review.hunks[len(c.review.hunks)-1].dispEnd = len(lines)
++	}
++	if len(c.review.hunks) == 0 {
++		c.review.lines = append(c.review.lines, "(no changes)")
++		c.review.rows = append(c.review.rows, diffRow{kind: ' ', left: "(no changes)", right: "(no changes)"})
++		return
++	}
++	// The unified view shows the raw diff lines verbatim; the hunk indices
++	// (dispStart/dispEnd) point into this copy.
++	c.review.lines = append(c.review.lines, lines...)
++	// Side-by-side rows: file headers, then one "@@ hunk i/n @@" header per
++	// hunk with its body paired into old/new columns.
++	first := c.review.hunks[0].dispStart
++	for _, line := range lines[:first] {
++		c.review.rows = append(c.review.rows, diffRow{kind: 'f', left: line, right: line})
++	}
++	for hi := range c.review.hunks {
++		h := &c.review.hunks[hi]
++		h.sideStart = len(c.review.rows)
++		c.review.rows = append(c.review.rows, diffRow{kind: '@', left: fmt.Sprintf("@@ hunk %d/%d @@", hi+1, len(c.review.hunks))})
++		i := h.dispStart + 1
++		for i < h.dispEnd {
++			line := lines[i]
++			if len(line) == 0 || line[0] == ' ' {
++				text := line
++				if len(text) > 0 {
++					text = line[1:]
++				}
++				c.review.rows = append(c.review.rows, diffRow{kind: ' ', left: text, right: text})
++				i++
++				continue
++			}
++			// Collect one run of changed lines, then pair the old and new
++			// sides regardless of the order the diff emitted them in.
++			var dels, ins []string
++			for i < h.dispEnd && len(lines[i]) > 0 && lines[i][0] != ' ' {
++				if lines[i][0] == '-' {
++					dels = append(dels, lines[i][1:])
++				} else {
++					ins = append(ins, lines[i][1:])
++				}
++				i++
++			}
++			paired := min(len(dels), len(ins))
++			for k := 0; k < paired; k++ {
++				c.review.rows = append(c.review.rows, diffRow{kind: 'x', left: dels[k], right: ins[k]})
++			}
++			for k := paired; k < len(dels); k++ {
++				c.review.rows = append(c.review.rows, diffRow{kind: '-', left: dels[k]})
++			}
++			for k := paired; k < len(ins); k++ {
++				c.review.rows = append(c.review.rows, diffRow{kind: '+', right: ins[k]})
++			}
++		}
++		h.sideEnd = len(c.review.rows)
++	}
++	c.review.selected = 0
++	c.review.top = max(c.review.hunks[0].dispStart-2, 0)
++	c.diffStatus()
++}
++
++// diffStatus refreshes the status line with the current hunk and view mode.
++func (c *Core) diffStatus() {
++	mode := "unified"
++	if c.review.side {
++		mode = "side-by-side"
++	}
++	if len(c.review.hunks) == 0 {
++		c.review.status = " DIFF " + c.review.title
++		return
++	}
++	c.review.status = fmt.Sprintf(" DIFF %s  hunk %d/%d  %s",
++		c.review.title, c.review.selected+1, len(c.review.hunks), mode)
++}
++
++// diffViewKey handles keys while the general diff view is open. It never
++// changes the document and always returns ReviewNone.
++func (c *Core) diffViewKey(key string) ReviewDecision {
++	if c.review.hunkPrefix != 0 {
++		// "]h"/"[h" already moved on the prefix key; the second key only
++		// clears the prefix.
++		c.review.hunkPrefix = 0
++	}
++	if c.detachPrefix {
++		c.detachPrefix = false
++		if key == "d" || key == "D" || key == "в" || key == "В" {
++			c.detach = true
++		}
++		return ReviewNone
++	}
++	switch key {
++	case "<C-q>":
++		c.detachPrefix = true
++	case "q", "Q", "й", "Й", "<Esc>":
++		c.review = reviewState{}
++	case "]", "ъ":
++		c.diffHunkNav(1)
++		c.review.hunkPrefix = ']'
++	case "[", "х":
++		c.diffHunkNav(-1)
++		c.review.hunkPrefix = '['
++	case "<Tab>", "v", "V", "м", "М":
++		c.review.side = !c.review.side
++		if h := c.diffHunkAt(c.review.selected); h != nil {
++			start := h.dispStart
++			if c.review.side {
++				start = h.sideStart
++			}
++			c.review.top = max(start-2, 0)
++		}
++		c.diffStatus()
++	case "j", "<Down>":
++		c.review.top = min(c.review.top+1, max(c.diffLen()-c.reviewTextRows(), 0))
++	case "k", "<Up>":
++		c.review.top = max(c.review.top-1, 0)
++	case "<PgDn>":
++		c.review.top = min(c.review.top+c.reviewTextRows(), max(c.diffLen()-c.reviewTextRows(), 0))
++	case "<PgUp>":
++		c.review.top = max(c.review.top-c.reviewTextRows(), 0)
++	}
++	return ReviewNone
++}
++
++// diffLen returns the number of display rows in the current view mode.
++func (c *Core) diffLen() int {
++	if c.review.side {
++		return len(c.review.rows)
++	}
++	return len(c.review.lines)
++}
++
++// diffHunkNav selects the next or previous hunk and scrolls to it.
++func (c *Core) diffHunkNav(delta int) {
++	if len(c.review.hunks) == 0 {
++		return
++	}
++	c.review.selected = (c.review.selected + delta + len(c.review.hunks)) % len(c.review.hunks)
++	h := &c.review.hunks[c.review.selected]
++	start := h.dispStart
++	if c.review.side {
++		start = h.sideStart
++	}
++	c.review.top = max(start-2, 0)
++	c.diffStatus()
++}
++
++// diffHunkAt returns the selected hunk, or nil.
++func (c *Core) diffHunkAt(idx int) *changesetHunk {
++	if idx < 0 || idx >= len(c.review.hunks) {
++		return nil
++	}
++	return &c.review.hunks[idx]
++}
++
++// diffHunkAtRow returns the hunk whose side-by-side range contains row.
++func (c *Core) diffHunkAtRow(row int) *changesetHunk {
++	for i := range c.review.hunks {
++		h := &c.review.hunks[i]
++		if row >= h.sideStart && row < h.sideEnd {
++			return h
++		}
++	}
++	return nil
++}
++
++// diffCommand parses :diff. Two existing files compare directly; otherwise the
++// arguments are git refs, and a missing second ref means the worktree.
++func (c *Core) diffCommand(arg string) {
++	fields := strings.Fields(arg)
++	switch len(fields) {
++	case 0:
++		if c.git.root == "" {
++			c.fail("usage: :diff <fileA> <fileB> · :diff [refA] [refB]")
++			return
++		}
++		c.git.req = &GitRequest{Kind: GitDiffRefs, RefA: "HEAD"}
++		c.info("diffing worktree against HEAD")
++	case 1:
++		if c.git.root == "" {
++			c.fail("usage: :diff <fileA> <fileB> · :diff [refA] [refB]")
++			return
++		}
++		c.git.req = &GitRequest{Kind: GitDiffRefs, RefA: fields[0]}
++		c.info("diffing " + fields[0] + " against the worktree")
++	default:
++		a, b := c.diffResolve(fields[0]), c.diffResolve(fields[1])
++		if c.diffExists(a) && c.diffExists(b) {
++			c.git.req = &GitRequest{Kind: GitDiffFiles, Paths: []string{a, b}}
++			c.info("comparing " + fields[0] + " and " + fields[1])
++			return
++		}
++		if c.git.root == "" {
++			c.fail("usage: :diff <fileA> <fileB> · not a git repository")
++			return
++		}
++		c.git.req = &GitRequest{Kind: GitDiffRefs, RefA: fields[0], RefB: fields[1]}
++		c.info("diffing " + fields[0] + " → " + fields[1])
++	}
++}
++
++// diffThisCommand compares the active buffer with the file on disk. The
++// buffer is only read, never changed, so an external-edit conflict stays
++// resolvable (:diffthis shows both sides at once).
++func (c *Core) diffThisCommand() {
++	if c.doc.Path == "" {
++		c.fail("the active buffer has no file: :diffthis")
++		return
++	}
++	if !c.diffExists(c.doc.Path) {
++		c.fail(filepath.Base(c.doc.Path) + " is not on disk")
++		return
++	}
++	text, _ := c.BufferText()
++	c.git.req = &GitRequest{Kind: GitDiffBuffer, Path: c.doc.Path, OldText: text}
++	c.info("comparing " + filepath.Base(c.doc.Path) + " with disk")
++}
++
++// diffResolve resolves a :diff file argument against the project root.
++func (c *Core) diffResolve(p string) string {
++	if filepath.IsAbs(p) {
++		return filepath.Clean(p)
++	}
++	if c.project.root != "" {
++		return filepath.Join(c.project.root, p)
++	}
++	if wd, err := os.Getwd(); err == nil {
++		return filepath.Join(wd, p)
++	}
++	return p
++}
++
++// diffExists reports whether p is an existing regular file.
++func (c *Core) diffExists(p string) bool {
++	info, err := os.Stat(p)
++	return err == nil && !info.IsDir()
++}
++
++// renderDiffRows draws the side-by-side view of the general diff inside the
++// editor area. Like the unified review it does not allocate in steady state.
++func (c *Core) renderDiffRows(g *ui.Grid, y0, rows int) {
++	th := &c.theme
++	half := max((g.W-1)/2, 1)
++	sepStyle := ui.Style{Fg: ui.Palette(238)}
++	fileStyle := ui.Style{Fg: ui.Palette(244)}
++	sel := c.diffHunkAt(c.review.selected)
++	for y := 0; y < rows && c.review.top+y < len(c.review.rows); y++ {
++		idx := c.review.top + y
++		row := c.review.rows[idx]
++		yy := y0 + y
++		if row.kind == 'f' {
++			g.Text(0, yy, g.W, row.left, fileStyle)
++			continue
++		}
++		st := th.Text
++		if h := c.diffHunkAtRow(idx); h != nil && h == sel {
++			st.Bg = ui.Palette(238)
++			if idx == h.sideStart {
++				st.Attr |= ui.Bold
++				st.Bg = ui.Palette(236)
++			}
++		}
++		switch row.kind {
++		case '@':
++			g.Text(0, yy, half, row.left, ui.Style{Fg: ui.Palette(4), Attr: st.Attr, Bg: st.Bg})
++		case '-':
++			g.Text(0, yy, half, row.left, ui.Style{Fg: ui.Palette(1), Bg: st.Bg})
++		case '+':
++			g.Text(half+1, yy, g.W-half-1, row.right, ui.Style{Fg: ui.Palette(2), Bg: st.Bg})
++		case 'x':
++			g.Text(0, yy, half, row.left, ui.Style{Fg: ui.Palette(1), Bg: st.Bg})
++			g.Text(half+1, yy, g.W-half-1, row.right, ui.Style{Fg: ui.Palette(2), Bg: st.Bg})
++		default:
++			g.Text(0, yy, half, row.left, st)
++			g.Text(half+1, yy, g.W-half-1, row.right, st)
++		}
++		if row.kind != '@' {
++			g.Text(half, yy, 1, "│", sepStyle)
++		}
++	}
++}
+diff --git a/internal/core/diff_test.go b/internal/core/diff_test.go
+new file mode 100644
+index 0000000..aeb02aa
+--- /dev/null
++++ b/internal/core/diff_test.go
+@@ -0,0 +1,372 @@
++package core
++
++import (
++	"os"
++	"path/filepath"
++	"strings"
++	"testing"
++
++	"github.com/DmitriiTrifonov/ezh/internal/ui"
++	"github.com/DmitriiTrifonov/ezh/internal/vim"
++)
++
++// reviewKeys feeds keys to the open review (diff) view the same way the
++// server does: core.Key does not route review keys, the session does.
++func reviewKeys(c *Core, s string) {
++	for _, k := range vim.Keys(s) {
++		c.ReviewKey(k)
++	}
++}
++
++// sampleDiff is a git-style unified diff with two hunks, used across these
++// tests to exercise the general diff view without running git.
++var sampleDiff = []string{
++	"--- a",
++	"+++ b",
++	"@@ -1,3 +1,3 @@",
++	" one",
++	"-two",
++	"+TWO",
++	" three",
++	"@@ -5,2 +5,3 @@",
++	" five",
++	"+six",
++	" seven",
++}
++
++func TestUnifiedDiffLinesModel(t *testing.T) {
++	got := UnifiedDiffLines("a", "b", "one\ntwo\nthree\n", "one\nTWO\nthree\n")
++	// The shared lineDiff emits the added side before the deleted side for a
++	// substitution; the side-by-side view pairs them regardless of order.
++	want := []string{
++		"--- a",
++		"+++ b",
++		"@@ -1,3 +1,3 @@",
++		" one",
++		"+TWO",
++		"-two",
++		" three",
++	}
++	if len(got) != len(want) {
++		t.Fatalf("UnifiedDiffLines = %#v, want %#v", got, want)
++	}
++	for i := range want {
++		if got[i] != want[i] {
++			t.Fatalf("line %d = %q, want %q", i, got[i], want[i])
++		}
++	}
++}
++
++func TestUnifiedDiffLinesMultipleHunks(t *testing.T) {
++	old := "one\ntwo\nthree\nfour\nfive\n"
++	new := "ONE\ntwo\nthree\nfour\nFIVE\n"
++	got := UnifiedDiffLines("a", "b", old, new)
++	hunks := 0
++	for _, l := range got {
++		if strings.HasPrefix(l, "@@") {
++			hunks++
++		}
++	}
++	if hunks != 2 {
++		t.Fatalf("expected 2 hunks, got %d in %#v", hunks, got)
++	}
++}
++
++func TestSetDiffViewParsesHunks(t *testing.T) {
++	c, _ := newCore(t, "x\n")
++	c.SetDiffView("a → b", sampleDiff)
++	if c.review.kind != reviewDiff {
++		t.Fatalf("review kind = %v, want reviewDiff", c.review.kind)
++	}
++	if len(c.review.hunks) != 2 {
++		t.Fatalf("hunks = %d, want 2", len(c.review.hunks))
++	}
++	// Unified display keeps the original lines.
++	if c.review.hunks[0].dispStart != 2 || c.review.hunks[0].dispEnd != 7 {
++		t.Fatalf("hunk0 unified range = [%d,%d), want [2,7)", c.review.hunks[0].dispStart, c.review.hunks[0].dispEnd)
++	}
++	// Side-by-side rows pair the -two/+TWO change into one row.
++	var paired, added, context, header int
++	for _, r := range c.review.rows {
++		switch r.kind {
++		case 'x':
++			paired++
++			if r.left != "two" || r.right != "TWO" {
++				t.Fatalf("paired row = %q/%q", r.left, r.right)
++			}
++		case '+':
++			added++
++			if r.right != "six" {
++				t.Fatalf("added row = %q", r.right)
++			}
++		case ' ':
++			context++
++		case '@':
++			header++
++		}
++	}
++	if paired != 1 || added != 1 || header != 2 {
++		t.Fatalf("rows: paired=%d added=%d header=%d", paired, added, header)
++	}
++	if c.review.hunks[0].sideStart != 2 || c.review.hunks[0].sideEnd != 6 {
++		t.Fatalf("hunk0 side range = [%d,%d), want [2,6)", c.review.hunks[0].sideStart, c.review.hunks[0].sideEnd)
++	}
++	if _, ok := c.ActiveReview(); !ok {
++		t.Fatal("ActiveReview should report the diff view")
++	}
++	// The unified view shows the raw diff lines verbatim.
++	if len(c.review.lines) != len(sampleDiff) {
++		t.Fatalf("unified lines = %d, want %d", len(c.review.lines), len(sampleDiff))
++	}
++	for i := range sampleDiff {
++		if c.review.lines[i] != sampleDiff[i] {
++			t.Fatalf("unified line %d = %q, want %q", i, c.review.lines[i], sampleDiff[i])
++		}
++	}
++}
++
++func TestSetDiffViewNoChanges(t *testing.T) {
++	c, _ := newCore(t, "x\n")
++	c.SetDiffView("a → b", nil)
++	if len(c.review.hunks) != 0 {
++		t.Fatalf("hunks = %d, want 0", len(c.review.hunks))
++	}
++	if len(c.review.lines) != 1 || c.review.lines[0] != "(no changes)" {
++		t.Fatalf("lines = %#v, want [(no changes)]", c.review.lines)
++	}
++}
++
++func TestDiffViewHunkNavigation(t *testing.T) {
++	c, _ := newCore(t, "x\n")
++	c.SetDiffView("a → b", sampleDiff)
++	if c.review.selected != 0 {
++		t.Fatalf("initial selected = %d, want 0", c.review.selected)
++	}
++	// ]h moves to the next hunk (two-key sequence navigates once).
++	reviewKeys(c, "]h")
++	if c.review.selected != 1 {
++		t.Fatalf("after ]h selected = %d, want 1", c.review.selected)
++	}
++	// A plain ] also moves forward.
++	reviewKeys(c, "]")
++	if c.review.selected != 0 {
++		t.Fatalf("after ] wrap selected = %d, want 0", c.review.selected)
++	}
++	// [h moves backward with wrap.
++	reviewKeys(c, "[h")
++	if c.review.selected != 1 {
++		t.Fatalf("after [h selected = %d, want 1", c.review.selected)
++	}
++	// The trailing key of a ]x sequence only clears the prefix: ] already
++	// moved to hunk 0, and j (scroll) must not move the hunk selection.
++	reviewKeys(c, "]j")
++	if c.review.selected != 0 {
++		t.Fatalf("after ]j selected = %d, want 0", c.review.selected)
++	}
++}
++
++func TestDiffViewToggleSideBySide(t *testing.T) {
++	c, _ := newCore(t, "x\n")
++	c.SetDiffView("a → b", sampleDiff)
++	if c.review.side {
++		t.Fatal("diff view should start unified")
++	}
++	reviewKeys(c, "<Tab>")
++	if !c.review.side {
++		t.Fatal("Tab should switch to side-by-side")
++	}
++	reviewKeys(c, "v")
++	if c.review.side {
++		t.Fatal("v should switch back to unified")
++	}
++}
++
++func TestDiffViewClose(t *testing.T) {
++	c, _ := newCore(t, "x\n")
++	c.SetDiffView("a → b", sampleDiff)
++	reviewKeys(c, "q")
++	if c.review.kind != reviewNone {
++		t.Fatalf("q should close the diff view, kind = %v", c.review.kind)
++	}
++	c.SetDiffView("a → b", sampleDiff)
++	reviewKeys(c, "<Esc>")
++	if c.review.kind != reviewNone {
++		t.Fatalf("Esc should close the diff view, kind = %v", c.review.kind)
++	}
++}
++
++func TestDiffViewDoesNotChangeBuffer(t *testing.T) {
++	c, path := newCore(t, "one\ntwo\n")
++	before := text(c)
++	c.SetDiffView("a → b", sampleDiff)
++	reviewKeys(c, "]h")
++	reviewKeys(c, "v")
++	reviewKeys(c, "q")
++	if text(c) != before {
++		t.Fatalf("buffer changed: %q → %q", before, text(c))
++	}
++	if readFile(t, path) != "one\ntwo\n" {
++		t.Fatal("file on disk changed")
++	}
++}
++
++func TestDiffViewRenderDoesNotAllocate(t *testing.T) {
++	c, _ := newCore(t, "x\n")
++	c.SetDiffView("a → b", sampleDiff)
++	var g ui.Grid
++	c.Render(&g) // warm up
++	c.Render(&g)
++	if n := testing.AllocsPerRun(50, func() { c.Render(&g) }); n != 0 {
++		t.Errorf("unified diff render: %v allocations per frame", n)
++	}
++	c.review.side = true
++	c.Render(&g)
++	if n := testing.AllocsPerRun(50, func() { c.Render(&g) }); n != 0 {
++		t.Errorf("side-by-side diff render: %v allocations per frame", n)
++	}
++}
++
++func TestDiffCommandTwoFiles(t *testing.T) {
++	c, path := newCore(t, "one\n")
++	dir := filepath.Dir(path)
++	other := filepath.Join(dir, "other.txt")
++	if err := os.WriteFile(other, []byte("two\n"), 0o640); err != nil {
++		t.Fatal(err)
++	}
++	for {
++		if _, ok := c.TakeGitRequest(); !ok {
++			break
++		}
++	}
++	c.exec("diff " + path + " " + other)
++	req, ok := c.TakeGitRequest()
++	if !ok {
++		t.Fatal(":diff <fileA> <fileB> recorded no git request")
++	}
++	if req.Kind != GitDiffFiles {
++		t.Fatalf("kind = %v, want GitDiffFiles", req.Kind)
++	}
++	if len(req.Paths) != 2 || req.Paths[0] != path || req.Paths[1] != other {
++		t.Fatalf("paths = %#v", req.Paths)
++	}
++}
++
++func TestDiffCommandRefsAndDefaults(t *testing.T) {
++	c, _ := newCore(t, "one\n")
++	// Without a git repository, :diff with no args is a usage error.
++	for {
++		if _, ok := c.TakeGitRequest(); !ok {
++			break
++		}
++	}
++	c.exec("diff")
++	if _, ok := c.TakeGitRequest(); ok {
++		t.Fatal(":diff outside a repository should not queue a git request")
++	}
++	if msg, err := c.Message(); !err || !strings.Contains(msg, "usage") {
++		t.Fatalf("message = %q err=%v, want a usage error", msg, err)
++	}
++	// Inside a repository, no args means worktree vs HEAD.
++	c.SetGitRepo(filepath.Dir(c.doc.Path))
++	for {
++		if _, ok := c.TakeGitRequest(); !ok {
++			break
++		}
++	}
++	c.exec("diff")
++	req, ok := c.TakeGitRequest()
++	if !ok || req.Kind != GitDiffRefs || req.RefA != "HEAD" || req.RefB != "" {
++		t.Fatalf(":diff = %+v ok=%v, want GitDiffRefs HEAD→worktree", req, ok)
++	}
++	// Two refs.
++	c.exec("diff main feature")
++	req, ok = c.TakeGitRequest()
++	if !ok || req.Kind != GitDiffRefs || req.RefA != "main" || req.RefB != "feature" {
++		t.Fatalf(":diff main feature = %+v ok=%v", req, ok)
++	}
++	// One ref compares against the worktree.
++	c.exec("diff v1.0")
++	req, ok = c.TakeGitRequest()
++	if !ok || req.Kind != GitDiffRefs || req.RefA != "v1.0" || req.RefB != "" {
++		t.Fatalf(":diff v1.0 = %+v ok=%v", req, ok)
++	}
++}
++
++func TestDiffCommandNonFilesFallBackToRefs(t *testing.T) {
++	c, _ := newCore(t, "one\n")
++	c.SetGitRepo(filepath.Dir(c.doc.Path))
++	for {
++		if _, ok := c.TakeGitRequest(); !ok {
++			break
++		}
++	}
++	// Neither argument is an existing file, so they are treated as refs.
++	c.exec("diff main..feature HEAD")
++	req, ok := c.TakeGitRequest()
++	if !ok || req.Kind != GitDiffRefs || req.RefA != "main..feature" || req.RefB != "HEAD" {
++		t.Fatalf("non-file args = %+v ok=%v, want GitDiffRefs", req, ok)
++	}
++}
++
++func TestDiffThisComparesBufferWithDisk(t *testing.T) {
++	c, path := newCore(t, "one\ntwo\n")
++	// Make the buffer dirty so it differs from disk, then compare.
++	keys(c, "Gowork\n<Esc>") // append a line → buffer now has unsaved changes
++	if !c.doc.Dirty() {
++		t.Fatal("buffer should be dirty before :diffthis")
++	}
++	diskBefore := readFile(t, path)
++	bufferText := text(c)
++	for {
++		if _, ok := c.TakeGitRequest(); !ok {
++			break
++		}
++	}
++	c.exec("diffthis")
++	req, ok := c.TakeGitRequest()
++	if !ok || req.Kind != GitDiffBuffer {
++		t.Fatalf(":diffthis = %+v ok=%v, want GitDiffBuffer", req, ok)
++	}
++	if req.Path != path {
++		t.Fatalf("path = %q, want %q", req.Path, path)
++	}
++	if req.OldText != bufferText {
++		t.Fatalf("OldText = %q, want the live buffer %q", req.OldText, bufferText)
++	}
++	// The comparison must not touch the buffer or the file on disk.
++	if text(c) != bufferText || !c.doc.Dirty() {
++		t.Fatal(":diffthis changed the buffer or dropped its unsaved state")
++	}
++	if readFile(t, path) != diskBefore {
++		t.Fatal(":diffthis changed the file on disk")
++	}
++}
++
++func TestDiffThisRequiresAFile(t *testing.T) {
++	c, _ := newCore(t, "one\n")
++	c.doc.Path = ""
++	c.doc.Name = "[scratch]"
++	for {
++		if _, ok := c.TakeGitRequest(); !ok {
++			break
++		}
++	}
++	c.exec("diffthis")
++	if _, ok := c.TakeGitRequest(); ok {
++		t.Fatal(":diffthis on a nameless buffer should not queue a request")
++	}
++	if msg, err := c.Message(); !err || !strings.Contains(msg, "no file") {
++		t.Fatalf("message = %q err=%v, want a no-file error", msg, err)
++	}
++}
++
++func TestDiffViewKeyboardYieldsNoDecision(t *testing.T) {
++	c, _ := newCore(t, "x\n")
++	c.SetDiffView("a → b", sampleDiff)
++	// The general diff view never accepts or rejects; every key returns None.
++	for _, k := range []string{"]", "[", "v", "j", "k", "y", "n", "q"} {
++		if d := c.ReviewKey(k); d != ReviewNone {
++			t.Fatalf("key %q returned decision %v, want ReviewNone", k, d)
++		}
++	}
++}
+diff --git a/internal/core/git.go b/internal/core/git.go
+index b753d8a..9378064 100644
+--- a/internal/core/git.go
++++ b/internal/core/git.go
+@@ -39,6 +39,9 @@ const (
+ 	GitStashPop
+ 	GitWorktree
+ 	GitBranches
++	GitDiffFiles  // compare two files on disk (Paths[0], Paths[1]); no repo needed
++	GitDiffRefs   // compare git refs RefA → RefB (empty RefB means the worktree)
++	GitDiffBuffer // compare the recorded buffer text (OldText) with the file on disk
+ )
+ 
+ // GitRequest is one git operation for the session's git worker.
+@@ -59,6 +62,9 @@ type GitRequest struct {
+ 	Staged  bool
+ 	WantLog bool   // also refresh log commits during GitRefresh
+ 	LogPath string // optional file path filter when refreshing log
++	OldText string // buffer text for GitDiffBuffer
++	RefA    string // first ref for GitDiffRefs
++	RefB    string // second ref for GitDiffRefs (empty means the worktree)
+ }
+ 
+ type gitMark uint8
+diff --git a/internal/core/git_ui.go b/internal/core/git_ui.go
+index 8706dc4..6bf86ca 100644
+--- a/internal/core/git_ui.go
++++ b/internal/core/git_ui.go
+@@ -534,6 +534,7 @@ const (
+ 	gitMenuDeleteSafe
+ 	gitMenuDeleteForce
+ 	gitMenuShowCommit
++	gitMenuCompare
+ )
+ 
+ func (c *Core) openGitBranchContext(b git.Branch, x, y int) {
+@@ -561,6 +562,7 @@ func (c *Core) openGitBranchContext(b git.Branch, x, y int) {
+ 		c.palette.all = append(c.palette.all,
+ 			paletteItem{label: "Merge into " + cur, action: gitMenuMerge},
+ 			paletteItem{label: "Rebase " + cur + " onto " + b.Name, action: gitMenuRebase},
++			paletteItem{label: "Compare with " + cur, action: gitMenuCompare},
+ 		)
+ 	}
+ 	if !b.Current && !b.Remote {
+@@ -600,6 +602,13 @@ func (c *Core) gitBranchContextAction(item paletteItem) {
+ 		c.gitMergeBranch(b.Name)
+ 	case gitMenuRebase:
+ 		c.gitRebaseBranch(b.Name)
++	case gitMenuCompare:
++		cur := c.git.branch
++		if cur == "" {
++			cur = "HEAD"
++		}
++		c.git.req = &GitRequest{Kind: GitDiffRefs, RefA: cur, RefB: b.Name}
++		c.info("diffing " + cur + " → " + b.Name)
+ 	case gitMenuDeletePrompt:
+ 		c.openGitDeleteBranchConfirm(b, c.palette.x, c.palette.y)
+ 	case gitMenuDeleteSafe:
+diff --git a/internal/core/help.go b/internal/core/help.go
+index 78b9e6d..7674820 100644
+--- a/internal/core/help.go
++++ b/internal/core/help.go
+@@ -39,6 +39,7 @@ var quickHelp = []paletteItem{
+ 	{label: "Space m / :preview", detail: "toggle Markdown preview"},
+ 	{label: "Space g t / s / r", detail: "git status / stage hunk / revert hunk"},
+ 	{label: "]c / [c", detail: "next / previous git hunk"},
++	{label: ":diff a b / :diffthis", detail: "diff two files or refs / buffer vs disk"},
+ 	{label: "Space g c / l / d", detail: "commit window / log / diff"},
+ 	{label: "Space g m", detail: "3-way merge of conflict markers"},
+ 	{label: "F5 / F9 / F10 / F11", detail: "debug / breakpoint / step over / step into"},
+@@ -345,6 +346,19 @@ gutter column shows the same +, ~ and - signs against the agent's baseline.
+   :git commit [message]
+   :git merge         open the 3-way merge view for the active file
+ 
++The general diff view compares any two files, two git refs or the active
++buffer against the file on disk. It never changes the buffer, so it is safe
++during an external-edit conflict.
++
++  :diff <fileA> <fileB>   compare two files on disk
++  :diff <refA> <refB>     compare two git refs/branches (no args: worktree
++                          vs HEAD; one arg: that ref vs the worktree)
++  :diffthis               compare the active buffer with the file on disk
++  ]h / [h (or ] / [)      next / previous hunk
++  Tab / v                 toggle unified and side-by-side
++  j k / PgUp PgDn         scroll
++  q / Esc                 close the diff view
++
+ Git commands run in the session, never on the core goroutine. The same
+ status, diff, stage and commit operations are available to agents through
+ the Core API and MCP (` + "`git.status`" + `, ` + "`git.diff`" + `, ` + "`git.stage`" + `, ` + "`git.commit`" + `).
+diff --git a/internal/core/project.go b/internal/core/project.go
+index 0c7f952..66defb5 100644
+--- a/internal/core/project.go
++++ b/internal/core/project.go
+@@ -340,6 +340,7 @@ const (
+ 	projectActionDelete
+ 	projectActionCopyRelPath
+ 	projectActionConfirmDelete
++	projectActionDiffHead
+ )
+ 
+ func (c *Core) cmdPrompt() string {
+@@ -405,6 +406,9 @@ func (c *Core) openProjectContext(x, y int) {
+ 	c.palette = paletteState{kind: paletteProject, title: title, detail: rel, x: x, y: y, width: width}
+ 	if !entry.dir {
+ 		c.palette.all = append(c.palette.all, paletteItem{label: "Open", path: entry.path, action: projectActionOpen})
++		if c.git.root != "" {
++			c.palette.all = append(c.palette.all, paletteItem{label: "Diff with HEAD", path: entry.path, action: projectActionDiffHead})
++		}
+ 	}
+ 	c.palette.all = append(c.palette.all,
+ 		paletteItem{label: "New File…", path: entry.path, action: projectActionNewFile},
+@@ -438,6 +442,9 @@ func (c *Core) projectContextAction(item paletteItem) {
+ 			return
+ 		}
+ 		c.FocusEditor()
++	case projectActionDiffHead:
++		c.git.req = &GitRequest{Kind: GitDiffRefs, RefA: "HEAD", Path: item.path}
++		c.info("diffing " + c.projectRelPath(item.path) + " against HEAD")
+ 	case projectActionNewFile, projectActionNewDirectory:
+ 		c.project.base = item.path
+ 		c.project.target = ""
+diff --git a/internal/core/review.go b/internal/core/review.go
+index dd4e208..09ec9c4 100644
+--- a/internal/core/review.go
++++ b/internal/core/review.go
+@@ -37,6 +37,7 @@ const (
+ 	reviewNone reviewKind = iota
+ 	reviewBlocking
+ 	reviewChangeset
++	reviewDiff
+ )
+ 
+ type reviewState struct {
+@@ -57,6 +58,11 @@ type reviewState struct {
+ 	hunks       []changesetHunk
+ 	selected    int
+ 	sessionAuto bool // PTY agent supports session-scoped auto-accept from diff
++
++	// General diff view (reviewDiff).
++	rows       []diffRow // side-by-side display rows
++	side       bool      // side-by-side instead of unified
++	hunkPrefix byte      // pending ']' or '[' of a ]h/[h sequence
+ }
+ 
+ // ShowReview opens a unified diff without changing the document.
+@@ -80,6 +86,9 @@ func (c *Core) ActiveReview() (string, bool) {
+ 	if c.review.kind == reviewChangeset {
+ 		return "changeset:" + c.review.agent, true
+ 	}
++	if c.review.kind == reviewDiff {
++		return "diff:" + c.review.title, true
++	}
+ 	return c.review.id, true
+ }
+ 
+@@ -151,6 +160,9 @@ func (c *Core) ReviewKey(key string) ReviewDecision {
+ 	if c.review.kind == reviewChangeset {
+ 		return c.changesetKey(key)
+ 	}
++	if c.review.kind == reviewDiff {
++		return c.diffViewKey(key)
++	}
+ 	if c.detachPrefix {
+ 		c.detachPrefix = false
+ 		if key == "d" || key == "D" || key == "в" || key == "В" {
+@@ -195,6 +207,9 @@ func (c *Core) ReviewMouse(m Mouse) ReviewDecision {
+ 	default:
+ 		return ReviewNone
+ 	}
++	if c.review.kind == reviewDiff {
++		return ReviewNone // the general diff view has no buttons
++	}
+ 	if m.Y != height-2 {
+ 		return ReviewNone
+ 	}
+@@ -265,7 +280,10 @@ func (c *Core) reviewFooterRows(width, height int) int {
+ 	if height < c.tabRows()+4 {
+ 		return 1
+ 	}
+-	btns := layoutReviewButtons(width, c.reviewHasAuto())
++	if c.review.kind == reviewDiff {
++		return 1 // the button-free diff footer never wraps
++	}
++	btnW := layoutReviewButtons(width, c.reviewHasAuto()).width
+ 	textW := ui.TextWidth(c.review.status)
+ 	if len(c.review.options) > 0 {
+ 		if textW > 0 {
+@@ -278,7 +296,7 @@ func (c *Core) reviewFooterRows(width, height int) int {
+ 			textW += ui.TextWidth(opt)
+ 		}
+ 	}
+-	if textW > 0 && textW+2+btns.width > width {
++	if textW > 0 && textW+2+btnW > width {
+ 		return 2
+ 	}
+ 	return 1
+@@ -302,6 +320,13 @@ func (c *Core) renderReview(g *ui.Grid) ui.Cursor {
+ 	y0 := c.tabRows()
+ 	footerRows := c.reviewFooterRows(g.W, g.H)
+ 	rows := max(g.H-1-footerRows-y0, 1)
++	if c.review.kind == reviewDiff && c.review.side {
++		c.renderDiffRows(g, y0, rows)
++		c.renderReviewFooter(g, footerRows)
++		cur := ui.Cursor{Shape: ui.CursorHidden}
++		c.renderMessage(g, &cur)
++		return cur
++	}
+ 	for y := 0; y < rows && c.review.top+y < len(c.review.lines); y++ {
+ 		lineNo := c.review.top + y
+ 		line := c.review.lines[lineNo]
+@@ -313,7 +338,7 @@ func (c *Core) renderReview(g *ui.Grid) ui.Cursor {
+ 		} else if strings.HasPrefix(line, "@@") {
+ 			st.Fg = ui.Palette(4)
+ 		}
+-		if c.review.kind == reviewChangeset {
++		if c.review.kind == reviewChangeset || c.review.kind == reviewDiff {
+ 			if h := c.hunkAtLine(lineNo); h != nil {
+ 				if c.review.selected >= 0 && c.review.selected < len(c.review.hunks) && h == &c.review.hunks[c.review.selected] {
+ 					st.Bg = ui.Palette(238)
+@@ -338,6 +363,22 @@ func (c *Core) renderReviewFooter(g *ui.Grid, footerRows int) {
+ 	if statusRow < 0 {
+ 		return
+ 	}
++	if c.review.kind == reviewDiff {
++		g.Fill(0, statusRow, g.W, 1, ' ', th.Status)
++		x := g.Text(0, statusRow, g.W, c.review.status, th.Status)
++		for i, opt := range c.review.options {
++			sep := " · "
++			if i == 0 && x > 0 {
++				sep = "  "
++			}
++			if x >= g.W {
++				break
++			}
++			x = g.Text(x, statusRow, g.W, sep, th.Status)
++			x = g.Text(x, statusRow, g.W, opt, th.Status)
++		}
++		return
++	}
+ 	btns := layoutReviewButtons(g.W, c.reviewHasAuto())
+ 	if footerRows == 1 {
+ 		g.Fill(0, statusRow, g.W, 1, ' ', th.Status)
+diff --git a/internal/git/diff.go b/internal/git/diff.go
+index cf18538..09659d6 100644
+--- a/internal/git/diff.go
++++ b/internal/git/diff.go
+@@ -83,6 +83,24 @@ func (r *Repo) DiffText(ctx context.Context, path string, mode DiffMode) (string
+ 	return string(out), err
+ }
+ 
++// DiffRefs returns the raw unified diff between two git refs. An empty refB
++// compares refA with the worktree; path limits the diff to one repository-
++// relative file. Refs are passed as separate arguments, never through a shell.
++func (r *Repo) DiffRefs(ctx context.Context, refA, refB, path string) (string, error) {
++	args := []string{"diff", "--no-color", "--no-ext-diff", "--unified=3"}
++	if refA != "" {
++		args = append(args, refA)
++	}
++	if refB != "" {
++		args = append(args, refB)
++	}
++	if path != "" {
++		args = append(args, "--", path)
++	}
++	out, err := r.output(ctx, args...)
++	return string(out), err
++}
++
+ // ParseDiff parses a unified diff produced by git diff.
+ func ParseDiff(out []byte) []FileDiff {
+ 	var files []FileDiff
+diff --git a/internal/git/git_test.go b/internal/git/git_test.go
+index bb088d1..7c3567c 100644
+--- a/internal/git/git_test.go
++++ b/internal/git/git_test.go
+@@ -508,3 +508,50 @@ func TestFetchPullPushAndBranchOps(t *testing.T) {
+ 		t.Fatalf("feat.txt missing after RebaseBranch: %v", err)
+ 	}
+ }
++
++func TestDiffRefs(t *testing.T) {
++	repo := testRepo(t)
++	ctx := context.Background()
++	writeFile(t, repo.Root, "a.txt", "one\ntwo\nthree\n")
++	gitCmd(t, repo.Root, "add", "a.txt")
++	gitCmd(t, repo.Root, "commit", "-q", "-m", "initial")
++
++	// Branch off and change a.txt so main and feature differ by one line.
++	gitCmd(t, repo.Root, "checkout", "-q", "-b", "feature")
++	writeFile(t, repo.Root, "a.txt", "one\nTWO\nthree\n")
++	gitCmd(t, repo.Root, "commit", "-q", "-am", "change")
++	gitCmd(t, repo.Root, "checkout", "-q", "main")
++
++	out, err := repo.DiffRefs(ctx, "main", "feature", "")
++	if err != nil {
++		t.Fatal(err)
++	}
++	if !strings.Contains(out, "-two") || !strings.Contains(out, "+TWO") {
++		t.Fatalf("DiffRefs main feature =\n%s", out)
++	}
++	if !strings.Contains(out, "@@") {
++		t.Fatalf("DiffRefs missing hunk header:\n%s", out)
++	}
++
++	// A path filter limits the diff to that file.
++	writeFile(t, repo.Root, "b.txt", "other\n")
++	gitCmd(t, repo.Root, "add", "b.txt")
++	gitCmd(t, repo.Root, "commit", "-q", "-m", "add b")
++	out, err = repo.DiffRefs(ctx, "main", "feature", "a.txt")
++	if err != nil {
++		t.Fatal(err)
++	}
++	if strings.Contains(out, "b.txt") {
++		t.Fatalf("path filter leaked other files:\n%s", out)
++	}
++
++	// With an empty refB the diff is against the worktree.
++	writeFile(t, repo.Root, "a.txt", "one\nTWO\nthree\nFOUR\n")
++	out, err = repo.DiffRefs(ctx, "HEAD", "", "a.txt")
++	if err != nil {
++		t.Fatal(err)
++	}
++	if !strings.Contains(out, "+FOUR") {
++		t.Fatalf("worktree diff missing +FOUR:\n%s", out)
++	}
++}
+diff --git a/internal/server/diff_test.go b/internal/server/diff_test.go
+new file mode 100644
+index 0000000..8f03268
+--- /dev/null
++++ b/internal/server/diff_test.go
+@@ -0,0 +1,135 @@
++package server
++
++import (
++	"os"
++	"path/filepath"
++	"strings"
++	"testing"
++	"time"
++
++	"github.com/DmitriiTrifonov/ezh/internal/core"
++	"github.com/DmitriiTrifonov/ezh/internal/proto"
++	"github.com/DmitriiTrifonov/ezh/internal/ui"
++)
++
++// renderCoreText paints the core into a grid and returns the visible text,
++// used to assert the general diff view end to end.
++func renderCoreText(c *core.Core) string {
++	var g ui.Grid
++	c.Render(&g)
++	var b strings.Builder
++	for y := 0; y < g.H; y++ {
++		for x := 0; x < g.W; x++ {
++			if ch := g.At(x, y).Ch; ch != 0 {
++				b.WriteRune(ch)
++			}
++		}
++		b.WriteByte('\n')
++	}
++	return b.String()
++}
++
++// feedCommand types a : command key by key the way a client would.
++func feedCommand(c *core.Core, command string) {
++	c.Key(":")
++	for _, r := range command {
++		c.Key(string(r))
++	}
++	c.Key("<CR>")
++}
++
++// diffSnapshot is the review state read off the core goroutine.
++type diffSnapshot struct {
++	title  string
++	active bool
++	screen string
++}
++
++func TestDiffRefsEndToEnd(t *testing.T) {
++	opt, sess, cleanup := newGitTestSession(t)
++	defer cleanup()
++	cli := dialSession(t, opt.Paths, opt.Name)
++	defer cli.Close()
++	initialize(t, cli)
++	repo := opt.Dir
++
++	// Add a file on a feature branch without touching the open buffer.
++	runGitRetry(t, repo, "checkout", "-q", "-b", "feature")
++	if err := os.WriteFile(filepath.Join(repo, "feature.txt"), []byte("package feature\n"), 0o644); err != nil {
++		t.Fatal(err)
++	}
++	runGitRetry(t, repo, "add", "feature.txt")
++	runGitRetry(t, repo, "commit", "-q", "-m", "feature side")
++
++	// Queue :diff main feature; the git worker runs it off the core goroutine.
++	sess.run(func(c *core.Core) { feedCommand(c, "diff main feature") })
++
++	deadline := time.Now().Add(5 * time.Second)
++	var snap diffSnapshot
++	for {
++		value, ok := sess.call(func(c *core.Core) any {
++			title, active := c.ActiveReview()
++			return diffSnapshot{title: title, active: active, screen: renderCoreText(c)}
++		})
++		if ok {
++			snap = value.(diffSnapshot)
++			if snap.active && strings.Contains(snap.title, "main → feature") &&
++				strings.Contains(snap.screen, "feature.txt") && strings.Contains(snap.screen, "package feature") {
++				break
++			}
++		}
++		if time.Now().After(deadline) {
++			t.Fatalf("diff view never showed feature.txt (title %q);\n%s", snap.title, snap.screen)
++		}
++		time.Sleep(20 * time.Millisecond)
++	}
++}
++
++func TestDiffThisEndToEnd(t *testing.T) {
++	opt, sess, cleanup := newGitTestSession(t)
++	defer cleanup()
++	cli := dialSession(t, opt.Paths, opt.Name)
++	defer cli.Close()
++	initialize(t, cli)
++
++	// Edit the buffer without saving so it differs from the file on disk.
++	read := callT[proto.BufferReadResult](t, cli, proto.MethodBufferRead, proto.BufferReadParams{})
++	callT[proto.BufferEditResult](t, cli, proto.MethodBufferEdit, proto.BufferEditParams{
++		Version: read.Buffer.Version, Start: 0, End: 0, Text: "// marker\n",
++	})
++
++	sess.run(func(c *core.Core) { feedCommand(c, "diffthis") })
++
++	deadline := time.Now().Add(5 * time.Second)
++	var snap diffSnapshot
++	for {
++		value, ok := sess.call(func(c *core.Core) any {
++			title, active := c.ActiveReview()
++			return diffSnapshot{title: title, active: active, screen: renderCoreText(c)}
++		})
++		if ok {
++			snap = value.(diffSnapshot)
++			if snap.active && strings.Contains(snap.title, "disk → buffer") &&
++				strings.Contains(snap.screen, "// marker") {
++				break
++			}
++		}
++		if time.Now().After(deadline) {
++			t.Fatalf("diffthis view never appeared (title %q);\n%s", snap.title, snap.screen)
++		}
++		time.Sleep(20 * time.Millisecond)
++	}
++
++	// The comparison must not save or revert the buffer.
++	value, _ := sess.call(func(c *core.Core) any {
++		s, _ := c.BufferText()
++		return s
++	})
++	text, _ := value.(string)
++	if !strings.Contains(text, "// marker") {
++		t.Fatalf("buffer lost the unsaved edit: %q", text)
++	}
++	if body, err := os.ReadFile(filepath.Join(opt.Dir, "main.go")); err == nil && strings.Contains(string(body), "// marker") {
++		t.Fatal(":diffthis saved the buffer to disk")
++	}
++}
+diff --git a/internal/server/git.go b/internal/server/git.go
+index 6b40bf9..d7da38b 100644
+--- a/internal/server/git.go
++++ b/internal/server/git.go
+@@ -4,6 +4,7 @@ import (
+ 	"context"
+ 	"encoding/json"
+ 	"errors"
++	"os"
+ 	"path/filepath"
+ 	"strings"
+ 	"time"
+@@ -17,13 +18,14 @@ import (
+ // collectGit hands the core's pending git request to the worker. It runs on
+ // the core goroutine and never executes git itself.
+ func (s *Session) collectGit(c *core.Core) {
+-	if s.git == nil {
+-		return
+-	}
+ 	req, ok := c.TakeGitRequest()
+ 	if !ok {
+ 		return
+ 	}
++	// File and buffer diffs compare plain files and never need a repository.
++	if s.git == nil && req.Kind != core.GitDiffFiles && req.Kind != core.GitDiffBuffer {
++		return
++	}
+ 	select {
+ 	case s.gitReqs <- req:
+ 	default:
+@@ -57,7 +59,8 @@ func (s *Session) gitTimeout(d time.Duration) (context.Context, context.CancelFu
+ }
+ 
+ func (s *Session) handleGit(req core.GitRequest) {
+-	if s.git == nil {
++	// File and buffer diffs work without a git repository.
++	if s.git == nil && req.Kind != core.GitDiffFiles && req.Kind != core.GitDiffBuffer {
+ 		return
+ 	}
+ 	ctx, cancel := s.gitContext()
+@@ -283,7 +286,80 @@ func (s *Session) handleGit(req core.GitRequest) {
+ 			return
+ 		}
+ 		s.gitMessage("created worktree " + req.Dir)
++	case core.GitDiffFiles:
++		s.loadFileDiff(req)
++	case core.GitDiffBuffer:
++		s.loadBufferDiff(req)
++	case core.GitDiffRefs:
++		s.loadRefsDiff(ctx, req)
++	}
++}
++
++// loadFileDiff compares two files on disk. The read and the diff run here,
++// off the core goroutine; the core only renders the result.
++func (s *Session) loadFileDiff(req core.GitRequest) {
++	if len(req.Paths) != 2 {
++		return
++	}
++	a, err := os.ReadFile(req.Paths[0])
++	if err != nil {
++		s.gitError("diff", err)
++		return
++	}
++	b, err := os.ReadFile(req.Paths[1])
++	if err != nil {
++		s.gitError("diff", err)
++		return
++	}
++	title := filepath.Base(req.Paths[0]) + " → " + filepath.Base(req.Paths[1])
++	lines := core.UnifiedDiffLines(filepath.Base(req.Paths[0]), filepath.Base(req.Paths[1]), string(a), string(b))
++	s.run(func(c *core.Core) { c.SetDiffView(title, lines) })
++}
++
++// loadBufferDiff compares a recorded buffer snapshot with the file on disk.
++// Only the disk side is read here; the buffer is never touched.
++func (s *Session) loadBufferDiff(req core.GitRequest) {
++	data, err := os.ReadFile(req.Path)
++	if err != nil {
++		s.gitError("diff", err)
++		return
++	}
++	name := filepath.Base(req.Path)
++	title := name + " disk → buffer"
++	lines := core.UnifiedDiffLines(name, "buffer", string(data), req.OldText)
++	s.run(func(c *core.Core) { c.SetDiffView(title, lines) })
++}
++
++// loadRefsDiff compares two git refs (or one ref against the worktree).
++func (s *Session) loadRefsDiff(ctx context.Context, req core.GitRequest) {
++	if s.git == nil {
++		return
++	}
++	rel := ""
++	if req.Path != "" {
++		var ok bool
++		rel, ok = s.git.Relative(req.Path)
++		if !ok {
++			s.gitError("diff", errors.New("file is outside the repository"))
++			return
++		}
++	}
++	text, err := s.git.DiffRefs(ctx, req.RefA, req.RefB, rel)
++	if err != nil {
++		s.gitError("diff", err)
++		return
++	}
++	title := req.RefA
++	if req.RefB != "" {
++		title += " → " + req.RefB
++	} else {
++		title += " → worktree"
++	}
++	lines := strings.Split(strings.TrimRight(text, "\n"), "\n")
++	if len(lines) == 1 && lines[0] == "" {
++		lines = nil
+ 	}
++	s.run(func(c *core.Core) { c.SetDiffView(title, lines) })
+ }
+ 
+ func (s *Session) clearGitBusy() {

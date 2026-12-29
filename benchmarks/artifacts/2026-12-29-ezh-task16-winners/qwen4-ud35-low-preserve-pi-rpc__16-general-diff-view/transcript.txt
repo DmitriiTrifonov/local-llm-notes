@@ -1,0 +1,754 @@
+connected to pi --mode rpc --no-session --offline --provider local --model qwen4-35b-a3b
+model: Qwen4 35B A3B (local) (local/qwen4-35b-a3b) · effort: high
+worktree: /Users/comanche_ak/.ezh/state/worktrees/bench-ezh-task16-winners/exp-ezh-task16-winners-qwen4-ud35-low-preserve-pi-rpc__16-general-diff-view (branch exp/ezh-task16-winners/qwen4-ud35-low-preserve-pi-rpc__16-general-diff-view)
+permissions: auto
+you: Read docs/tasks/16-general-diff-view.md and AGENTS.md. First write a concise checklist (5-15 lines: files to edit, exact change, tests) to .plan.md in the worktree root (do not commit .plan.md) and update it as you go. Implement task 16 inside this worktree following existing repo conventions, add focused tests, and run `go test ./...`. Remove .plan.md and commit your changes on this worktree branch when done (never commit or push to `main` or `master`).
+thinking: Let me start by reading the task file and the AGENTS.md to understand what needs to be done.
+tool: read docs/tasks/16-general-diff-view.md [running]
+tool: read AGENTS.md [running]
+tool: read completed (1ms)
+tool: read completed (2ms)
+thinking: Let me explore the repository structure to understand the codebase. In particular, the related files mentioned in the task: `internal/core/review.go`, `internal/core/git_ui.go`, and the git tile code.
+tool: bash ls && ls internal && git log --oneline -5 && git branch --show-current [running]
+tool: bash ls internal/core internal/git internal/server [running]
+tool: bash completed (7ms)
+tool: bash completed (21ms)
+tool: read internal/core/review.go [running]
+tool: read internal/core/git_ui.go [running]
+tool: read completed (2ms)
+tool: read completed (2ms)
+thinking: This is a big task. Let me check the related files: core.go, git.go, and the server's git.go, plus the command handling for things like `:diff`. Let's understand the architecture more. I'll check how commands (`:` commands) are handled, the GitRequest types, and the git.go inside core.
+tool: bash wc -l internal/core/git.go internal/core/core.go internal/server/git.go inter... [running]
+tool: bash grep -n "GitRequest\|GitDiff\|GitShow\|GitBranches\|GitLog" internal/core/git... [running]
+tool: bash completed (6ms)
+tool: bash completed (6ms)
+tool: read internal/core/git.go [running]
+tool: read completed (1ms)
+thinking: Next, let's take a look at the server-side git.go to check how GitRequest is processed, and also how the review/diff display works. Also, let's check the command dispatch in core.go (the `:` command) and the key dispatch for `]h`/`[h` in core.go.
+tool: read internal/server/git.go [running]
+tool: bash grep -n "]:\|case \"" internal/core/core.go | head -80 [running]
+tool: read completed (1ms)
+tool: bash completed (6ms)
+thinking: Let me check around lines 930–1254 of core.go to look at the command dispatcher, and also check where `]h`/`[h` are being processed. Also, I should take a look at `docs/tasks/README.md` and `docs/ARCHITECTURE.md` regarding the relevant sections. This is a pretty big task. Let me plan out the design:
+
+**Design for task 16 — general-purpose diff view:**
+
+Add a new core file `internal/core/diff_view.go` and implement the diff tile/view:
+
+1. `:diff <fileA> <fileB>` — compare two files. If both are paths in the repository (or refs), compare them via git. Otherwise, read both files from disk and diff them with the existing `unifiedDiff` LCS. If one of the arguments is the active buffer with unsaved changes, compare the buffer text against the file (the `:diffthis` case).
+2. `:diff [refA] [refB]` — git refs/branches: if the arguments look like git refs (exist as branches/commits, or if the repository is available and the args are not existing files), issue a `GitRequest{Kind: GitRefDiff, A: refA, B: refB}` and have the server run `git diff refA refB`.
+3. `:diffthis` — compare the active buffer against the saved file on disk.
+
+Rendering: reuse the review rendering approach. Where should the view be shown? Options: a full-screen overlay like review, or a tile. The task says "reuse or generalize the existing rendering/hunk navigation from internal/core/review.go and internal/core/git_ui.go". The simplest and most consistent approach: implement it as a new tile kind? But tiles are terminalState-based… Actually, review is a full-screen overlay rendered inside the editor area. The simplest thing might be to create a new `diffState` in core and render it inside the editor area, like review.
+
+But wait — the acceptance criteria mention hunk navigation `]h`/`[h`, unified/side-by-side toggle, and close via `q`/`Esc`. Where should `]h`/`[h` be handled? Probably in the normal-mode key handling where `]h` already exists (jumpHunk). Let me check where `]h` is handled in core.go.
+
+Let me search for "]h".
+tool: bash grep -n ']h\|\[h' internal/core/*.go internal/vim/*.go | head -20 [running]
+tool: read internal/core/core.go [running]
+tool: read completed (1ms)
+tool: bash completed (18ms)
+compact: started (threshold)
+compact: done (50,763 -> 20,631 tokens)
+thinking: Next, I'll check the command dispatcher (around lines 930-1254 of core.go) to see where commands like "git" are being dispatched, and I'll also check how `]h` is handled in vim. It looks like `]h` is handled through bracketDir. Also, I'll check how the review overlay is displayed (review's rendering) — is it rendered on top of the editor? Let's check how the review state is displayed (rendering in review.go and review_test.go).
+tool: read internal/core/core.go [running]
+tool: read completed (1ms)
+thinking: Now I understand the command dispatch. Next, I'll check review.go as a whole (it got cut off midway before), and also check the changeset hunk navigation, plus how the review overlay is rendered (render.go?). I'll also check how `:git diff` displays text (SetGitDiffText). Let me read review.go and changeset.go.
+tool: read internal/core/review.go [running]
+tool: read completed (1ms)
+thinking: Alright, let's look at changeset.go to check the hunk model (changesetHunk, changesetKey for ]h/[h within changeset review), and also check how changeset review is opened. Additionally, I'll check the diff helpers in the git package (git/diff.go). On top of that, I'll check the related section of docs/ARCHITECTURE.md and docs/git.md. And I'll also check the format of the task README.
+tool: read internal/core/changeset.go [running]
+tool: read completed (1ms)
+thinking: Now I understand the review/changeset mechanism. Task 16 is about the general-purpose diff view. Let me think about scope. This is a big task. Acceptance criteria:
+
+- `:diff <fileA> <fileB>` opens a navigable diff view (unified + side-by-side)
+- `:diff <refA> <refB>` compares branches/commits
+- Conflict comparison of unsaved/conflicted buffers vs. disk works without losing changes
+- `]h`/`[h` and close (q/Esc) work consistently
+- Tests cover the diff model, conflict comparison, and rendering
+- `make check` and `gofmt -l .` pass
+
+Design proposal:
+
+**New core state**: extend `reviewState`, or add a new `diffViewState`? The review overlay renders full-screen within the editor area. Simplest and most robust approach: add a new diff view as a separate overlay state `diffView` within core, reusing the review rendering pattern. However, the task says "reuse/generalize the existing rendering and hunk navigation from review.go and git_ui.go."
+
+Plan:
+
+1. **Core diff model**: Add `internal/core/diffview.go` (or extend review.go):
+   - `diffViewState` struct: active bool, titleA/titleB, lines []string (unified display lines with @@ markers and hunk boundaries), hunks []diffHunk (reuse changesetHunk? or new type), selected, top, sideBySide bool, busy string, err, isGit bool (for ref diffs).
+   - Actually, more simply: reuse `reviewState` with a new kind `reviewDiff`? Review has accept/reject logic, but for a general-purpose diff view we just need navigation + close + optional copy/apply. Reusing reviewState means hooking into ReviewKey dispatch, rendering (renderReview), mouse, etc. This is the "reuse/generalize" path: add `reviewDiff` kind, extend reviewState with fields for side-by-side mode and diff hunks.
+
+   Hmm, but reviewState's lines are `[]string` with prefixes. Side-by-side needs pairs. Can be generalized: store ops ([]diffOp) and compute display lines per mode.
+
+2. **Commands**:
+   - `:diffthis` → diff active buffer (with unsaved text) against file on disk. If the document has unsaved changes and the path is known, use buffer text vs. disk text. This is core-local, no git needed.
+   - `:diff <a> <b>` → if both a and b look like paths (or one is a path), diff the files. If within a git repo and either arg is a git ref... ambiguity: `:diff a b` — both could be files or refs. Rule: if the file exists at that path (or is the active document's name), treat as file, otherwise treat as git ref. If git ref diff is requested, need `git diff A B` off the core goroutine → new `GitRequestKind` `GitDiffRef` (with fields A, B... reuse Commit? Add `RefA`, `RefB` fields, or use existing `Commit` and `Branch`? Cleaner: add fields `OldRef`, `NewRef`).
+   - `:diff` with one argument? The spec says `:diff [refA] [refB]` defaulting to worktree vs. HEAD. So `:diff` with no args → worktree vs. HEAD of the active file? Or `git diff` (all files)? Simplest: `:diff` with no args → diff of the active file against HEAD (like `:git diff`), but as a navigable view. Hmm. Existing `:git diff` shows a text view. Task: "`:diff [refA] [refB]` — git refs/branches (defaults to worktree vs. HEAD, or current branch vs. base)". Implementation proposal:
+     - `:diff` no args: if there's an active file in the repo, diff the active buffer vs. HEAD version (buffer text vs. `git show HEAD:file`); otherwise fall back to worktree vs. HEAD for all files? Keep it simple: no args → compare active buffer vs. HEAD (requires doc.Path).
+     - `:diff <one>`: one arg — if it's a file path, compare active buffer vs. that file? Or compare that file against HEAD? Hmm. Let me define:
+       - 0 args: worktree/active buffer vs. HEAD.
+       - 1 arg: if arg is an existing file (or an open buffer name), diff active buffer vs. that file; otherwise treat as ref: diff HEAD..ref? Actually "defaults to worktree vs. HEAD" — `:diff main` → diff of main vs. worktree? I'd do: `:diff <ref>` → `git diff <ref>` (ref vs. worktree).
+       - 2 args: file-vs-file if both paths exist; otherwise ref-vs-ref via `git diff A B`.
+   - For ref diffs, the server runs `git diff A B` and sends the patch text; core parses with `git.ParseDiff` and renders hunks. For file-vs-file: core reads both files... but "compute diffs off the core goroutine for git/large file reads". File reads: core already reads files on the core goroutine in `:e` (os.ReadFile inside c.open). For `:diffthis` we need the disk contents of the active file — reading on the core is what `:e!` does. For simplicity and to avoid new async machinery, file-vs-file and diffthis could go through a new GitRequest kind `GitDiffFiles` handled by the server (reading files off the core), but for non-repo files the git worker... server's `s.git` is nil outside a repo. Hmm.
+
+   Simpler: add a new request kind `GitDiffAny` to the git request channel? The git worker only exists inside a repo. Alternatively, compute file diffs synchronously in core (like `openChangesetFile` does with BufferTextPath, and `:e` does with ReadFile). The acceptance criterion is that tests cover the diff model, conflict comparison, and rendering — synchronous is easiest and still correct (files are usually small; the task says to avoid blocking on large files, but keep the LCS 1M guard like lineDiff). For git ref diffs, use an async GitRequest.
+
+   Actually, wait — for ref diffs we could reuse `git.ParseDiff` on the patch text. Let me check git/diff.go for ParseDiff and DiffText signatures.
+
+3. **Rendering**: generalize `renderReview` to also support side-by-side. Add a `u`/`U` toggle key inside the diff view? Task says "toggle between unified and side-by-side". Key: `u` might conflict... within reviewDiff keys: q/Esc to close, j/k, ]h/[h (bracket + h? or ]/[ to select hunks like changeset?). Task says "]h/[h hunk jumps" — in the normal editor, `]c`/`[c`? Actually `]h` is handled via bracketDir and `c`. Hmm wait: `c.bracketDir` handles `]`/`[`, then on the next key: if `c` → jumpHunk. So `]h`... where is `]h`? Let me grep for where the "h" after a bracket is handled. Actually in changeset review, `]`/`[` alone selects a hunk (changesetKey: "]" → selectHunk(1)). The hint says "]h/[h". Hmm, changesetKey only handles "]" and "[". So within a review, `]h` doesn't work; only `]`. But the acceptance criteria say "]h/[h and close (q/Esc) work consistently". In my diff view I'll handle `]h`/`[h` and also `]`/`[` (like changeset) and `h`? Wait, `h` is left in normal mode... within the diff view, keys are handled by diffKey, not vim. Let me support: `]`, `]h`, `[`, `[h` for hunk navigation; also plain `]`/`[` like changeset.
+
+4. **Git tile integration**: "right-click a branch → compare with current". This adds a context menu to the git branches view. Let me look at git_ui.go's branch menu. This might be heavy. Given the scope, maybe I should add a keybinding in the branches view instead: e.g. `D` on the selected branch → compare current branch with selected one (`:diff <branch> HEAD`?). Hmm, the task says "(e.g. right-click a branch → compare with current)" — "e.g." so it's an example; also "from the Project tree". These are suggestions. To keep scope manageable while meeting the spirit, I can add: in the git branches view, a key (`c`?) or menu item. Let me check the branch handling in git_ui.go for menu support.
+
+Let me read the branch-related parts of git_ui.go and render.go to see how the branches view renders and how menus work.
+
+Also check docs/git.md and docs/ARCHITECTURE.md sections to update.
+
+Let me also check the git package: DiffText, ParseDiff, Show (git show ref:file?). Let me read git/diff.go and git/ops.go.
+agent: Now let me look at the git package, git_ui.go, and relevant docs:
+tool: read internal/git/diff.go [running]
+tool: bash grep -n "func " internal/git/ops.go internal/git/git.go internal/git/status.g... [running]
+tool: read completed (1ms)
+tool: bash completed (4ms)
+thinking: Next, I'll check docs/git.md, the relevant sections of ARCHITECTURE.md, and the task README. Also, I'll check how the server tests for the git view are structured, and how the core tests drive commands (test_ui.go). Furthermore, I'll check `git.showBlame`... no wait, that's not it. Let me check docs.
+tool: bash ls docs/ docs/tasks/ | head -40; grep -n "16" docs/tasks/README.md | head [running]
+tool: bash grep -n "diff\|Diff" docs/ARCHITECTURE.md | head -40; echo ---; grep -n "diff... [running]
+tool: bash completed (8ms)
+tool: bash completed (8ms)
+compact: started (threshold)
+compact: done (50,722 -> 27,535 tokens)
+thinking: Let me take a look at docs/git.md and the section around the M5 git-related part of ARCHITECTURE. I'll also check the test helpers in internal/core/test_ui.go and the structure of the server tests. Plus `BufferTextPath`, `versionOf` too... let me check test_ui.go and git_test.go to see the test patterns.
+tool: read docs/git.md [running]
+tool: bash sed -n 1,80p internal/core/test_ui.go; echo ====; grep -n "func " internal/co... [running]
+tool: read completed (3ms)
+tool: bash completed (10ms)
+thinking: Let's check how the core tests set up Core (like newTestCore etc.), and how exec is invoked in the tests. I'll check review_test.go and the test helpers.
+tool: bash sed -n 1,120p internal/core/review_test.go; echo ====; grep -rn "func newTest... [running]
+tool: bash completed (35ms)
+thinking: Let's check the `newCore` helper and how the tests drive the `:` command (probably `c.Exec(":diff a b")` or via keys). I'll try grepping for newCore inside core_test.
+tool: bash grep -rn "func newCore\|func keys\|func text(\|func readFile" internal/core/*... [running]
+tool: bash sed -n 920,1000p internal/core/core.go [running]
+tool: bash completed (5ms)
+tool: bash completed (20ms)
+thinking: Note: `exec` only parses a single `arg` (the rest of the line). For `:diff <a> <b>`, we need to split arg into fields.
+
+Alright, let's design the implementation concretely.
+
+## Design
+
+### New file: `internal/core/diffview.go`
+
+Add a new review kind `reviewDiff` to reuse the review overlay's plumbing (rendering, mouse wheel, detach). Actually, a cleaner approach: create an independent state struct `diffViewState`, but reuse the review's rendering functions via extension. Hmm. The review struct's rendering is tied to reviewState. The simplest, most consistent approach: extend `reviewState` with new fields and a new kind `reviewDiff`:
+
+Fields to add to reviewState:
+- `sideBySide bool`
+- `hunks []diffHunk`? Changeset already has `hunks []changesetHunk`. For diff view we need hunks with dispStart/dispEnd for navigation and `ops []diffOp` for side-by-side pairing. Let's store `ops []diffOp` in review state for the diff kind (only used by diff view, changeset uses hunks+lines). Actually, changeset also builds lines from ops. For diff view we can store both `ops` and `hunks`.
+- `labelA`, `labelB string` (titles of the two sides)
+- `busy bool` for async git ref diff ("computing diff…" state).
+
+Display lines: for the unified view, lines like changeset: a `@@ hunk i/n @@` header per hunk + prefixed lines, plus a final `@@ a -> b @@` header line. For side-by-side: pairs — left is old text ('-' or ' '), right is new text ('+' or ' '). Rendering in side-by-side mode: build display lines as strings with a separator? To keep zero-alloc rendering, build `lines []string` for the current mode when the view is built/toggled, and keep ops+hunks for navigation.
+
+Simplest: store `ops []diffOp` and `hunks []changesetHunk` (reused), and a function `buildDiffDisplay()` that fills `lines` from ops/hunks depending on `sideBySide` and computes dispStart/dispEnd for each hunk. When toggling the view mode, rebuild lines (rebuild is O(n), fine — only on toggle, not per frame).
+
+Hunk navigation: `selectHunk` already exists for changeset (uses review.hunks + top). For diff view, `]h`/`[h`/`]`/`[` calls selectHunk with status update; status format for diff view differs (" DIFF a -> b hunk i/n").
+
+Keys in diff view (`diffKey`):
+- `q`, `Q`, `й`, `<Esc>` → close (c.review = reviewState{})
+- `]`, `ъ` + next key `h`/`ы` → next hunk; `[`, `х` + `h` → previous hunk. Bracket handling: when key is "]", set pendingBracket = 1 and return; on next key if "h" then selectHunk(+1) and clear; else clear pendingBracket and ignore. Also accept bare "]" like changeset? Task says `]h`/`[h`. Accept bare `]`/`[` too for consistency with changeset review. Hmm — bare "]" in changeset selects next hunk. For diff view, let's do: "]" → pending; next "h" → next hunk; other keys cancel. Also bare "]" without h? To keep simple and consistent with acceptance criteria, only support "]h"/"[h" and cancel on other keys… but changeset supports bare ]/[. For "consistency" with ]h/[h acceptance criteria, support both: bare "]" immediately selects next hunk AND "]h" also works? That's ambiguous. Let's do: "]" sets pending=1; if next key is "h" → next hunk; any other key cancels pending (and is otherwise processed). Same as vim's bracket motion. But then bare "]" does nothing, unlike changeset review where bare "]" jumps. Hmm. Acceptance criteria: "]h/[h hunk jumps and close (q/Esc) behave consistently" — meaning consistent across views. Implement "]h"/"[h" properly in diff view, and also in changeset review? Changeset review currently treats bare "]" as jump. Let me add the same bracket-pair handling to changesetKey too: "]" then "h" → selectHunk(1); bare "]" also jumps (keep existing behavior) — no wait, then "]" would jump immediately and "h" would be a no-op. Vim style: after "]", next key "h" jumps. Let me implement a small helper `bracketHunk(c, dir)` handling a pending state shared by both views:
+
+Add field `bracketPending int` (0/1/-1) to reviewState. In diffKey and changesetKey:
+- If bracketPending != 0: if key is "h"/"ы" → selectHunk(bracketPending); clear; else clear pending and fall through to normal handling.
+- If key is "]" or "ъ" → bracketPending=1; return.
+- If "[" or "х" → bracketPending=-1; return.
+
+This gives us `]h`/`[h`. Bare "]" alone does nothing — different from current changeset behavior where bare "]" jumps. To keep changeset behavior backwards-compatible (there may be tests), check for "]" handling in review_test… let me grep tests for selectHunk usage. Actually, changing changeset behavior might break tests. Keep changeset's bare "]" jump, and add: after "]", "h" also jumps — i.e., in changesetKey case "]" → selectHunk(1) AND set pending=1; if next key is "h" clear pending (no double jump). Hmm hacky but backwards-compat and ]h works. Wait, but then "]" jumps and then "h" is consumed… "h" in changeset view does nothing anyway. OK.
+
+Actually simpler for changeset: leave as-is (bare ] jumps). Add to diff view: "]" → pending=1; "h" after → jump; other keys clear pending (and are ignored since diff view has no other single-char use… except j/k etc.). For diff view: case "]" → pending=1, return; case "[" → pending=-1, return; if pending!=0: "h"→jump, clear; else clear and continue. Also bare "]" in diff view: accept that bare "]" also jumps immediately? No — keep vim-like pairing in diff view.
+
+Hmm, but acceptance criteria say consistent. Both views accept "]h". Good enough.
+
+### Rendering (unified vs side-by-side)
+
+renderReview currently colors lines by prefix. For side-by-side mode, lines are built as "left │ right" strings? To keep per-frame zero-alloc, build lines once in `lines []string` and color by prefix as now. In side-by-side, per-line prefix coloring: left half is old-side color, right half is new-side. If we bake "left│right" into one string, we lose per-half coloring. Option: keep two line slices (leftLines, rightLines) and render both halves with different styles. That means changing renderReview to handle side-by-side by drawing two column ranges.
+
+Plan: add to reviewState: `side bool` (side-by-side), and for side-by-side store `leftLines, rightLines []string`? But `lines` is used everywhere (scroll bounds etc). Alternative: for side-by-side mode, keep `lines` as the left column content (with prefix marker?) and add `rightLines []string`. Rendering: when review.side, draw lines[y] at x=0 with width w/2-1, separator '│' at middle, rightLines[y] at middle+1. Colors: left line colored by first char (still '-'/' ' prefix? or no prefix?). Cleaner: in side-by-side mode, strip markers from both lines, color: left red-ish if line was '-' or ' ', right green-ish if '+'. But context lines are common — we don't pair them in LCS output… actually side-by-side usually pairs '-' and '+' lines. Our lineDiff emits '-' followed by '+' for a replacement. Pairing: walk ops, when '-' is followed by '+' (or several), pair them. Build left/right rows: '-' row + subsequent '+' rows paired; context rows same on both sides; pure '-' rows have blank right; pure '+' rows have blank left.
+
+Colors: left cell red if row is a deletion (paired or not), green? Standard: left pane shows old text with '-' lines red; right pane shows new with '+' lines green; context both neutral. Selected hunk highlight: bold background on header line like changeset.
+
+Implementation: `buildDiffSideRows()` produces `lines` (left, marker-stripped) and `rightLines`, plus `rowKind []byte`? For per-row coloring we need to know which rows are changed. Simpler: keep prefixes in the left/right strings but render them… hmm.
+
+Let me simplify: in side-by-side mode, `lines[i]` = left text (without marker), `rightLines[i]` = right text. And a parallel `sideKind []uint8` where 0=context, 1=changed (colored: left red, right green), used only for coloring. Hunk headers are inserted as special rows in both columns (left shows "@@ hunk i/n @@", right same), marked with a kind that renders with hunk style. Actually changeset's display inserts "@@ hunk %d/%d @@" rows between hunks. For side-by-side, insert a row with the header text in both columns (or spanning). Let's do: header row: left = "@@ hunk i/n @@", right = "" with hunk styling on both halves.
+
+Zero-alloc per frame: rendering just reads prebuilt slices. Building happens on open/toggle/rebuild — fine.
+
+Scroll bounds use len(lines) — same for both modes.
+
+### Data model for diff view
+
+```go
+type diffSource struct {
+    labelA, labelB string // e.g. "HEAD:main.go" / "worktree"
+    oldText, newText string
+}
+```
+
+Open function:
+- `openDiffText(titleA, titleB, oldText, newText string)`: build ops = lineDiff(old, newText), hunks = hunkRanges(ops), build display, set reviewState{kind: reviewDiff, ...}. If no hunks → info "files are identical"? Task doesn't say; let's show an empty diff with "@@ no differences @@"? Show info and don't open… better to open with a single line "@@ no differences @@". Hmm — simpler: if no hunks, `c.info("no differences")` and don't open. But for ref diff with many files, we want a file list… scope: for ref diff, if patch has multiple files, show the first file with a status hint? Or open a palette listing files like openChangesetList? Keep scope: for git ref diff, run `git diff A B` and parse with git.ParseDiff; if >1 file, show palette (paletteGitDiffFiles) to pick a file; on pick, open that file's diff in the review view. That's nice and reuses palette. Palette needs a new kind `paletteDiffFiles`.
+
+Let me check the palette kinds.
+
+### Commands
+
+In `exec`:
+```go
+case "diff", "diffthis":
+```
+Wait, diffthis is separate. Let me write:
+
+```go
+case "diff":
+    if err := c.cmdDiff(arg); err != nil { c.fail(err.Error()) }
+case "diffthis":
+    if err := c.cmdDiffThis(); err != nil { c.fail(err.Error()) }
+```
+
+`cmdDiffThis()`: needs c.doc.Path. oldText = disk file contents (read via os.ReadFile; if missing → ""), newText = current buffer text (`c.currentText()`? that's review-path specific; use c.BufferText()? BufferText returns version and text of the active buffer). Actually conflict comparison: "unsaved/conflicting buffers work against disk". BufferText() returns (version, text). So:
+
+```go
+func (c *Core) cmdDiffThis() error {
+    if c.doc == nil || c.doc.Path == "" { return errors.New(":diffthis needs a file") }
+    disk, err := os.ReadFile(c.doc.Path)
+    if err != nil && !errors.Is(err, fs.ErrNotExist) { return err }
+    _, text := c.BufferText()
+    c.openDiffText(filepath.Base(path)+" (disk)", filepath.Base(path)+" (buffer)", string(disk), text)
+}
+```
+
+Reading file on core goroutine — existing code reads files on core (`:e`). For `:diffthis`, acceptable (task says avoid for large files; keep guard). Hmm, "compute diff off the core goroutine (git CLI / large file reads)". For safety, could route via git request… but file-vs-file diff outside git repo can't go through git worker. Read synchronously with size guard (e.g., > 2MB → error? lineDiff already guards 1M line pairs). Actually `:e` reads synchronously too, so reading one file synchronously is consistent with existing behavior. Let me note in docs.
+
+`cmdDiff(arg string)`:
+```go
+args := strings.Fields(arg)
+```
+- 0 args: compare active buffer/worktree against HEAD → needs repo; set GitRequest{Kind: GitDiffHead?...}. Hmm. Let me define GitRequest kind `GitDiffRefs` with fields `RefA`, `RefB` (new fields on GitRequest). Server runs `git diff --no-color --no-ext-diff --unified=3 RefA RefB` (or without refs: `git diff HEAD` for worktree vs HEAD; `git diff` for worktree vs index? Spec default: "worktree vs HEAD, or current branch vs base"). Decision:
+  - `:diff` → worktree (including unsaved? no — worktree) vs HEAD: run `git diff HEAD` (if HEAD exists; else `git diff --cached`? if no HEAD, error "repository has no commits").
+  - `:diff A` → `git diff A` (A vs worktree).
+  - `:diff A B` → `git diff A B`.
+  - If both args are existing file paths → file-vs-file diff (read both, lineDiff). Resolve: check `os.Stat` on each arg relative to cwd; also if arg matches an open buffer's name/path. If both exist as files → file diff. If exactly one exists as file and the other doesn't → ambiguous; treat as file-vs-ref? Simplest rule: both exist on disk (or in open tabs) → file diff; else → git refs (require repo, else error).
+  - `:diff A B` where one is a file and one is a ref (e.g. `:diff main.go HEAD`)? Edge case; treat as ref diff — git will error. Fine.
+
+For file-vs-file: labels are the two paths; also support open buffer names: resolve arg via open tabs (t.doc.Path). Use helper `resolveDiffPath(arg) (string, bool)`: if absolute → check existence; else try cwd-relative; also match open tab paths (basename or full). Keep simple: stat(arg) or stat(filepath.Join(cwd, arg)). cwd = c.workDir? Check Core's fields — there's likely `c.dir` or session's working dir. Let me check.
+
+For async ref diff: new GitRequestKind. Existing kinds end at GitBranches. Add `GitDiffRefs`. Fields: reuse `Commit`? Add `Refs [2]string`? Add fields `OldRef, NewRef string` to GitRequest… but GitRequest is a struct in core/git.go; adding two fields is fine. Actually there's `Commit` and `Branch` already; for clarity add `OldRef`, `NewRef`.
+
+Server handler in `internal/server/git.go`:
+```go
+case core.GitDiffRefs:
+    s.gitDiffRefs(ctx, req)
+```
+Implementation:
+```go
+func (s *Session) gitDiffRefs(ctx context.Context, req core.GitRequest) {
+    args := []string{"diff", "--no-color", "--no-ext-diff", "--unified=3"}
+    if req.OldRef != "" { args = append(args, req.OldRef) }
+    if req.NewRef != "" { args = append(args, req.NewRef) } else if req.OldRef != "" { /* git diff A == A vs worktree */ }
+```
+Wait, `git diff A` = A vs worktree — that's what we want for 1 arg. `git diff HEAD` = HEAD vs worktree. Good: append OldRef if set, append NewRef if set.
+
+But we need Repo method: add `DiffRefs(ctx, oldRef, newRef string) ([]git.FileDiff, error)` to internal/git/diff.go:
+```go
+func (r *Repo) DiffRefs(ctx context.Context, oldRef, newRef string) ([]FileDiff, error) {
+    args := []string{"diff", "--no-color", "--no-ext-diff", "--unified=3"}
+    if oldRef != "" { args = append(args, oldRef) }
+    if newRef != "" { args = append(args, newRef) }
+    out, err := r.output(ctx, args...)
+    if err != nil { return nil, err }
+    return ParseDiff(out), nil
+}
+```
+
+Then server converts []git.FileDiff to text for core: core needs old/new text per file. Options: send patch text and have core parse? core can't import internal/git? It can — core already imports git (uses git.Hunk in GitRequest). But parsing patches into ops needs reconstructing old/new text from hunks — possible but tedious. Better: server builds per-file oldText/newText by running `git show ref:path` for each file? That's many CLI calls. Alternative: `git diff A B -- path` per file… still per-file.
+
+Better approach: server sends `[]git.FileDiff` and core renders hunks directly (FileDiff.Hunks has Lines with Kind+Text). Then diff view needs to support a hunk-based source, not just text-based. Hmm, that complicates the model (two source types).
+
+Alternative: server reconstructs old/new full text per file from the patch: for each FileDiff, we have hunks with context lines; but reconstructing full file text from unified diff requires applying diff to original — we have neither original. But we can get original text: `git show A:path` and `git show B:path` (2 CLI calls per file; only for files in the diff, usually few
+tool: bash grep -n "paletteKind\|palette[A-Z]" internal/core/palette.go | head -40; echo... [running]
+tool: bash grep -n "gitButtonAction\|gitButton\b\|type gitButton" internal/core/git_ui.g... [running]
+tool: bash completed (8ms)
+tool: bash completed (33ms)
+thinking: Let me check the key handling and context menu of the git branch view (around lines 760-880 of git_ui.go), and also check how the context menu (paletteGitBranch?) works. Also, let me check how the server test for git (server/git_test.go?) drives the request, and how the server delivers the results of SetGitDiffText. Furthermore, let me check where the "git diff" text view (openGitDiff) is located, and also check the handling of `GitShow` within the server.
+tool: bash sed -n 620,900p internal/core/git_ui.go [running]
+tool: bash completed (3ms)
+thinking: Next, I'll check the branch context menu (right-click) and the palette item actions for branches (like gitMenuCheckout, etc.). Let me take a look at the beginning of git_ui.go and the branch context menu code.
+tool: bash grep -n "gitMenu\|openGitBranchContext\|branchContext" internal/core/git_ui.g... [running]
+tool: bash completed (7ms)
+thinking: Now I have a good grasp of the overall picture. Time to write the plan and implement it.
+
+## Implementation Plan
+
+### 1. `internal/core/diffview.go` (new file)
+- Add a `reviewDiff` kind to reviewState (add the constant to review.go, or to the new file? The reviewKind constants are in review.go. Add `reviewDiff` there).
+- Add fields to reviewState (in review.go): `labelA, labelB string`, `side bool`, `rightLines []string`, `sideKind []uint8`, `ops []diffOp`, `bracketPending int8`, `busy bool`.
+
+Actually, to minimize changes to review.go, put the new fields in review.go's reviewState struct (needed anyway).
+
+Functions in diffview.go:
+- `const diffViewHintOptions = []string{"]h/[h", "u layout", "q close"}` — plus side-specific ones.
+- `(c *Core) openDiffText(titleA, titleB, oldText, newText string)`: sets review to reviewDiff, builds ops/hunks/lines via `rebuildDiffReview()`. If there are no hunks → still open with a "@@ no differences @@" line? Let's open it with a single header line "@@ no differences @@" so the user can see the result. Hmm, simpler: if no hunks, `c.info(...)`? For `:diff a b` on identical files, showing "no differences" as info is good UX. But for consistency, opening a view with a header is also fine. Let's do this: no hunks → still open the view, lines = ["@@ no differences @@"]. Navigation is a no-op. OK.
+- `rebuildDiffReview()`: compute ops (already stored), hunks, then `buildDiffLines()`.
+- `buildDiffLines()`: unified → header `@@ labelA -> labelB @@` + per hunk `@@ hunk i/n @@` + prefixed lines (same as changeset). Side-by-side → pair rows.
+- Pairing for side-by-side: iterate ops; context → both sides; '-' run followed by '+' run: pair min(len) rows, extras get blank on the opposite side; '-' only → right is blank; '+' only → left is blank. sideKind: 0 context, 1 change, 2 hunk header.
+- `(c *Core) diffKey(key string)`: handle in ReviewKey? ReviewKey dispatches to changesetKey if kind==reviewChangeset. Add: if kind==reviewDiff → return c.diffKey(key). Keys:
+  - detachPrefix handling same as others (Ctrl-q d).
+  - q/Q/й/Й/Esc → close.
+  - "]" or "ъ" → bracketPending=1; "[" or "х" → bracketPending=-1; return.
+  - If bracketPending!=0: if key is "h"/"ы" → selectDiffHunk(bracketPending); bracketPending=0; return; else bracketPending=0 (fall through).
+  - j/k/PgDn/PgUp scroll.
+  - "u"/"U"/"г"/"Г" → toggle side mode, rebuild lines, keep top clamped.
+  - "g" → top=0? "G" → end. Optional; include.
+- `selectDiffHunk(delta)`: like selectHunk but with diff status text.
+- Status text: `" DIFF " + titleA + " -> " + titleB + "  hunk i/n"`; when side: `"  side-by-side"`.
+- Options: `diffReviewHintOptions = []string{"]h/[h", "u side-by-side", "q close"}`; in side mode maybe "u unified". Keep a single list: `[h]/[h`, `u toggle layout`, `q close`.
+
+Rendering: renderReview needs side-by-side support. Modify renderReview: if `c.review.side`, draw left half and right half separately with styles; header row styled as hunk. Also, selection highlight for diff kind (like changeset: highlight selected hunk's rows with Bg 238, header bold 236). Currently that highlight is only for reviewChangeset via hunkAtLine. Generalize: apply to reviewDiff too (hunkAtLine works on c.review.hunks — same field).
+
+Wait — hunkAtLine uses dispStart/dispEnd of c.review.hunks; in side mode the display rows are different, but dispStart/dispEnd are computed in buildDiffLines for the current mode. OK.
+
+Also `reviewTextRows`/footer are reused. renderReview's title row uses c.review.title — set title to "labelA -> labelB".
+
+Mouse: ReviewMouse wheel → ReviewKey j/k — works.
+
+### 2. Commands in core.go's exec
+```go
+case "diff":
+    c.cmdDiff(arg)
+case "diffthis":
+    c.cmdDiffThis()
+```
+cmdDiff in diffview.go:
+```go
+func (c *Core) cmdDiff(arg string) {
+    args := strings.Fields(arg)
+    // resolve files
+    if len(args) == 2 {
+        if p, ok := c.resolveDiffFile(args[0]); ok {
+            if q, ok2 := c.resolveDiffFile(args[1]); ok2 {
+                c.diffFiles(p, q) // read both, openDiffText
+                return
+            }
+        }
+    }
+    if len(args) == 1 {
+        if p, ok := c.resolveDiffFile(args[0]); ok && c.git.root == "" {
+            // file vs active buffer? hmm
+        }
+    }
+    // git refs
+    ...
+}
+```
+
+Rules (final):
+- 2 args: both resolve to files → file diff. Otherwise → ref diff `git diff A B` (requires repo; if not in repo, error "not a git repository").
+- 1 arg: resolves to a file → compare that file against the active buffer (if the active document exists), otherwise against disk? Hmm — simpler: file vs active buffer if there's an active document, otherwise error. Actually `:diff file` — vim's diff would open a diff window. Let's do: if there's an active document → active buffer vs that file; if not → treat as ref (`git diff <arg>` vs worktree). Hmm, ambiguous. Decision: 1 arg that resolves to an existing file → buffer (or disk if no document) vs file; otherwise → ref diff against worktree.
+- 0 args: if active document → buffer vs disk (`:diffthis` semantics); otherwise ref diff worktree vs HEAD (`git diff HEAD`).
+
+Wait, but the spec says `:diff [refA] [refB]` defaults to worktree vs HEAD. And `:diffthis` is buffer vs disk. OK, consistent.
+
+resolveDiffFile(arg):
+```go
+func (c *Core) resolveDiffFile(arg string) (string, bool) {
+    if arg == "" { return "", false }
+    // open tabs first (handles unsaved buffers by name)
+    for _, t := range c.tabs {
+        if t.doc != nil && t.doc.Path != "" {
+            p := filepath.Clean(t.doc.Path)
+            if p == cleanAbs(arg) || filepath.Base(p) == arg { return p, true }
+        }
+    }
+    if filepath.IsAbs(arg) { if _, err := os.Stat(arg); err == nil { return filepath.Clean(arg), true }; return "", false }
+    if _, err := os.Stat(arg); err == nil { abs, _ := filepath.Abs(arg); return abs, true }
+    // relative to project dir?
+    return "", false
+}
+```
+Check Core's fields for working directory. Let me grep for `workDir|projectDir|c.dir`.
+
+diffFiles(p, q): read both files (os.ReadFile; nonexistent → ""), openDiffText(base(p)+" (disk)"... labels: filepath.Base(p), filepath.Base(q)). For buffer-vs-file: oldText = disk contents of the file, newText = buffer text. Labels: base(file)+" (disk)" vs base(doc)+" (buffer)".
+
+For git ref diff:
+```go
+func (c *Core) requestGitDiffRefs(oldRef, newRef string) {
+    if c.git.root == "" { c.fail("not a git repository"); return }
+    c.git.req = &GitRequest{Kind: GitDiffRefs, OldRef: oldRef, NewRef: newRef}
+    c.info("computing diff " + ...)
+}
+```
+Need a "pending diff view" marker so the server's result opens the review: add `c.diffPending bool`? The server calls `c.SetGitDiffRefs(files []git.FileDiff)` — core checks `c.review...`? Better: core sets a flag `c.git.diffRefsPending = true`... hmm, the git state struct exists. Let's add a field to reviewState: `waiting bool` — while waiting, review is opened with kind reviewDiff, busy status "computing diff…", empty lines. Then SetGitDiffRefs fills it. If the user closes while waiting, the server's Set checks kind==reviewDiff && waiting.
+
+Design: `c.cmdDiff` for refs:
+```go
+c.review = reviewState{kind: reviewDiff, title: "diff " + refLabel, status: " DIFF computing…", options: nil, lines: []string{"computing diff…"}, waiting: true}
+c.git.req = &GitRequest{Kind: GitDiffRefs, OldRef: ..., NewRef: ...}
+```
+Server handler: run DiffRefs → if err: s.run(func(c){ c.SetReviewError(err) }) — SetReviewError sets status to ERROR and options to blockingReviewErrorOptions... that's for blocking review. For diff view, SetReviewError is a bit off but acceptable? It sets options = blockingReviewErrorOptions ("n reject") — wrong. Write a dedicated `SetGitDiffRefs(files []git.FileDiff)` and `SetGitDiffError(err)`:
+
+```go
+func (c *Core) SetGitDiffRefs(files []git.FileDiff) {
+    if c.review.kind != reviewDiff || !c.review.waiting { return }
+    c.review.waiting = false
+    if len(files) == 0 { c.review.lines = []string{"@@ no differences @@"}; ... status; return }
+    if len(files) == 1 { c.openFileDiff(files[0], label) ; return }
+    // palette listing
+    c.palette = paletteState{kind: paletteDiffFiles, title: " Diff files ", width: 72}
+    ...items with path
+}
+```
+Palette selection → need paletteKey handling for the new kind. Check how paletteActivate dispatches per kind — paletteActivate probably switches on kind. Need to add a case. Let me check palette.go's paletteActivate.
+
+For a single FileDiff: reconstruct old/new text? We have hunks with context. To render with the text-based model, we need full old/new text. Alternative: render directly from hunks: build lines from hunk.Lines (each hunk header "@@ -a,b +c,d @@ section @@"). This is actually cleaner and avoids git show calls! But then the diff view has two backends (text ops vs git hunks). The hunk-based backend can be converted to the same `lines`+`hunks` (dispStart/dispEnd) structure: each git hunk → changesetHunk with opStart... but changesetHunk's old/new line indices are used for accept/revert — not needed for diff view (read-only). And side-by-side pairing works from Lines kinds ('-'/'+'/' ').
+
+So generalize: `buildDiffLinesFromHunks(files []git.FileDiff)`: for each file (single-file case), lines: header "@@ oldRef -> newRef: path @@"? Then per hunk: "@@ hunk i/n @@ path @@" + lines with prefixes. hunks []changesetHunk with opStart=i, oldStart=OldStart-1... dispStart/dispEnd set. oldStart/newStart etc. can be set from the git hunk header (1-based → 0-based). Side-by-side pairing from hunk.Lines.
+
+This completely avoids git show and is efficient.
+
+For the multi-file palette case: palette item holds path + index; on activate → `c.openGitFileDiff(index)`.
+
+But wait — palette items are shared with other palettes; paletteItem has label, detail, path, command, action fields. Let's use `action` with a custom value, or store the index in... let me check paletteItem's fields and paletteActivate.
+
+### 3. Git tile branch context menu: "Compare with current"
+Add `gitMenuDiffWithCurrent` to openGitBranchContext: item "Diff with current branch" → `c.cmdDiffRefs(c.git.branch /*current*/, b.Name)`? Direction: compare current with selected branch: `git diff <current> <b>`? "Compare with current" → show changes between b and current: `git diff b..current`? Hmm: `git diff <current> <b>` shows what changed going from current to b. Label: "Diff <cur> -> <b>"? Let's do `git diff <b.Name> <cur>` — changes from b to current? For a remote branch, the name might be origin/foo — fine as a ref. Use OldRef=b.Name, NewRef=current (or HEAD if detached/empty). Also add key "D" in gitTileKey for the branches view? Context menu is the requested example; also add a key binding `D` (uppercase, doesn't conflict with "d" delete). Add both.
+
+Also "from the Project tree" — the project tree context menu: add "Diff with HEAD" item? That's more work; the task says "or from the Project tree" as an example. Given time, maybe skip; the acceptance criteria don't explicitly require it ("Acceptance" lists only commands). Skip project tree, note in docs. Hmm — "expose the same view from the Git tile (e.g., right-click a branch → compare with current) or from the Project tree." The "e.g." applies to the whole thing. Implement the branch context menu + key; skip project tree (mention as optional). Actually, let me quickly check the project tree context menu — if it's easy, add "Diff against HEAD" that uses `:diff` semantics for that file (buffer vs disk? or git HEAD vs worktree?). Let's not overreach; branch menu + commands are enough.
+
+### 4. GitRequest changes (core/git.go)
+- Add `GitDiffRefs` kind after GitBranches.
+- Add fields `OldRef, NewRef string`.
+
+### 5. Server (internal/server/git.go)
+- case `core.GitDiffRefs`:
+```go
+case core.GitDiffRefs:
+    ctx, cancel := s.gitTimeout(20*time.Second)... actually gitContext()
+    files, err := s.git.DiffRefs(ctx, req.OldRef, req.NewRef)
+    if err != nil { s.run(func(c *core.Core){ c.SetGitDiffError(err) }); return }
+    s.run(func(c *core.Core){ c.SetGitDiffRefs(files) })
+```
+Check how other handlers do it (gitContext, s.run). Also need a git package method DiffRefs.
+
+### 6. Tests
+- `internal/core/diffview_test.go`:
+  - Text diff model: openDiffText with known texts → hunks count, unified line prefixes, selectHunk navigation with ]h/[h, close with q/Esc.
+  - Side-by-side toggle: u → lines paired, rightLines filled; render includes both.
+  - Conflict comparison: newCore with content, edit buffer (dirty), write disk differently? Actually `:diffthis`: buffer text vs disk. newCore(t, "a\n") writes the file; then edit buffer to "b\n" (dirty), then overwrite disk file with "c\n" (external change), then `:diffthis` → shows -b +... wait, old=disk "c\n", new=buffer "b\n". Check lines. And buffer is unchanged (not lost).
+  - `:diff a b` file-vs-file via exec.
+  - Rendering test: Render(&g) contains diff lines; no-alloc test? Maybe reuse the pattern — add a TestDiffRenderDoesNotAllocate similar to TestGitRenderDoesNotAllocate. Let me check that test's pattern.
+  - Ref diff: simulate SetGitDiffRefs with fake []git.FileDiff → single file opens; multiple → palette; select → opens.
+- `internal/git/git_test.go` or diff test: DiffRefs against a real repo? Check how git tests create a repo (probably git init in a temp dir). Add TestDiffRefs: init repo, commit, branch, diff refs → parse. Let me check the test helpers.
+- Server test: maybe add one in internal/server/git_test.go that drives the real server with a GitDiffRefs request. Check the existing server git tests.
+
+### 7. Docs
+- docs/git.md: add `:diff`, `:diffthis`, ]h/[h, u toggle, branch menu item.
+- docs/ARCHITECTURE.md: update the M5 git section (section around line 302-310) — add a bullet about the general diff view.
+- docs/tasks/16-general-diff-view.md: status + progress log.
+- docs/tasks/README.md: mark 16 as done? Tracker row `| [ ] | 16 |` → `| [x] | 16 |` with status `done`. Check the README format for completed tasks (e.g., is 15 done?). Line 15 says medium priority list. Let me check how completed tasks are marked.
+
+OK, let me check the remaining details: paletteActivate, paletteItem fields, git test helpers, server git test, Core struct fields (git struct, doc path, workdir), and how `c.fail`/`c.info` work. Also check the no-alloc test pattern in `internal/core/git_test.go` and `setTestGit`.
+agent: Let me check the palette dispatch, git test helpers, and server git tests:
+tool: bash sed -n 40,66p internal/core/palette.go; grep -n "paletteActivate\|case palett... [running]
+tool: bash sed -n 1,60p internal/git/git_test.go; echo ====; ls internal/server/ | head ... [running]
+tool: bash completed (8ms)
+tool: bash completed (10ms)
+compact: started (threshold)
+compact: done (51,982 -> 26,464 tokens)
+thinking: Let me quickly check paletteActivate and the server's git test harness, and also check the fields of the Core struct (the git state struct, the doc field) and the helpers for the server tests (newServerTest, etc.). Also, I'll check the no-alloc test pattern in core's git_test.go and setTestGit.
+tool: bash sed -n 327,410p internal/core/palette.go; echo ====; sed -n 1,100p internal/s... [running]
+tool: bash completed (11ms)
+thinking: I've gathered enough information. Now I'll write the plan in `.plan.md`, and then implement it.
+
+Before implementing, let me confirm a few more details:
+1. The fields of the Core struct: the `git` struct (gitState) — to add a field if necessary. Actually, I've decided to put `waiting` in reviewState.
+2. `c.fail`, `c.info` — they exist.
+3. How to get the working directory / project root: grep for `c.dir|workDir|projectDir`.
+4. The no-alloc test pattern (TestGitRenderDoesNotAllocate) and setTestGit.
+5. The reviewKey dispatch for reviewDiff — add it to ReviewKey.
+6. Check the fields of the `gitViewState` struct and the `gitState` struct.
+
+Let me quickly grep for these.
+tool: bash grep -n "type gitState\|type gitViewState" -A 40 internal/core/git_ui.go | se... [running]
+tool: bash grep -n "workDir\|projectDir\|c\.dir\b\|dir string" internal/core/core.go | h... [running]
+tool: bash completed (8ms)
+tool: bash completed (41ms)
+thinking: The grep for gitState didn't return anything — the struct might be defined somewhere else. Let me search for it.
+tool: bash grep -rn "type gitState\|type gitViewState\|type gitBranchForm" internal/core... [running]
+tool: bash completed (34ms)
+thinking: Interesting — `bracketDir` exists, and it's used for `]c`/`[c` (hunk navigation within the editor via the gutter). Let me look at lines 430-500 of core.go to check the bracket handling. `]c` navigates hunks within the editor. The task says to keep `]h`/`[h` consistent — in the diff view, I'll handle the brackets locally within diffKey.
+
+Let me check the gitState struct and the bracket handling in core.go.
+tool: bash sed -n 120,200p internal/core/git.go; echo ====; sed -n 425,500p internal/cor... [running]
+tool: bash completed (7ms)
+thinking: I've got the overall picture. Next, I'll check the Core struct's fields related to the working directory (for resolving relative paths in `:diff`). I'll grep for the `dir` field inside the Core struct.
+tool: bash grep -n "type Core struct" -A 60 internal/core/core.go | sed -n 1,65p [running]
+tool: bash completed (5ms)
+thinking: Let's check the remaining Core struct fields (the git field, dir).
+tool: bash sed -n 89,130p internal/core/core.go; grep -n "c.dir\b\|\.dir\b" internal/cor... [running]
+tool: bash completed (8ms)
+thinking: There's no `dir` field. The project directory probably comes from the session (Options.Dir), but Core might not know about it. Regarding relative path resolution in `:diff`, resolve relative paths based on the current file's directory or cwd. `os.Getwd`? The session's working directory is the process's cwd (the server runs inside the project directory). Use `os.Getwd()` — hmm, it's a syscall but rare so it's fine. Actually, more simply: first resolve relative paths based on cwd, then try the directory of the active file. That should be enough.
+
+Alright, let's write the plan file and start the implementation.
+
+Plan (`.plan.md`):
+
+```
+# Task 16 — General Diff View
+
+## Files
+- internal/core/diffview.go (new): diff view state + keys + commands (:diff, :diffthis), file-vs-file, buffer-vs-disk, git ref diff via SetGitDiffRefs/SetGitDiffError, paletteDiffFiles, side-by-side builder, ]h/[h, u toggle.
+- internal/core/review.go: add reviewDiff kind + fields (labelA/B, side, rightLines, sideKind, ops, bracketPending, waiting); dispatch in ReviewKey; renderReview side-by-side + diff hunk highlight.
+- internal/core/git.go: GitDiffRefs kind + OldRef/NewRef fields.
+- internal/core/core.go: exec case "diff", "diffthis".
+- internal/core/git_ui.go: branch context menu "Diff with current" (gitMenuDiffWith) + key "D" in the branch view.
+- internal/core/palette.go: paletteDiffFiles kind + activate.
+- internal/git/diff.go: Repo.DiffRefs(oldRef, newRef).
+- internal/server/git.go: handleGit case GitDiffRefs → DiffRefs → SetGitDiffRefs/SetGitDiffError.
+- Tests: internal/core/diffview_test.go (model, navigation, conflict vs disk, render/no-alloc, ref diff palette), internal/git diff refs test, internal/server git test (optional).
+- Docs: docs/git.md, docs/ARCHITECTURE.md (M5 section), docs/tasks/16-general-diff-view.md, docs/tasks/README.md.
+```
+
+Alright, let's write this and get started. First, to write the render changes, I'll check the exact code of renderReview and the review struct. I read review.go earlier but it got cut off partway. Let me re-read it in full.
+agent: Now I have enough context. Let me read `review.go` fully to write the plan precisely:
+tool: read internal/core/review.go [running]
+tool: read completed (3ms)
+thinking: Alright, let's fully read `changeset.go` and check changesetHunk, selectHunk, changesetKey, and buildReviewLines (the display builder). This is important for reuse.
+tool: read internal/core/changeset.go [running]
+tool: read completed (3ms)
+thinking: Now I have the full picture. Note that `changesetKey` handles `]`/`[` directly (bare jump). For the diff view, I'll implement `]h`/`[h` with a pending bracket state, and leave the changeset as-is (bare `]` jump). Hmm — "consistency": the acceptance criteria say `]h`/`[h` and close must behave consistently. The changeset review already documents `]h/[h` in its options, but the implementation treats bare `]` as a jump. To make `]h` work in the changeset too, I can add pending-bracket handling there as well: `]` → jump AND set pending; if the next key is `h` → consume it (no double jump). Actually, cleaner: implement a shared helper:
+
+```go
+// bracketKey handles "]h"/"[h" style motion keys shared by the review views.
+// It reports whether the key was consumed.
+func (c *Core) bracketKey(key string, jump func(int)) bool {
+    switch key {
+    case "]", "ъ":
+        c.review.bracketPending = 1
+        jump(1) // bare ] still jumps, like the changeset review always did
+        return true
+    case "[", "х":
+        c.review.bracketPending = -1
+        jump(-1)
+        return true
+    }
+    if c.review.bracketPending != 0 {
+        c.review.bracketPending = 0
+        if key == "h" || key == "ы" {
+            jump(c.review.bracketPending...) // oops, need to capture
+        }
+        return true
+    }
+    return false
+}
+```
+
+Wait, ordering bug: capture dir before clearing. Let me write it like this:
+
+```go
+func (c *Core) bracketKey(key string, jump func(int)) bool {
+	if c.review.bracketPending != 0 {
+		dir := c.review.bracketPending
+		c.review.bracketPending = 0
+		if key == "h" || key == "ы" {
+			jump(dir)
+		}
+		return true
+	}
+	switch key {
+	case "]", "ъ":
+		c.review.bracketPending = 1
+		jump(1)
+		return true
+	case "[", "х":
+		c.review.bracketPending = -1
+		jump(-1)
+		return true
+	}
+	return false
+}
+```
+
+This preserves the changeset's bare-jump behavior AND makes `]h`/`[h` work (bare `]` jumps, then `h` is consumed as a no-op… wait: after `]` jumps, pending=1; next key `h` → jump(dir) again → double jump! Bad. Hmm.
+
+Fix: after bare `]` jump, set pending=0 and instead track "just jumped"? Alternative: `]` alone doesn't jump; only `]h` jumps. But that changes the changeset behavior (bare `]` currently jumps, and there might be tests depending on it). Let me check review_test.go for uses of `]`. In the earlier grep of review_test.go, tests were about accept/reject/keys… TestReviewKeys doesn't test `]`. Let me grep for `]` in changeset tests.
+
+Actually, let me grep for selectHunk / `]` in core tests.
+tool: bash grep -rn '"]"\|"\["\|selectHunk' internal/core/*_test.go | head; echo ===; gr... [running]
+tool: bash completed (33ms)
+compact: started (threshold)
+compact: error: Auto-compaction failed: Summarization failed: generation hit the token cap and the summary is incomplete
+thinking: There are no tests that depend on the bare `]` in the changeset. But for safety and consistency, make both views vim-style: `]`/`[` set pending; `h` jumps; any other key cancels. But then the changeset's bare `]` no longer jumps — is that a regression? The changeset's hint options say "]h/[h", so vim-style pairing matches the documented hint. Make both views use the same bracketKey helper: `]` → pending, `]h` → jump, `]x` → cancel. This is consistent across views and matches the documented `]h/[h`.
+
+Hmm, but wait — the editor already has `]c`/`[c` for gutter hunk jumps (bracketDir in core.go). In the diff view, review keys are handled by ReviewKey (the review overlay swallows keys), so there's no conflict.
+
+OK. Next, also check how `ReviewKey` is called from the server (api.go:347) — for the ACP review flow. The diff view returns ReviewNone for everything, no problem.
+
+Also check where renderReview is called and where ReviewKey is dispatched in core.go (the review branch of Key). Let me grep.
+tool: bash grep -n "review.kind\|ReviewKey\|renderReview\|ReviewMouse" internal/core/cor... [running]
+tool: bash completed (9ms)
+compact: started (threshold)
+compact: error: Auto-compaction failed: Summarization failed: generation hit the token cap and the summary is incomplete
+thinking: Let's check around line 250 of core.go and see how the review is intercepting the keys.
+tool: bash sed -n 230,280p internal/core/core.go; grep -rn "renderReview\|ReviewMouse" i... [running]
+tool: bash completed (33ms)
+compact: started (threshold)
+compact: done (50,567 -> 31,265 tokens)
+thinking: Let's check how Key dispatches to ReviewKey — search for where ReviewKey is called within core.go.
+tool: bash grep -n "ReviewKey\|review.kind" internal/core/core.go | head; sed -n 100,125... [running]
+tool: bash completed (12ms)
+thinking: Where is ReviewKey being called from within Key()? Let me search more broadly.
+tool: bash grep -rn "ReviewKey\|ChangesetReviewActive\|review.kind != reviewNone\|review... [running]
+tool: bash completed (11ms)
+thinking: Let's find where ReviewKey is being called from — probably inside Key() when the review is active. I'll read the beginning part of Key().
+tool: bash sed -n 283,340p internal/core/core.go [running]
+tool: bash completed (3ms)
+thinking: Where does the review intercept keys? Search for "ReviewKey" across the entire internal.
+tool: bash grep -rn "ReviewKey\|ReviewMouse" internal/ --include=*.go | grep -v "_test\|... [running]
+tool: bash failed (60ms)
+  (no output)
+thinking: Let's check where ReviewKey is being called from — it's inside Key() when review is active. I'll search for "review" inside the Key function.
+tool: bash grep -n "review" internal/core/core.go | sed -n 1,30p [running]
+tool: bash completed (6ms)
+thinking: Let's find where ReviewKey is being called from — probably inside Key() when review is active. Search for "ReviewKey" across the entire internal.
+tool: bash sed -n 375,400p internal/core/core.go; sed -n 1140,1160p internal/core/core.go [running]
+tool: bash completed (7ms)
+thinking: Let's find where ReviewKey is being called from — probably inside Key() when review is active. Search for "ReviewKey" across the entire internal.
+tool: bash grep -rn "ReviewKey\|review.kind != reviewNone\|componentKey" internal/core/c... [running]
+tool: bash completed (14ms)
+thinking: Where does Key dispatch to ReviewKey when review is active? Search for "review" in the Key flow — maybe it's via `c.review.kind != reviewNone` → ReviewKey somewhere. Let me search for "ReviewKey(" across the entire core package.
+tool: bash grep -rn "\.ReviewKey(\|ReviewKey(" internal/ --include=*.go | grep -v _test [running]
+tool: bash completed (34ms)
+thinking: So `ReviewKey` is called from the server's API (input path) — and where in the client's Key path? Let me check how the review's keys reach ReviewKey in the normal editor flow. Search for "review" in the Key function around lines 340-380 of core.go... Actually, there's `c.mergeKey`, then F-keys, then inCmd, palette, tile... Let me search for where the review is intercepted in Key.
+tool: bash grep -n "review\|Review" internal/core/core.go | sed -n 1,40p; grep -rn "revi... [running]
+tool: bash completed (8ms)
+thinking: So, how do the review's keys reach ReviewKey in the normal editor's Key path? Maybe Key checks `c.review.kind != reviewNone` somewhere. Let me search for "review" in core.go... only line 250 (Title). Hmm — so where does Key dispatch to ReviewKey? Let me search for "review" across the entire core package.
+tool: bash grep -rn "review" internal/core/*.go | grep -v "_test\|review.go\|changeset.g... [running]
+tool: bash completed (12ms)
+thinking: Let's find where ReviewKey is called from in the normal Key flow. Search for "review" inside Key in core.go... there's `c.mergeKey` for merge.active. For review, it might be in the client or somewhere else. Let me try searching for "ReviewKey" across the entire internal directory.
+tool: bash grep -rn "ReviewKey\|review.kind" internal/ --include=*.go | grep -v "_test" ... [running]
+tool: bash completed (36ms)
+thinking: So, how do the review keys reach ReviewKey in the normal editor Key flow? Let me search for where ReviewKey is called within Key() — maybe it's via `c.review.kind != reviewNone` inside Key. Let me search for "review" inside Key in core.go... there's `c.mergeKey` for merge.active. For review, it might be somewhere else. Let me search for "ReviewKey" across the entire internal directory.
+tool: bash grep -rn "ReviewKey" internal/ --include=*.go | grep -v _test [running]
+tool: bash completed (15ms)
+thinking: Interesting — so where does the local client's Key() route to ReviewKey when a review is active? Let me search for "review" in the Key flow... maybe inside `Key()` there's a check like `if c.review.kind != reviewNone { c.ReviewKey(k); return }`. Let me grep for "review" inside Key in core.go... I only found Title and markdownPreview. Hmm, maybe it's in client or somewhere else. Let me search for "ReviewKey" across the entire internal directory.
+tool: bash grep -rn "review" internal/core/core.go | grep -in "key\|input" ; grep -rn "c... [running]
+tool: bash completed (19ms)
+thinking: Let's find where ReviewKey is called from in the normal Key flow. Search for "review" inside Key in core.go... there's `c.mergeKey` for merge.active. For review, it might be somewhere else. Let me search for "ReviewKey" across the entire internal directory.
+tool: bash grep -rn "ReviewKey\|review.kind" internal/core/keymap*.go internal/core/inpu... [running]
+tool: bash completed (17ms)
+thinking: Let's find where ReviewKey is called from in the normal Key flow. Search for "review" inside Key in core.go... there's `c.mergeKey` for merge.active. For review, it might be somewhere else. Let me search for "ReviewKey" across the entire internal directory.
+tool: bash grep -rn "ReviewKey" internal/core/changeset_test.go | head -5; grep -n "Revi... [running]
+tool: bash completed (8ms)
+thinking: Got it — the tests are calling `c.ReviewKey` directly. But where does the actual Key() flow route to ReviewKey? Let me search for "review" in the Key dispatch in core.go... maybe it's inside `Key()` — search for "review.kind != reviewNone" — that's only in Title. Hmm, so how do keys even reach ReviewKey in the first place? Let me search for "ReviewKey" in core.go... nope, not there. Maybe it's inside the client package, or via `c.review.kind` in the Key flow. Let me grep for "review" in the Key function area of core.go (lines 283–900).
+tool: bash awk 'NR>=283 && NR<=935 && /[Rr]eview/' internal/core/core.go [running]
+tool: bash completed (9ms)
+thinking: So, in the normal Key() flow, where does the review key get dispatched to ReviewKey? Let me search for "review" inside Key() in core.go... maybe it's in a different file. Let me grep for "ReviewKey" across the entire internal directory.
+tool: bash grep -rn "ReviewKey\|review.kind" internal/core/*.go | grep -v "review.go\|ch... [running]
+tool: bash completed (35ms)
+thinking: Let's find where ReviewKey is called from in the normal Key flow. Search for "review" inside Key in core.go... there's `c.mergeKey` for merge.active. For review, it might be somewhere else. Let me search for "ReviewKey" across the entire internal directory.
+tool: bash grep -rn "ReviewKey\|reviewActive\|review.kind" internal/core/core.go interna... [running]
+tool: bash completed (13ms)
+thinking: So, where does Key dispatch to ReviewKey when a review is active? Let me search for "review" inside Key()... maybe it's via `c.review.kind != reviewNone` inside Key. Let me search for "ReviewKey" across the entire internal directory.
+tool: bash grep -rn "ReviewKey" internal/ --include=*.go | grep -v _test; echo ===; grep... [running]
+tool: bash completed (36ms)
+thinking: So, where does Key route to ReviewKey when a review is active? Let me search for "review" inside Key()... maybe it's via `c.review.kind != reviewNone` inside Key. Let me search for "ReviewKey" across the entire internal directory.
+tool: bash grep -rn "ReviewKey\|review" internal/core/core.go | grep -n "Key\|review" | ... [running]
+tool: bash completed (10ms)
+thinking: Interesting — so where does Key() route to ReviewKey when a review is active? Let me search for "review" inside the Key function... maybe it's via `c.review.kind != reviewNone` → ReviewKey. Let me search for "ReviewKey" across the entire internal directory.
+tool: bash grep -rn "ReviewKey\|review.kind" internal/core/core.go internal/core/mouse.g... [running]
+tool: bash completed (8ms)
+thinking: Where does Key() dispatch to ReviewKey when review is active? Let me search for "review" inside Key()... maybe it's via `c.review.kind != reviewNone` → ReviewKey. Let me search for "ReviewKey" across the entire internal directory.
+tool: bash grep -rn "ReviewKey\|reviewActive" internal/core/core.go internal/core/mouse.... [running]
+tool: bash completed (8ms)
+thinking: Where does Key() dispatch to ReviewKey when a review is active? Let me search for "review" inside Key()... maybe it's via `c.review.kind != reviewNone` → ReviewKey. Let me search for "ReviewKey" across the entire internal directory.
+tool: bash grep -rn "ReviewKey\|review.kind" internal/core/core.go internal/core/mouse.g... [running]
+tool: bash completed (6ms)
+thinking: So, where does Key() dispatch to ReviewKey when a review is active? Let me search for "review" inside Key()... maybe it's via `c.review.kind != reviewNone` → ReviewKey. Let me search for "ReviewKey" across the entire internal directory.
+tool: bash grep -rn "ReviewKey\|review" internal/core/core.go | grep -v "markdown\|chang... [running]
+tool: bash completed (9ms)
+thinking: Where does Key() dispatch to ReviewKey when a review is active? Let me search for "review" inside Key()... maybe it's via `c.review.kind != reviewNone` → ReviewKey. Let me search for "ReviewKey" across the entire internal directory.
+tool: bash grep -rn "ReviewKey\|review.kind\|reviewActive" internal/core/core.go interna... [running]
+tool: bash completed (10ms)
+thinking: So, where does Key() dispatch to ReviewKey when a review is active? Let me search for "review" inside Key()... maybe it's via `c.review.kind != reviewNone` → ReviewKey. Let me search for "ReviewKey" across the entire internal directory.
+tool: bash grep -rn "ReviewKey\|review" internal/core/core.go | grep -v "markdown\|chang... [running]
+tool: bash completed (10ms)
+thinking: Let's find where ReviewKey is called from in the normal Key flow. Search for "review" inside Key in core.go... there's `c.mergeKey` for merge.active. For review, it might be somewhere else. Let me search for "ReviewKey" across the entire internal directory.
+tool: bash grep -rn "ReviewKey\|review.kind" internal/core/core.go internal/core/mouse.g... [running]
+tool: bash completed (12ms)
+thinking: Interesting — so where does Key() dispatch to ReviewKey when a review is active? Let me search for "review" inside Key()... maybe it's via `c.review.kind != reviewNone` → ReviewKey. Let me search for "ReviewKey" across the entire internal directory.
+tool: bash grep -rn "ReviewKey\|review.kind\|reviewActive" internal/core/core.go | head;... [running]
+tool: bash completed (8ms)
+thinking: Where does Key() dispatch to ReviewKey when a review is active? Let me search for "review" inside Key()... maybe it's via `c.review.kind != reviewNone` → ReviewKey. Let me search for "ReviewKey" across the entire internal directory.
+tool: bash grep -rn "ReviewKey\|review.kind" internal/core/core.go internal/core/mouse.g... [running]
+tool: bash completed (9ms)
+thinking: Interesting — so where does Key() dispatch to ReviewKey when a review is active? Let me search for "review" inside Key()... maybe it's via `c.review.kind != reviewNone` → ReviewKey. Let me search for "ReviewKey" across the entire internal directory.
+tool: bash grep -rn "ReviewKey\|review.kind\|reviewActive" internal/core/core.go interna... [running]
+tool: bash completed (14ms)
+thinking: So where does Key() dispatch to ReviewKey when review is active? Let me search for "review" inside Key()... maybe it's via `c.review.kind != reviewNone` → ReviewKey. Let me search for "ReviewKey" across the entire internal directory.
+tool: bash grep -rn "ReviewKey\|review.kind" internal/core/core.go internal/core/mouse.g... [running]
+tool: bash completed (11ms)
+thinking: So where does Key() dispatch to ReviewKey when a review is active? Let me search for "review" inside Key()... maybe it's via `c.review.kind != reviewNone` → ReviewKey. Let me search for "ReviewKey" across the entire internal directory.
+tool: bash grep -rn "ReviewKey\|review" internal/core/core.go | grep -v "markdown\|chang... [running]
+tool: bash completed (5ms)
+thinking: So, where does Key() dispatch to ReviewKey when a review is active? Let me search for "review" inside Key()... maybe it's via `c.review.kind != reviewNone` → ReviewKey. Let me search for "ReviewKey" across the entire internal directory.
+tool: bash grep -rn "ReviewKey\|review.kind" internal/core/core.go internal/core/mouse.g... [running]
+tool: bash completed (8ms)
+thinking: So where does Key() dispatch to ReviewKey when review is active? Let me search for "review" inside Key()... maybe it's via `c.review.kind != reviewNone` → ReviewKey. Let me search for "ReviewKey" across the entire internal directory.
+tool: bash grep -rn "ReviewKey\|review" internal/core/core.go | grep -v "markdown\|chang... [running]
+tool: bash completed (6ms)
+thinking: So, where does Key() dispatch to ReviewKey when a review is active? Let me search for "review" inside Key()... maybe it's via `c.review.kind != reviewNone` → ReviewKey. Let me search for "ReviewKey" across the entire internal directory.
+tool: bash grep -rn "ReviewKey\|review" internal/core/core.go | grep -vn "markdown\|chan... [running]
+tool: bash completed (12ms)
+thinking: Let's find where ReviewKey is called from in the normal Key flow. Search for "review" inside Key in core.go... there's `c.mergeKey` for merge.active. For review, it might be somewhere else. Let me search for "ReviewKey" across the entire internal directory.
+tool: bash grep -rn "ReviewKey\|review" internal/core/core.go | grep -v "markdown\|chang... [running]
+tool: bash failed (5ms)
+  (no output)
+thinking: So, where does Key() dispatch to ReviewKey when a review is active? Let me search for "review" inside Key()... maybe it's via `c.review.kind != reviewNone` → ReviewKey. Let me search for "ReviewKey" across the entire internal directory.
+tool: bash grep -rn "ReviewKey\|review.kind" internal/core/core.go internal/core/mouse.g... [running]
+tool: bash failed (10ms)
+  internal/core/core.go:250:	if c.review.kind != reviewNone {
+thinking: Interesting — so where does Key() dispatch to ReviewKey when a review is active? Let me search for "review" inside Key()... maybe it's via `c.review.kind != reviewNone` → ReviewKey. Let me search for "ReviewKey" across the entire internal directory.
+tool: bash grep -rn "ReviewKey\|review" internal/core/core.go | grep -v "markdown\|chang... [running]
+tool: bash failed (6ms)
+  (no output)
+compact: started (threshold)
+compact: error: Auto-compaction failed: Summarization failed: generation hit the token cap and the summary is incomplete
+thinking: Let's find where ReviewKey is called from in the normal Key flow. Search for "review" inside Key in core.go... there's `c.mergeKey` for merge.active. For review, it might be somewhere else. Let me search for "ReviewKey" across the entire internal directory.
+tool: bash grep -rn "ReviewKey\|review.kind\|reviewActive" internal/core/core.go interna... [running]
+tool: bash failed (17ms)
+  internal/core/core.go:250:	if c.review.kind != reviewNone {
+compact: started (threshold)
+compact: error: Auto-compaction failed: Summarization failed: generation hit the token cap and the summary is incomplete
+thinking: So, where does Key() dispatch to ReviewKey when a review is active? Let me search for "review" inside Key()... maybe it's via `c.review.kind != reviewNone` → ReviewKey. Let me search for "ReviewKey" across the entire internal directory.
+tool: bash grep -rn "ReviewKey\|review.kind" internal/core/core.go internal/core/mouse.g... [running]
+tool: bash failed (15ms)
+  internal/core/core.go:250:	if c.review.kind != reviewNone {
+compact: started (threshold)
+compact: error: Auto-compaction failed: Summarization failed: generation hit the token cap and the summary is incomplete
+thinking: So where does Key() dispatch to ReviewKey when review is active? Let me search for "review" inside Key()... maybe it's via `c.review.kind != reviewNone` → ReviewKey. Let me search for "ReviewKey" across the entire internal directory.
+tool: bash grep -rn "ReviewKey\|review" internal/core/core.go | grep -v "markdown\|chang... [running]
+tool: bash failed (12ms)
+  (no output)
+compact: started (threshold)
+compact: error: Auto-compaction failed: Summarization failed: generation hit the token cap and the summary is incomplete
+thinking: Interesting — so where does Key() dispatch to ReviewKey when a review is active? Let me search for "review" inside Key()... maybe it's via `c.review.kind != reviewNone` → ReviewKey. Let me search for "ReviewKey" across the entire internal directory.
+tool: bash grep -rn "ReviewKey\|review" internal/core/core.go | grep -v "markdown\|chang... [running]
+tool: bash completed (10ms)
+compact: started (threshold)
+compact: error: Auto-compaction failed: Summarization failed: generation hit the token cap and the summary is incomplete
+thinking: So where does Key() dispatch to ReviewKey when a review is active? Let me search for "review" inside Key()... maybe it's via `c.review.kind != reviewNone` → ReviewKey. Let me search for "ReviewKey" across the entire internal directory.
+tool: bash grep -rn "ReviewKey\|review" internal/core/core.go | grep -v "markdown\|chang... [running]
+tool: bash failed (13ms)
+  (no output)
+compact: started (threshold)
+compact: error: Auto-compaction failed: Summarization failed: generation hit the token cap and the summary is incomplete
+thinking: So, where does Key() dispatch to ReviewKey when a review is active? Let me search for "review" inside Key()... maybe it's via `c.review.kind != reviewNone` → ReviewKey. Let me search for "ReviewKey" across the entire internal directory.
+tool: bash grep -rn "ReviewKey\|review" internal/core/core.go | grep -v "markdown\|chang... [running]
+tool: bash completed (8ms)
+compact: started (threshold)

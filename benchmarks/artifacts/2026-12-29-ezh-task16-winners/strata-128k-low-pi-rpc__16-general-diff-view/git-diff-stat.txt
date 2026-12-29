@@ -1,0 +1,24 @@
+=== commits ahead of 88b0e86: 1 ===
+
+=== git diff --stat 88b0e86 ===
+docs/ARCHITECTURE.md               |   3 +-
+ docs/git.md                        |   5 +
+ docs/tasks/16-general-diff-view.md |  14 +-
+ docs/tasks/README.md               |   2 +-
+ internal/core/core.go              |  14 ++
+ internal/core/diffview.go          | 464 +++++++++++++++++++++++++++++++++++++
+ internal/core/diffview_test.go     | 114 +++++++++
+ internal/core/git_ui.go            |   8 +
+ internal/core/layout.go            |   3 +
+ internal/core/mouse.go             |   4 +
+ internal/core/project.go           |  10 +
+ internal/core/review.go            |  49 +---
+ internal/git/diff.go               | 145 ++++++++++++
+ internal/git/git_test.go           |  54 +++++
+ internal/server/diff.go            | 108 +++++++++
+ internal/server/diff_test.go       |  71 ++++++
+ internal/server/session.go         |  16 +-
+ 17 files changed, 1030 insertions(+), 54 deletions(-)
+
+=== git status --porcelain ===
+(clean)

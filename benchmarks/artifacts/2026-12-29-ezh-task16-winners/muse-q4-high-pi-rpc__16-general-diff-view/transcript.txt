@@ -1,0 +1,288 @@
+connected to pi --mode rpc --no-session --offline --provider local --model muse-glimmer-1.5-30b-q4 --thinking high
+model: Muse Glimmer 1.5 30B Q4+DFlash (local) (local/muse-glimmer-1.5-30b-q4) · effort: high
+worktree: /Users/comanche_ak/.ezh/state/worktrees/bench-ezh-task16-winners/exp-ezh-task16-winners-muse-q4-high-pi-rpc__16-general-diff-view (branch exp/ezh-task16-winners/muse-q4-high-pi-rpc__16-general-diff-view)
+permissions: auto
+you: Read docs/tasks/16-general-diff-view.md and AGENTS.md. First write a concise checklist (5-15 lines: files to edit, exact change, tests) to .plan.md in the worktree root (do not commit .plan.md) and update it as you go. Implement task 16 inside this worktree following existing repo conventions, add focused tests, and run `go test ./...`. Remove .plan.md and commit your changes on this worktree branch when done (never commit or push to `main` or `master`).
+thinking: Read docs/tasks/16-general-diff-view.md and AGENTS.md. First write concise checklist (5-15 lines: files to edit, exact change, tests) to .plan.md in worktree root (do not commit .plan.md) and update as you go. Implement task 16 inside worktree following existing conventions, add focused tests, run `go test ./...`. Remove .plan.md and commit changes on this worktree branch when done (never commit or push to main or master).
+
+Need read files.
+agent: Implementing task 16 — first reading the spec and repo conventions, then drafting the plan.
+tool: read docs/tasks/16-general-diff-view.md [running]
+tool: read AGENTS.md [running]
+tool: bash git status --short --branch; git log --oneline -5; ls -la [running]
+tool: read completed (3ms)
+tool: read completed (4ms)
+tool: bash completed (32ms)
+thinking: Explore review.go, git_ui.go, git package, core structure, commands, server git.
+tool: bash ls -R internal/core internal/git internal/server | head -n 200; echo ---; cat... [running]
+tool: bash completed (12ms)
+tool: read internal/core/review.go [running]
+tool: read internal/core/git.go [running]
+tool: read internal/git/diff.go [running]
+tool: read completed (1ms)
+tool: read completed (2ms)
+tool: read completed (2ms)
+tool: read internal/core/git_ui.go [running]
+tool: read internal/core/changeset.go [running]
+tool: read internal/core/core.go [running]
+tool: read completed (2ms)
+tool: read completed (3ms)
+tool: read completed (3ms)
+compact: started (threshold)
+compact: done (53,690 -> 33,073 tokens)
+thinking: Need remaining: git.go (server side), commands git, review rendering, palette kinds, componentKey routing, render dispatch, docs.
+
+
+tool: bash ls internal/core/*test*.go internal/server/git* internal/git/* internal/core/... [running]
+tool: bash completed (45ms)
+tool: read internal/core/review.go [running]
+tool: read internal/core/git.go [running]
+tool: read internal/server/git.go [running]
+tool: read completed (2ms)
+tool: read completed (2ms)
+tool: read completed (2ms)
+compact: started (threshold)
+compact: done (52,847 -> 21,538 tokens)
+thinking: Need git/diff.go, git_ui around diff view, key routing, docs git, architecture relevant, commands list.
+
+
+tool: bash grep -n "renderGitView\|gitViewShow\|SetGitDiffText\|SetGitShow\|openGitDiff\... [running]
+tool: bash completed (75ms)
+thinking: Need git_ui render for gitViewShow, key handling, componentKey, core.go command dispatch, changesetHunk, diskChanged conflict.
+
+
+tool: bash sed -n '1060,1250p' internal/core/terminal.go; echo ===; sed -n '340,470p' in... [running]
+tool: bash completed (13ms)
+tool: bash sed -n '430,720p' internal/core/changeset.go; echo ===KEYS; sed -n '280,345p'... [running]
+tool: bash completed (12ms)
+tool: bash sed -n '230,270p' internal/core/core.go; sed -n '762,1000p' internal/core/git... [running]
+tool: bash completed (9ms)
+thinking: Design decision: Simplest coherent, reusing existing infrastructure:
+
+- Add `internal/git/diff.go`: `Repo.DiffRefs(ctx, from, to, path)` using `git diff --no-color ... from...to`? Need two-dot vs three-dot? Task: compare branches/commits cleanly. Use `from..to` (two-dot) ??? For branch compare typical `git diff main...feature` is merge-base. But spec says [refA][refB] compare. Use `A..B`? Hmm. Choose three-dot? Let's think: if compare current branch vs base, three-dot shows changes since divergence - desirable. But if A and B are commits, three-dot also sensible. I'll use `A...B` when both? Actually git diff A...B equivalent A^! ...? No `git diff A...B` = diff of merge-base(A,B) vs B. That loses A side info if A ahead. Many tools use two-dot for explicit pair. Safer literal: `from..to`. Document it.
+
+- Also `Repo.ShowRef(ctx, ref)` ? `git show ref:path`? Need file content at ref for :diffthis? No diffthis is buffer vs disk file read - core can do? Reading file on core goroutine violates off-core for large files... but diskChanged handling already reads? Check how DiskChanged works. Simpler: add GitRequestKind GitCompare with fields From, To, Path, Buffer? Hmm.
+
+Alternative design: General diff view as a new core overlay state `diffView` similar to review but read-only, unified/side-by-side, hunk navigation. Data computed off-core:
+
+- For file pairs / diffthis: server reads two files (off core), computes unified ops using shared lineDiff logic? But lineDiff is in core package unexported. Move? Create `internal/diff` package? That would be clean reusable model: `Diff(old,new) []Op`, `Hunks`, `UnifiedLines`, `SideBySide` rendering rows. Then core review/changeset could reuse? Risk touching many. Instead put diff model in `internal/git`? No, file diff not git-specific.
+
+Create `internal/diff/diff.go`: Op, DiffTexts, GroupHunks, Unified, SideBySideRows (paired left/right with numbers). Core's general diff view uses it. Server computes for file pairs and ref pairs and sends parsed structure to core via `SetDiffView(title, leftLabel, rightLabel, ops...)`? But sending ops as strings? Better send left/right texts? That could be large but ok (cap). Or server computes display lines preformatted? Then core can't toggle unified/side-by-side without recompute. So send ops structured: define in core `diffRow`? Server needs to construct core types - it already does (git.Hunk etc). Define exported types in core: `DiffOp{Kind byte, Text string}`? Server can build []core.DiffOp from diff package and call `c.SetGeneralDiff(title, left, right string, ops []core.DiffOp)`. Core then derives hunks and unified/side-by-side rows on demand (cached? compute rows on toggle/open only, not per frame - store unified []string and side []sideRow precomputed at Set time, render reads them - zero alloc steady state).
+
+Entry points:
+- `:diff <fileA> <fileB>` : both existing files? If one is active buffer? Spec: compare two files. Implement: if exactly 2 args -> GitDiffCompare request? Need generic request not just git. Add `DiffRequest`? Existing pattern: GitRequest via TakeGitRequest, server serveGit. For non-git file pairs, need file reading off-core. Could add a separate channel `diffReqs` similar to gitReqs? Check Session struct channels.
+
+- `:diff [refA] [refB]` : if 0 args: worktree vs HEAD (use existing GitDiff? but general view?) Default: `HEAD` vs worktree - represent as refs: left=HEAD, right=worktree (special). If 1 arg: that ref vs HEAD? Or vs current branch? Spec: "defaulting to worktree vs HEAD or current branch vs base". Implement: 0 args => HEAD vs worktree for active file or all files? Hmm multi-file ref diff: server returns multiple FileDiffs. General view should handle multi-file: list files, navigate? Scope creep.
+
+Simplify: General diff view is single-file (or two texts). For ref pair, require... If 2 refs and no path, diff all files? Could show first file? Better: if ref pair without path, server gets all FileDiffs and core shows file list? Too much.
+
+Pragmatic scope that satisfies acceptance criteria tests:
+- `:diff <fileA> <fileB>` single file pair.
+- `:diff <refA> <refB> [-- <path>]` : if path given, single file at refs; if no path, use git diff --name? Show diff of ... Choose: if no path, diff refs for all files but view shows concatenated? Side-by-side per file impossible.
+
+Alternative: `:diff A B` where A/B are refs: compare the *active file* at A vs B (default path = active doc). Document that. And `:diff A B <path>` explicit. That is clean, testable, navigable. Also `:diff <ref>` single: ref vs HEAD for active file. 0 args: HEAD vs worktree for active file (reads disk file + HEAD version via git show). That covers "worktree vs HEAD".
+
+- `:diffthis`: active buffer text (snapshot from core, no IO) vs file on disk. Core can snapshot buffer text immediately and send request with BufferText field; server reads disk file off-core, computes diff, returns. Preserves unsaved changes (read-only view, q/Esc closes, buffer untouched). Conflict case: DiskChanged? Check DiskChanged handling - maybe it already sets conflict flag. Search.
+
+- Git tile entry: Branches view: key `c`? Existing c = commit. Use `v` or `d`? In branches, `d` is delete. Add button "Compare" in branch action bar + key `v` (view/compare) -> `:diff <branch> HEAD` for active file? Or compare branch vs current branch (HEAD). Use current branch name if known else HEAD. Also context menu? Check gitTileMouse context menu handling - there is menuBranch. Might add button only + key. Also log view: Enter opens show; add `v` to compare selected commit vs HEAD for active file? Keep branches only + maybe log.
+
+- Project tree entry: right-click file -> ? Check projectTileMouse context menu. Might be heavy. Alternative: project tree key `d` diffs selected file vs HEAD? Check projectKey.
+
+Need inspect Session channels, DiskChanged, projectKey/mouse, gitTileMouse rest, commands dispatch, help text.
+
+
+agent: Designing a single-file general diff overlay reusing `lineDiff`/hunk logic, with off-core computation in the server. Checking remaining wiring first.
+tool: bash grep -n "gitReqs\|serveGit\|collectGit\|type Session struct" internal/server/... [running]
+tool: bash completed (45ms)
+compact: started (threshold)
+compact: done (49,631 -> 21,861 tokens)
+tool: bash sed -n '1,60p' internal/server/git.go; sed -n '52,80p' internal/server/sessio... [running]
+tool: bash completed (39ms)
+tool: bash sed -n '232,330p' internal/core/project.go; sed -n '539,660p' internal/core/g... [running]
+tool: bash completed (12ms)
+thinking: Now write .plan.md, then implement.
+
+Plan design final:
+
+- New package internal/diff: Op, Diff(old,new []string?) Use texts like lineDiff but export, Hunk grouping reusing ranges, Unified(ops, context?) Keep simple: UnifiedLines returns ops with prefix; SideBySide rows paired by walking ops: context pairs both, del/add pairs min count, leftover unpaired. Also Hunks(ops) returning ranges with old/new/disp? For core view, compute hunks on ops directly (disp computed during unified build). Keep diff package pure & tested.
+
+- core/diffview.go: `diffViewState` overlay (like review): kind active, title, leftLabel/rightLabel, ops []diffOp (reuse existing type! lineDiff returns diffOp - good, avoid new type), hunks []changesetHunk (reuse), unified []string, side []sideRow{oldNo,newNo,oldText,newText,kind}, mode unified/side, top, selected, leftText/rightText kept? For reload on disk? Not needed. Methods: SetGeneralDiff(title,left,right string, ops []diffOp) exported for server; openDiffCommand parsing; diffKey handling in Key() before review? Insert after review handling? Find where review key dispatched - grep ReviewKey usage in core.go. Need check.
+
+- Request: Add GitRequestKind `GitCompare` with fields From, To, Path, Buffer string, BufferSet bool? Use new kind on existing GitRequest: From/To/Path/BufferText. Server handleGit GitCompare: resolve:
+  - If BufferSet (diffthis): left = disk file read (Path), right = BufferText. Title "buffer vs disk".
+  - Else if From=="worktree" (sentinel for right?) Design: core sends From, To where To may be "" meaning worktree/disk, From ref. Cases:
+    * file pair: From/To are absolute paths, flag Files bool -> server reads both files.
+    * refs: From/To refs; if To=="" -> To = worktree file content (read Path on disk). Left = `git show From:rel`, Right = `git show To:rel` or disk. Missing file at ref -> empty text (deletion/addition) not error, except if both missing -> error.
+  Server computes diff.DiffTexts(left,right), converts to []core.DiffOp (export type? diff.Op vs core.diffOp unexported - server cannot construct unexported. So SetGeneralDiff should accept []diff.Op and core converts internally to diffOp. Good: core method signature `SetGeneralDiff(title, leftLabel, rightLabel string, ops []diff.Op)`. Core converts.
+  Cap: if either text > 2MB? diff.Diff already has 1M cell fallback - reuse lineDiff logic ported to diff package with same cap. Server: skip cap check, diff package handles.
+
+- git.Repo additions: `FileAt(ctx, ref, rel string) (string, error)` via `git show ref:path`; `Relative` exists. Also validate ref? git show fails -> error surfaced via gitError.
+
+- Core commands: in cmd dispatch add `diff`, `diffthis`:
+  parse args split fields:
+  - diffthis: active doc Path required; snapshot buffer text via c.doc? Use BufferTextPath? Need current text: `_, text, _ := c.BufferTextPath(c.doc.Path)`? Check helper exists (used in changeset). If no path -> fail "no file". Send GitRequest{Kind: GitCompare, Path, BufferText: text, BufferSet:true}. Info "comparing buffer with disk…". If server nil (in-process tests) ??? Core tests set c.git.req manually. For tests, call SetGeneralDiff directly. In-process client path: server always present? Tests using core directly may expect request queued - assert TakeGitRequest.
+  - diff: 0 args: From="HEAD", To="" (worktree), Path=active doc (must be in repo? server Relative check; if not repo fail). 1 arg: if looks like file path exists on disk (os.Stat) -> compare file vs active? Ambiguous. Simpler: 1 arg = ref vs HEAD for active file. Document. 2 args: if both are existing files (os.Stat ok and not dir) -> file pair (Files=true). Else refs for active file. 3 args: refs + path (From,To,Path=third). Relative file paths resolve against cwd/project root? Use filepath.Abs relative to ??? Core knows project root? c.project.root maybe. Use absolute if not abs: join with cwd via os.Getwd? In server file reading, use path as given (server process cwd = session dir?). Check session dir usage. Safer: core resolves non-abs via `filepath.Join(c.project.root, arg)` if root set else arg. Hmm project.root set only when project tile? Check New. Use os.Getwd fallback in server? I'll resolve in core using `c.absPath(arg)` if exists helper - grep later.
+  - Show info/pending: Set diffView busy? Add `diffView.pending bool`? Simpler: info message; view appears when SetGeneralDiff called. Error via gitError -> core Warn/Info. Check gitError impl.
+
+- Key dispatch: find review handling in Key(). Also renderWorkspace: if diffView active render diff overlay before review? Order: diff after review check. Title() add diff.
+
+- Rendering unified: header line title, hunks markers `@@ hunk i/n @@`, lines prefix, selected hunk highlight (fill row bg when in disp range? changeset render does?). Check renderReview quickly for pattern to mimic but simpler: header + status line bottom with hints, lines colored +/-/@@, selected hunk header highlighted, side-by-side: two columns with line numbers, left/right styles, separator │, split width half. Zero-alloc steady: precomputed unified []string and side rows; render only indexes. Toggle `t` or `<Tab>`? Use `t` toggle, `]h`/`[h` via `]`/`[` (like changeset) plus also support `]h` two-key? Existing bracketDir logic feeds ] then h? In changeset, `]` alone moves. For diff view, intercept before bracketDir: `]`/`[` move hunk, `j/k/PgDn/PgUp/g/G` scroll, `q`/Esc close, `t` toggle, `o`? maybe `r` reload? Keep: `t` toggle, `q/Esc` close, `] [` hunks, scroll. Also `Enter`? no.
+
+- Git tile entry: branch context menu add "Compare with current (active file)" -> `c.compareBranchWithCurrent(b.Name)` sends GitCompare From=b.Name To="HEAD" (or current branch name if known? HEAD equivalent) Path=active doc. Also branch action bar button? Context menu enough + key `v` in gitTileKey when branches view: compare selected branch vs HEAD. Commit context: "Compare with HEAD" action gitMenuCompareHEAD -> GitCompare From=commit.Hash To=HEAD Path=active.
+  Need palette action constants location.
+
+- Project tree entry: projectKey `d`: selected file -> diff vs HEAD (GitCompare From HEAD To "" Path entry.path) if git repo. Also context menu? Check projectTileMouse Context handling - maybe adds menu. Quick grep later; key `d` suffices + document. Actually also right-click? Keep key.
+
+- Help/docs: help.go entries, docs/git.md section, docs/ARCHITECTURE.md (Russian) - find git section. Task file + README status in progress then done.
+
+- Tests:
+  - internal/diff/diff_test.go: basic diff, hunks grouping, side-by-side pairing, empty, identical.
+  - internal/core/diffview_test.go: SetGeneralDiff unified lines/hunks, key navigation ]/[ wraps, toggle side-by-side rows, q closes, diffthis command queues GitCompare with buffer text, :diff file pair queues Files request, :diff refs queues, project/git branch compare helpers queue.
+  - internal/git/diff_test.go addition? Check existing git tests use fake? Repo methods need real git repo - existing tests probably create temp repo with git binary. Add FileAt test if easy; else skip - check git_test.go setup.
+  - internal/server/git_test.go maybe TestGitCompareFilePair using fake? Server tests set EZH_HOME temp and drive socket - heavy. Skip server test; core request + git FileAt (real repo) covers.
+
+Write plan first.
+tool: write /Users/comanche_ak/.ezh/state/worktrees/bench-ezh-task16-winners/exp-ezh-task... [running]
+tool: write completed (1ms)
+tool: bash grep -n "ReviewKey\|reviewKey\|c.review" internal/core/core.go | head -20; se... [running]
+tool: bash completed (79ms)
+tool: bash grep -n "ReviewKey\|changesetKey\|blockingReviewKey" internal/core/*.go | gre... [running]
+tool: bash completed (44ms)
+thinking: Where is ReviewKey called from Key? grep missed - maybe in vim Feed? Search whole.
+tool: bash grep -rn "ReviewKey\|\.review\.kind" internal/ --include='*.go' | grep -v _te... [running]
+tool: bash completed (64ms)
+thinking: ReviewKey apparently called from client/server loop? Search in server/client:
+tool: bash grep -rn "ReviewKey\|review\.kind" internal/server internal/client 2>/dev/nul... [running]
+tool: bash completed (33ms)
+thinking: Interesting: ReviewKey only via API? Then how does TUI handle review keys? Maybe client sends keys via ... check server loop Key handling:
+tool: bash grep -n "ReviewKey\|review" internal/server/*.go internal/client/*.go | head ... [running]
+tool: bash completed (21ms)
+thinking: So TUI keys go through server input handling, review intercepted there. For diff view, simplest: intercept in `Core.Key` early (after pasting/question etc, before inCmd?) - but Key is also used by in-process client directly, so intercepting in Key works for both paths, and server's activeReview check won't trigger since review.kind none. Do that: in Key(), after `if c.pasting` block, add `if c.diff.active { c.diffKey(k); return }`. Need ensure diffKey handles detach Ctrl-q d similarly.
+
+Also Mouse? Add wheel handling in server? Skip mouse except maybe not needed. Acceptance keys only.
+
+Now implement. Start with internal/diff package.
+
+Design diff.Op: Kind byte (' ', '+', '-'), Text string. DiffTexts(old, new string) []Op - port lineDiff (splitTextLines logic local). Hunk struct: OpStart, OldStart, OldEnd, NewStart, NewEnd (indexes into line slices). Hunks(ops) []Hunk grouping adjacent non-context ops. UnifiedLines(ops) []string with `@@ hunk i/n @@` headers + prefixed lines. SideRow: OldNo, NewNo int (0 = none), OldText, NewText, Kind (' ' context, '+' add, '-' del, 'd' delete-only row? Use Kind byte: ' ' both, '+' right only, '-' left only). SideBySide(ops) []SideRow: iterate: context -> pair; collect runs of - then +: pair min(len del, len add), extras as single-sided rows. Line numbers 1-based incrementing per side.
+
+Core diffView:
+```go
+type diffViewState struct {
+ active bool
+ title string
+ leftLabel, rightLabel string
+ ops []diffOp // converted
+ hunks []changesetHunk // dispStart/dispEnd into unified
+ unified []string
+ side []diffSideRow
+ sideMode bool
+ top, selected int
+}
+type diffSideRow struct{ oldNo,newNo int; oldText,newText string; kind byte }
+```
+SetGeneralDiff(title, left, right string, ops []diff.Op): convert, compute hunks via diff.Hunks, build unified via diff.UnifiedLines but need disp mapping: UnifiedLines inserts header before each hunk; compute dispStart by walking ops and headers - replicate: iterate ops with hunkAt map opStart->idx, build lines & set dispStart/dispEnd like rebuildChangesetReview. Use diff.Hunks then build unified myself (don't need diff.UnifiedLines if core builds? Keep diff.UnifiedLines for tests/other use, but core needs disp; building in core duplicates small loop - acceptable, or have diff.Unified return lines+hunks with disp. Better: diff package: `Unified(ops) (lines []string, hunks []Hunk)` where Hunk has DispStart/DispEnd. Then core uses diff.Hunks? Let diff.Hunk include DispStart/DispEnd filled by Unified. And `Hunks(ops)` returns ranges without disp (for tests). Core: lines, dh := diff.Unified(ops); convert dh to changesetHunk. Good.
+
+Render: mirror renderReview but header " DIFF " + title, footer status: ` DIFF left → right  hunk i/n · unified|side-by-side · ]h/[h · t toggle · q close `. Side-by-side: two halves: left col width w/2-1, right rest; header row labels truncated; each row: `%4d %s` etc. Use g.Text with truncation by limit param (g.Text clips). Zero alloc: precomputed.
+
+diffKey: detach prefix handling; q/Esc close; ]/ъ next hunk, [/х prev; t toggle (reset top? keep); j/k/PgDn/PgUp scroll by rows: rows = c.diffTextRows() = max(g.H-1-footer(1)-tabRows,1) use c.editorArea height? renderReview uses reviewTextRows with editorArea. Compute similarly: `_, _, _, h := c.editorArea(); return max(h-2-c.tabRows(),1)`? In render I use y0=tabRows, rows=g.H-1-footerRows-y0. For key scrolling use same formula via helper diffTextRows() using editorArea height. Check editorArea signature.
+
+Commands: in cmdKey switch add case "diff", "diffthis" after "git" case? Find git case location ~731 in git.go? Actually cmdKey in core.go? grep showed case "diff" at git.go:731 - that's gitKey (leader g). cmdKey switch in core.go around 930-1200. Insert after "preview" etc.
+
+Parsing helpers:
+- `resolveDiffPath(arg) string`: if filepath.IsAbs return; if c.project.root != "" join; else arg (server reads relative to process cwd - session dir? Acceptable; tests use abs).
+- `fileExists(p) bool` via os.Stat.
+- `diffCommand(arg string)`: fields := strings.Fields(arg)
+  - 0: active path required (c.doc.Path != "") else fail "no file open; :diff <fileA> <fileB>"; queue GitCompare{From:"HEAD", To:"", Path: active}
+  - 1: if fileExists(resolve) and != active? Hmm 1 arg file vs active buffer? Decide: if existing file -> compare it with active file on disk? Spec doesn't define 1-arg file. Treat 1 arg as ref vs HEAD for active file (documented). If user passes file, git show fails -> error message. Acceptable but maybe confusing. Alternative: if exists as file, compare active buffer? Keep ref interpretation, usage message on failure via gitError.
+  - 2: if both resolve to existing regular files -> Files=true, From/To = resolved abs (filepath.Abs). else refs: From=f[0], To=f[1], Path=active (required).
+  - 3: From,To,Path=resolve(f[2]).
+  - else fail usage.
+- `diffThis()`: doc.Path required; text via BufferTextPath? That returns BufferInfo+text; use `_, text, err := c.BufferTextPath(c.doc.Path)` - check signature line 216 tabs.go. Queue GitCompare{Path, BufferText: text, BufferSet: true}. Info "comparing buffer with disk… (unsaved edits kept)".
+
+GitRequest fields add: From, To string; Files bool; BufferText string; BufferSet bool.
+
+Server handleGit GitCompare:
+```go
+case core.GitCompare: s.handleGitCompare(ctx, req)
+```
+handleGitCompare:
+- if req.Files: read both via os.ReadFile; err -> gitError("diff", err)
+- else if req.BufferSet: read disk req.Path; left=disk, right=BufferText; labels "disk" / "buffer (unsaved)"
+- else: rel, ok := s.git.Relative(req.Path); if !ok gitError... ; left, err := fileAtOrEmpty(ctx, req.From, rel); right: if req.To=="" read disk file (os.ReadFile req.Path; if ErrNotExist -> "" ) else fileAtOrEmpty(req.To). fileAtOrEmpty: use git.FileAt; if err -> if is "exists on commit" (git show fails for missing path) treat as ""? Need distinguish bad ref vs missing file. Use `git cat-file -e ref:rel` check? Simpler: FileAt returns (string, bool exists, error) where exists=false when git show fails with exit 128? Distinguish bad ref via `git rev-parse --verify ref^{commit}`? Simpler: first validate ref with `git rev-parse --verify --quiet <ref>^{commit}`; if fails -> error. Then FileAt missing -> empty. Implement in git package: `FileAt(ctx, ref, rel) (string, bool, error)` where bool=false if `git show` fails (path absent), error only for other failures? Use output err always -> exists=false, nil error (after ref validated by caller?). I'll add `RefExists(ctx, ref) bool` and FileAt returns (string, bool, error) mapping any show error to exists=false,nil (since ref validated). Hmm show error could be timeout... ctx covers. Acceptable.
+- labels: Files: base names; BufferSet: "disk" / "buffer"; refs: From+" ("+rel+")" / To or "worktree ("+rel+")".
+- title: leftLabel + " → " + rightLabel
+- ops := diff.DiffTexts(left, right); s.run SetGeneralDiff.
+- If both empty? Still show "no differences"? If ops all context, view shows with 0 hunks - fine, status "no differences". Add in SetGeneralDiff: if len(hunks)==0 status note. Render handles.
+
+Git tile entries:
+- gitMenuCompare const +1.
+- Branch context: if !b.Current add "Compare with current (active file)" -> gitBranchContextAction: compareBranch(b.Name): if c.doc.Path=="" fail; queue GitCompare{From: b.Name, To: "HEAD", Path: c.doc.Path}; info.
+- gitTileKey case "v": branches view selected -> compareBranch.
+- Commit context: "Compare with HEAD (active file)" -> GitCompare{From: commit.Hash, To:"HEAD", Path:active}.
+- Project: projectKey "d": selected file (non-dir) -> GitCompare{From:"HEAD", To:"", Path: entry.path}; also context menu item "Diff vs HEAD" projectActionDiff? Check projectAction constants & action handler - add similarly, low cost.
+
+Help: find help entries for git/diff. Add lines.
+
+Docs: docs/git.md - check its structure later. ARCHITECTURE.md Russian - find section on git/review.
+
+Now write code.
+agent: Review keys are intercepted in the server's input loop, but I'll intercept the diff view inside `Core.Key` so it works for both server and in-process clients. Writing the plan's first item: the pure diff model.
+tool: bash grep -n "func (c \*Core) editorArea\|func (c \*Core) tabRows" -A 8 internal/c... [running]
+tool: bash completed (31ms)
+thinking: Now create internal/diff.
+tool: write /Users/comanche_ak/.ezh/state/worktrees/bench-ezh-task16-winners/exp-ezh-task... [running]
+tool: write completed (1ms)
+compact: started (threshold)
+compact: done (50,015 -> 29,517 tokens)
+thinking: Wait: Hunks grouping logic is buggy: `countChanged` recomputed each time and condition checks adjacency — but after first hunk, when a context op comes, old/new incremented, next change: last hunk's OpStart+countChanged == i? countChanged stops at first ' ' so OpStart+count == index of first context after hunk, not i if multiple contexts. Actually condition requires i == first context index, which is false after contexts. But when i is immediate next op after previous change run (no context), OpStart+countChanged == i true. That works but O(n²) worst. Simpler rewrite tracking open hunk end index. Fix: maintain `open int` = index into hunks of currently open hunk, -1 if closed by context.
+agent: The hunk-grouping logic I wrote is convoluted — simplifying it to track the open hunk directly:
+tool: edit /Users/comanche_ak/.ezh/state/worktrees/bench-ezh-task16-winners/exp-ezh-task... [running]
+tool: edit completed (2ms)
+thinking: Note: I dropped OpStart setting in new Hunks — Unified relies on hunkAt[OpStart]. Fix: set OpStart when creating.
+tool: edit /Users/comanche_ak/.ezh/state/worktrees/bench-ezh-task16-winners/exp-ezh-task... [running]
+tool: edit completed (1ms)
+tool: write /Users/comanche_ak/.ezh/state/worktrees/bench-ezh-task16-winners/exp-ezh-task... [running]
+tool: write completed
+tool: bash go test ./internal/diff/ 2>&1 | tail -20 [running]
+tool: bash completed (790ms)
+thinking: My backtrack condition prefers '+' when `lcs[i][j+1] >= lcs[i+1][j]` — that emits additions before deletions. Existing lineDiff probably used different order. For conventional diff, deletions first: condition for '+' should be `lcs[i][j+1] > lcs[i+1][j]`. Fix.
+agent: Backtrack prefers additions over deletions; flipping the comparison to emit `-` first:
+tool: edit /Users/comanche_ak/.ezh/state/worktrees/bench-ezh-task16-winners/exp-ezh-task... [running]
+tool: edit completed (1ms)
+tool: bash go test ./internal/diff/ 2>&1 | tail -10 [running]
+tool: bash completed (384ms)
+thinking: DispEnd should be index after last hunk line = 4? Lines: 0:" a",1:header,2:-b,3:+B,4:" c". Hunk display range should cover header..last changed line exclusive end = 4 (DispEnd is exclusive bound like changeset? In changeset render: `lineNo == h.dispStart` header; highlight if hunkAtLine(lineNo) != nil — need check hunkAtLine definition: likely `lineNo >= dispStart && lineNo < dispEnd`? Check quickly.
+tool: bash grep -n "func (c \*Core) hunkAtLine" -A 10 internal/core/changeset.go; grep -... [running]
+tool: bash completed (8ms)
+tool: bash sed -n '360,400p' internal/core/changeset.go; grep -rn "hunkAtLine" internal/... [running]
+tool: bash completed (12ms)
+thinking: dispEnd = len(lines) at end of hunk — exclusive bound (next header index or total). In my Unified, final hunk DispEnd = len(lines) = 5, matching changeset convention. My test expectation wrong: DispEnd should be 5 (exclusive), and intermediate hunks set when next header starts. But note: that means range includes trailing context lines? No—dispEnd set at next header position, so trailing context lines of previous hunk belong to previous hunk's range for highlight purposes. Fine, matches existing. Fix test to 5.
+agent: `dispEnd` is exclusive (set to the next header/total length), matching `rebuildChangesetReview`. Fixing my test expectation:
+tool: edit /Users/comanche_ak/.ezh/state/worktrees/bench-ezh-task16-winners/exp-ezh-task... [running]
+tool: edit completed (1ms)
+tool: bash go test ./internal/diff/ 2>&1 | tail -5; sed -n '410,430p' internal/core/revi... [running]
+tool: bash completed (353ms)
+thinking: Diff package done. Now git FileAt/RefExists.
+agent: Diff model done. Now `git.FileAt`/`RefExists` for the server side:
+tool: edit /Users/comanche_ak/.ezh/state/worktrees/bench-ezh-task16-winners/exp-ezh-task... [running]
+tool: edit completed (1ms)
+tool: bash tail -40 internal/git/git_test.go; grep -n "func (c \*Core) Core\b\|^type Cor... [running]
+tool: bash completed (7ms)
+tool: bash cat >> internal/git/git_test.go <<'EOF' [running]
+tool: bash completed (560ms)
+thinking: Now core changes. First add diff field to Core struct — find a good spot, near review field.
+agent: Now the core diff view. First, wire the state into `Core` and add the `GitCompare` request:
+tool: bash grep -n "review reviewState\|review  " internal/core/core.go | head -3; grep ... [running]
+tool: bash completed (18ms)
+tool: edit /Users/comanche_ak/.ezh/state/worktrees/bench-ezh-task16-winners/exp-ezh-task... [running]
+tool: edit /Users/comanche_ak/.ezh/state/worktrees/bench-ezh-task16-winners/exp-ezh-task... [running]
+tool: edit failed (1ms)
+  Could not find edits[1] in /Users/comanche_ak/.ezh/state/worktrees/bench-ezh-task16-winners/exp-ezh-task16-winners-muse-q4-high-pi-rpc__16-general-diff-view/internal/core/git.go. The oldText must match exactly including all whitespace and newlines.
+tool: edit completed (2ms)
+tool: bash sed -n '44,80p' internal/core/git.go | cat -A | sed -n '20,40p' [running]
+tool: bash completed (6ms)
+tool: read /Users/comanche_ak/.ezh/state/worktrees/bench-ezh-task16-winners/exp-ezh-task... [running]
+tool: read completed (1ms)
+tool: edit /Users/comanche_ak/.ezh/state/worktrees/bench-ezh-task16-winners/exp-ezh-task... [running]
+tool: edit completed (1ms)
+thinking: Now write internal/core/diffview.go.
