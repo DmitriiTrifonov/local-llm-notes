@@ -1,0 +1,249 @@
+{
+  "meta": {
+    "started_at": "2026-12-29T09:13:36+03:00",
+    "finished_at": "2026-12-29T09:18:07+03:00",
+    "engine_label": "llama-server 1.2.0 (UD3.5 UD-Q4_K_XL)",
+    "base_url": "http://127.0.0.1:8080",
+    "model": "/Users/comanche_ak/.cache/huggingface/hub/models--unsloth--Qwen4-35B-A3B-GGUF/snapshots/b068eeccbecff93347583944ec4d42bca763b8ce/UD-Q4_K_XL/Qwen4-35B-A3B-UD-Q4_K_XL-00001-of-00002.gguf",
+    "max_tokens": 4096,
+    "temperature": 0.0,
+    "disable_thinking": false
+  },
+  "overall": {
+    "passed": 15,
+    "total": 16,
+    "pct": 93.8
+  },
+  "by_category": {
+    "coding": {
+      "passed": 6,
+      "total": 6,
+      "pct": 100.0
+    },
+    "ifeval": {
+      "passed": 4,
+      "total": 4,
+      "pct": 100.0
+    },
+    "math_logic": {
+      "passed": 3,
+      "total": 4,
+      "pct": 75.0
+    },
+    "extraction": {
+      "passed": 2,
+      "total": 2,
+      "pct": 100.0
+    }
+  },
+  "runs": [
+    {
+      "task_id": "code_lru_cache",
+      "category": "coding",
+      "passed": true,
+      "detail": "ok",
+      "elapsed_ms": 25387.0,
+      "prompt_tokens": 150,
+      "completion_tokens": 1220,
+      "finish_reason": "stop",
+      "reasoning_chars": 69,
+      "content": "```python\nclass _Node:\n    \"\"\"Doubly linked list node holding a key/value pair.\"\"\"\n\n    __slots__ = (\"key\", \"value\", \"prev\", \"next\")\n\n    def __init__(self, key: int = 0, value: int = 0):\n        self.key = key\n        self.value = value\n        self.prev = None\n        self.next = None\n\n\nclass LRUCache:\n    \"\"\"\n    Least Recently Used cache with O(1) average-time get and put.\n\n    Structure:\n      * ``self._map``  : key -> _Node  (O(1) lookup)\n      * doubly linked list with sentinel ``head`` (most recently used side)\n        and ``tail`` (least recently used side).\n\n    Invariants:\n      * Nodes between head and tail are ordered from most to least recently used.\n      * ``len(self._map) == number of real nodes in the list``.\n    \"\"\"\n\n    __slots__ = (\"_capacity\", \"_map\", \"_head\", \"_tail\", \"_size\")\n\n    def __init__(self, capacity: int) -> None:\n        if not isinstance(capacity, int) or isinstance(capacity, bool):\n            raise TypeError(\"capacity must be an int\")\n        if capacity < 1:\n            raise ValueError(\"capacity must be >= 1\")\n\n        self._capacity: int = capacity\n        self._map: dict = {}\n        self._size: int = 0\n\n        # Sentinels avoid all None-checks when unlinking/linking.\n        self._head = _Node()  # dummy: head.next is MRU\n        self._tail = _Node()  # dummy: tail.prev is LRU\n        self._head.next = self._tail\n        self._tail.prev = self._head\n\n    # ------------------------------------------------------------------ #\n    # Internal helpers\n    # ------------------------------------------------------------------ #\n    def _remove(self, node: _Node) -> None:\n        \"\"\"Unlink ``node`` from the list (O(1)).\"\"\"\n        prev_node, next_node = node.prev, node.next\n        prev_node.next = next_node\n        next_node.prev = prev_node\n        node.prev = node.next = None\n\n    def _add_front(self, node: _Node) -> None:\n        \"\"\"Insert ``node`` right after the head sentinel (MRU position).\"\"\"\n        first = self._head.next\n        node.prev = self._head\n        node.next = first\n        self._head.next = node\n        first.prev = node\n\n    def _move_to_front(self, node: _Node) -> None:\n        self._remove(node)\n        self._add_front(node)\n\n    # ------------------------------------------------------------------ #\n    # Public API\n    # ------------------------------------------------------------------ #\n    def get(self, key: int) -> int:\n        \"\"\"Return the value for ``key`` and mark it most recently used, else -1.\"\"\"\n        node = self._map.get(key)\n        if node is None:\n            return -1\n        self._move_to_front(node)\n        return node.value\n\n    def put(self, key: int, value: int) -> None:\n        \"\"\"Insert/update ``key``; evict the least recently used key if over capacity.\"\"\"\n        node = self._map.get(key)\n\n        if node is not None:\n            # Update existing entry and refresh recency.\n            node.value = value\n            self._move_to_front(node)\n            return\n\n        node = _Node(key, value)\n        self._map[key] = node\n        self._add_front(node)\n        self._size += 1\n\n        if self._size > self._capacity:\n            lru = self._tail.prev  # last real node before the tail sentinel\n            self._remove(lru)\n            del self._map[lru.key]\n            self._size -= 1\n\n    # ------------------------------------------------------------------ #\n    # Convenience / debugging\n    # ------------------------------------------------------------------ #\n    def __len__(self) -> int:\n        return self._size\n\n    def __contains__(self, key: object) -> bool:\n        return key in self._map\n\n    @property\n    def capacity(self) -> int:\n        return self._capacity\n\n    def keys(self):\n        \"\"\"Keys ordered from most to least recently used (does not update recency).\"\"\"\n        result = []\n        node = self._head.next\n        while node is not self._tail:\n            result.append(node.key)\n            node = node.next\n        return result\n\n    def __repr__(self) -> str:  # MRU -> LRU\n        return f\"LRUCache(capacity={self._capacity}, items={self.keys()})\"\n\n\nif __name__ == \"__main__\":\n    cache = LRUCache(2)\n    cache.put(1, 1)\n    cache.put(2, 2)\n    print(cache.get(1))        # 1  -> 1 becomes MRU\n    cache.put(3, 3)            # evicts key 2 (LRU)\n    print(cache.get(2))        # -1\n    cache.put(4, 4)            # evicts key 1 (LRU)\n    print(cache.get(1))        # -1\n    print(cache.get(3))        # 3\n    print(cache.get(4))        # 4\n    print(cache)               # LRUCache(capacity=2, items=[4, 3])\n```",
+      "reasoning_preview": "Implement LRUCache with doubly linked list + dict.\n\nWrite clean code."
+    },
+    {
+      "task_id": "code_merge_intervals",
+      "category": "coding",
+      "passed": true,
+      "detail": "ok",
+      "elapsed_ms": 16226.2,
+      "prompt_tokens": 167,
+      "completion_tokens": 767,
+      "finish_reason": "stop",
+      "reasoning_chars": 986,
+      "content": "```python\ndef merge_and_gaps(intervals: list[tuple[int, int]]) -> tuple[list[tuple[int, int]], list[tuple[int, int]]]:\n    \"\"\"\n    Merge overlapping or touching/adjacent intervals and report the gaps between them.\n\n    Args:\n        intervals: A list of (start, end) integer pairs (order is irrelevant).\n\n    Returns:\n        A tuple (merged, gaps) where:\n          - merged: the merged intervals, sorted ascending by start,\n          - gaps:   (prev_end, next_start) pairs for consecutive merged intervals.\n\n        Empty input -> ([], []); a single merged interval -> ([interval], []).\n    \"\"\"\n    if not intervals:\n        return [], []\n\n    ordered = sorted(intervals, key=lambda iv: (iv[0], iv[1]))\n\n    merged: list[tuple[int, int]] = []\n    for start, end in ordered:\n        if merged and start <= merged[-1][1]:  # overlapping or touching/adjacent\n            prev_start, prev_end = merged[-1]\n            if end > prev_end:\n                merged[-1] = (prev_start, end)\n        else:\n            merged.append((start, end))\n\n    gaps = [(merged[i][1], merged[i + 1][0]) for i in range(len(merged) - 1)]\n\n    return merged, gaps\n\n\nif __name__ == \"__main__\":\n    print(merge_and_gaps([]))\n    # ([], [])\n    print(merge_and_gaps([(1, 3)]))\n    # ([(1, 3)], [])\n    print(merge_and_gaps([(1, 3), (3, 5)]))\n    # ([(1, 5)], [])\n    print(merge_and_gaps([(1, 2), (6, 9), (2, 4)]))\n    # ([(1, 4), (6, 9)], [(4, 6)])\n    print(merge_and_gaps([(5, 7), (1, 3), (3, 5), (10, 12), (11, 14)]))\n    # ([(1, 7), (10, 14)], [(7, 10)])\n```",
+      "reasoning_preview": "We need to implement merge_and_gaps.\n\nSort intervals by start. Merge overlapping or touching (next.start <= current_end). Gaps between consecutive merged intervals: (prev_end, next_start).\n\nEdge cases: empty input -> ([], []). Single -> ([i"
+    },
+    {
+      "task_id": "code_expr_eval",
+      "category": "coding",
+      "passed": true,
+      "detail": "ok",
+      "elapsed_ms": 52086.8,
+      "prompt_tokens": 119,
+      "completion_tokens": 2582,
+      "finish_reason": "stop",
+      "reasoning_chars": 4689,
+      "content": "```python\n\"\"\"\neval_expr(s) -> float\n\nEvaluate arithmetic expressions supporting:\n    + - * /  parentheses  spaces  integers/floats  unary +/- (e.g. --4, -(1+2))\n\nImplemented with a hand-written tokenizer + recursive-descent parser.\nNo eval / exec / compile / ast.literal_eval is used.\n\nGrammar (unary binds tighter than binary operators):\n    expr   := term   (('+' | '-') term)*\n    term   := unary  (('*' | '/') unary)*\n    unary  := ('+' | '-') unary | atom\n    atom   := NUMBER | '(' expr ')'\n\"\"\"\n\n__all__ = [\"eval_expr\"]\n\n\ndef _tokenize(s: str):\n    \"\"\"Turn the input string into a list of (kind, value) tokens.\n\n    kind is one of: 'num', '+', '-', '*', '/', '(', ')', 'end'\n    \"\"\"\n    tokens = []\n    i, n = 0, len(s)\n\n    while i < n:\n        c = s[i]\n\n        if c.isspace():\n            i += 1\n            continue\n\n        # ---- numbers: 12, 12.5, .5, 5., 1e3, 1.5E-2 ----\n        if c.isdigit() or c == \".\":\n            j = i\n            seen_dot = False\n            while j < n and (s[j].isdigit() or (s[j] == \".\" and not seen_dot)):\n                if s[j] == \".\":\n                    seen_dot = True\n                j += 1\n            # optional exponent part\n            if j < n and s[j] in \"eE\":\n                k = j + 1\n                if k < n and s[k] in \"+-\":\n                    k += 1\n                if k < n and s[k].isdigit():\n                    j = k\n                    while j < n and s[j].isdigit():\n                        j += 1\n            text = s[i:j]\n            if text == \".\":\n                raise ValueError(\"Invalid number at position %d\" % i)\n            try:\n                tokens.append((\"num\", float(text)))\n            except ValueError:\n                raise ValueError(\"Invalid number %r at position %d\" % (text, i))\n            i = j\n            continue\n\n        # ---- operators / parentheses ----\n        if c in \"+-*/()\":\n            tokens.append((c, None))\n            i += 1\n            continue\n\n        raise ValueError(\"Unexpected character %r at position %d\" % (c, i))\n\n    tokens.append((\"end\", None))\n    return tokens\n\n\nclass _Parser:\n    def __init__(self, tokens):\n        self.tokens = tokens\n        self.pos = 0\n\n    # -- helpers ---------------------------------------------------------\n    def peek(self):\n        return self.tokens[self.pos][0]\n\n    def advance(self):\n        tok = self.tokens[self.pos]\n        self.pos += 1\n        return tok\n\n    def expect(self, kind):\n        if self.peek() != kind:\n            raise ValueError(\"Expected %r but found %r\" % (kind, self.peek()))\n        return self.advance()\n\n    # -- grammar rules ---------------------------------------------------\n    def parse(self):\n        value = self.expr()\n        if self.peek() != \"end\":\n            raise ValueError(\"Unexpected token %r\" % (self.peek(),))\n        return value\n\n    def expr(self):\n        value = self.term()\n        while self.peek() in (\"+\", \"-\"):\n            op = self.advance()[0]\n            rhs = self.term()\n            value = value + rhs if op == \"+\" else value - rhs\n        return value\n\n    def term(self):\n        value = self.unary()\n        while self.peek() in (\"*\", \"/\"):\n            op = self.advance()[0]\n            rhs = self.unary()\n            if op == \"*\":\n                value *= rhs\n            else:\n                if rhs == 0.0:\n                    raise ZeroDivisionError(\"division by zero\")\n                value /= rhs\n        return value\n\n    def unary(self):\n        kind = self.peek()\n        if kind == \"+\":\n            self.advance()\n            return self.unary()\n        if kind == \"-\":\n            self.advance()\n            return -self.unary()\n        return self.atom()\n\n    def atom(self):\n        kind, value = self.advance()\n        if kind == \"num\":\n            return value\n        if kind == \"(\":\n            inner = self.expr()\n            self.expect(\")\")\n            return inner\n        raise ValueError(\"Unexpected token %r\" % (kind,))\n\n\ndef eval_expr(s: str) -> float:\n    \"\"\"Evaluate an arithmetic expression string and return a float.\"\"\"\n    if not isinstance(s, str):\n        raise TypeError(\"eval_expr expects a string\")\n    return float(_Parser(_tokenize(s)).parse())\n\n\nif __name__ == \"__main__\":\n    assert eval_expr(\"1+2\") == 3.0\n    assert eval_expr(\"2 * 3 + 4\") == 10.0\n    assert eval_expr(\"2+3*4\") == 14.0\n    assert eval_expr(\"(2+3)*4\") == 20.0\n    assert eval_expr(\"-(1+2)\") == -3.0\n    assert eval_expr(\"--4\") == 4.0\n    assert eval_expr(\"- 4 + 5\") == 1.0\n    assert eval_expr(\"7 / 2\") == 3.5\n    assert eval_expr(\"  12.5 * -2  \") == -25.0\n    assert eval_expr(\"2 * -(3 - 8)\") == 10.0\n    assert eval_expr(\"((((1+2))))\") == 3.0\n    assert eval_expr(\"1e3 + .5\") == 1000.5\n    assert eval_expr(\"-2 ** 0\") if False else True  # '**' not supported by spec\n    for bad in [\"\", \"1+\", \"(1+2\", \"1 2\", \"a+b\", \"1..2\"]:\n        try:\n            eval_expr(bad)\n        except ValueError:\n            pass\n        else:\n            raise AssertionError(\"expected ValueError for %r\" % bad)\n    print(\"all tests passed\")\n```",
+      "reasoning_preview": "We need to implement an expression evaluator with tokenizer and recursive descent parser (or shunting yard). Handle unary minus, nested parentheses, floats, integers, division.\n\nLet me write clean code.\n\nTokenizer: numbers (digits with opti"
+    },
+    {
+      "task_id": "code_topo_sort",
+      "category": "coding",
+      "passed": true,
+      "detail": "ok",
+      "elapsed_ms": 8180.9,
+      "prompt_tokens": 125,
+      "completion_tokens": 396,
+      "finish_reason": "stop",
+      "reasoning_chars": 0,
+      "content": "```python\ndef lex_toposort(nodes: list[str], edges: list[tuple[str, str]]) -> list[str] | None:\n    \"\"\"\n    Return the lexicographically smallest topological ordering of `nodes`,\n    or None if the constraints contain a cycle.\n\n    Each edge (u, v) requires u to appear before v. Duplicate edges are ignored.\n    Nodes not mentioned in any edge are unconstrained.\n    \"\"\"\n    import heapq\n\n    node_set = set(nodes)\n    if len(node_set) != len(nodes):\n        raise ValueError(\"nodes contains duplicates\")\n\n    # Build adjacency and in-degree structures, deduplicating edges.\n    adj: dict[str, set[str]] = {n: set() for n in nodes}\n    in_degree: dict[str, int] = {n: 0 for n in nodes}\n\n    for u, v in edges:\n        if u not in node_set or v not in node_set:\n            raise ValueError(f\"edge references unknown node: {(u, v)}\")\n        if v in adj[u]:  # duplicate edge, skip\n            continue\n        adj[u].add(v)\n        in_degree[v] += 1\n\n    # Greedy: always emit the smallest available node.\n    ready = [n for n in nodes if in_degree[n] == 0]\n    heapq.heapify(ready)\n\n    order: list[str] = []\n    while ready:\n        node = heapq.heappop(ready)\n        order.append(node)\n        for nxt in adj[node]:\n            in_degree[nxt] -= 1\n            if in_degree[nxt] == 0:\n                heapq.heappush(ready, nxt)\n\n    if len(order) != len(nodes):\n        return None  # cycle detected\n    return order\n```",
+      "reasoning_preview": ""
+    },
+    {
+      "task_id": "code_bugfix_billing",
+      "category": "coding",
+      "passed": true,
+      "detail": "ok",
+      "elapsed_ms": 13471.6,
+      "prompt_tokens": 312,
+      "completion_tokens": 659,
+      "finish_reason": "stop",
+      "reasoning_chars": 1334,
+      "content": "```python\nfrom decimal import Decimal, ROUND_HALF_UP\n\n\ndef calculate_total_cents(items, coupons=None):\n    \"\"\"Return the total price in cents after applying coupons.\n\n    - Does not mutate `items`, `coupons`, or any dict inside them.\n    - No mutable default arguments.\n    - 'fixed' coupons are applied first (clamped at 0), then 'percent'\n      coupons sequentially, with the final result rounded half-up.\n    \"\"\"\n    if coupons is None:\n        coupons = ()\n\n    # Subtotal computed without mutating the input dicts.\n    total = Decimal(0)\n    for item in items:\n        total += Decimal(item['price_cents']) * Decimal(item['qty'])\n\n    # 1) Fixed coupons first, clamping at zero.\n    for coupon in coupons:\n        if coupon['type'] == 'fixed':\n            total -= Decimal(coupon['value'])\n            if total < 0:\n                total = Decimal(0)\n\n    # 2) Percent coupons applied sequentially.\n    hundred = Decimal(100)\n    for coupon in coupons:\n        if coupon['type'] == 'percent':\n            total = total * (Decimal(1) - Decimal(coupon['value']) / hundred)\n\n    if total < 0:\n        total = Decimal(0)\n\n    return int(total.quantize(Decimal('1'), rounding=ROUND_HALF_UP))\n```",
+      "reasoning_preview": "We need to fix bugs: mutable default argument, mutation of items, order of coupons (fixed first), clamping at 0, Decimal math with ROUND_HALF_UP.\n\nWrite:\n\n```python\nfrom decimal import Decimal, ROUND_HALF_UP\n\n\ndef calculate_total_cents(item"
+    },
+    {
+      "task_id": "code_sql_analytics",
+      "category": "coding",
+      "passed": true,
+      "detail": "ok",
+      "elapsed_ms": 9185.2,
+      "prompt_tokens": 172,
+      "completion_tokens": 436,
+      "finish_reason": "stop",
+      "reasoning_chars": 903,
+      "content": "```sql\nWITH pro_totals AS (\n    SELECT\n        o.region            AS region,\n        o.customer_id       AS customer_id,\n        c.name              AS customer_name,\n        SUM(o.amount)       AS total_amount\n    FROM orders o\n    JOIN customers c ON c.id = o.customer_id\n    WHERE c.tier = 'pro'\n      AND substr(o.created_at, 1, 4) = '2026'\n    GROUP BY o.region, o.customer_id, c.name\n),\nranked AS (\n    SELECT\n        region,\n        customer_name,\n        total_amount,\n        ROW_NUMBER() OVER (\n            PARTITION BY region\n            ORDER BY total_amount DESC, customer_name ASC\n        ) AS rn\n    FROM pro_totals\n)\nSELECT region, customer_name, total_amount\nFROM ranked\nWHERE rn = 1\nORDER BY region ASC;\n```",
+      "reasoning_preview": "We need a query: for each region, top customer by total amount across orders in 2026 by pro customers. Ties broken by customer name ASC.\n\nUse window function ROW_NUMBER() over partition by region order by total desc, name asc.\n\nQuery:\n\nWITH"
+    },
+    {
+      "task_id": "ifeval_strict_json",
+      "category": "ifeval",
+      "passed": true,
+      "detail": "ok",
+      "elapsed_ms": 4567.2,
+      "prompt_tokens": 163,
+      "completion_tokens": 212,
+      "finish_reason": "stop",
+      "reasoning_chars": 331,
+      "content": "[{\"name\":\"edge-proxy-01\",\"cores\":4,\"ram_gb\":32,\"tags\":[\"edge\",\"proxy\"]},{\"name\":\"app-node-02\",\"cores\":8,\"ram_gb\":64,\"tags\":[\"application\",\"compute\"]},{\"name\":\"db-primary-03\",\"cores\":16,\"ram_gb\":96,\"tags\":[\"database\",\"storage\"]}]",
+      "reasoning_preview": "Thinking Process:\nI need to output a raw JSON array of exactly 3 objects, each with exactly 4 keys: name, cores, ram_gb, tags (array of exactly 2 strings). Sum of ram_gb = 192. Cores strictly ascending.\n\nLet me pick: 64 + 64 + 64 = 192. Or "
+    },
+    {
+      "task_id": "ifeval_russian_constraints",
+      "category": "ifeval",
+      "passed": true,
+      "detail": "ok (74 words)",
+      "elapsed_ms": 18939.0,
+      "prompt_tokens": 222,
+      "completion_tokens": 919,
+      "finish_reason": "stop",
+      "reasoning_chars": 1796,
+      "content": "- Квантизация KV-кэша сжимает ключи и значения из attention, снижая расход видеопамяти при длинном контексте.\n- Форматы Q4_0 и Q8_0 в llama.cpp дают экономию в 2–4 раза почти без потери качества.\n- Flash Attention ускоряет вычисления, но требует отдельного хранения кэша, поэтому квантование настраивают вручную.\n- Ошибка квантизации накапливается по токенам, так что проверяйте перплексию и связность ответов.\nИтог: для 8–16 ГБ VRAM берите Q8_0, для длинных контекстов — Q4_0 с осторожностью.",
+      "reasoning_preview": "Квадизация KV-кэша: квантизация ключей и значений в attention. Нужно 5 строк, первые 4 с \"- \", пятая с \"Итог:\". 50-85 слов. Фраза \"Flash Attention\" точно. Без слов \"облако\"/\"облачный\", \"телеметрия\".\n\nПодсчёт слов. Слова считаются через проб"
+    },
+    {
+      "task_id": "ifeval_csv_transform",
+      "category": "ifeval",
+      "passed": true,
+      "detail": "ok",
+      "elapsed_ms": 4327.8,
+      "prompt_tokens": 164,
+      "completion_tokens": 194,
+      "finish_reason": "stop",
+      "reasoning_chars": 167,
+      "content": "sku,qty,unit_price,total\nGPU-02,2,1200,2400\nRAM-04,4,450,1800\nSSD-01,5,210,1050\nFAN-03,6,40,240",
+      "reasoning_preview": "Compute totals:\nSSD-01: 5*210 = 1050\nFAN-03: 6*40 = 240\nGPU-02: 2*1200 = 2400\nRAM-04: 4*450 = 1800\n\nSort descending: GPU-02 2400, RAM-04 1800, SSD-01 1050, FAN-03 240."
+    },
+    {
+      "task_id": "ifeval_tool_call",
+      "category": "ifeval",
+      "passed": true,
+      "detail": "ok",
+      "elapsed_ms": 1802.7,
+      "prompt_tokens": 192,
+      "completion_tokens": 68,
+      "finish_reason": "stop",
+      "reasoning_chars": 74,
+      "content": "{\"tool\": \"query_metrics\", \"arguments\": {\"service\": \"auth-api\", \"metric\": \"latency_p95\", \"window_minutes\": 30, \"step_seconds\": 60}}",
+      "reasoning_preview": "The user wants latency_p95 for auth-api, last 30 minutes, step 60 seconds."
+    },
+    {
+      "task_id": "math_combinatorics",
+      "category": "math_logic",
+      "passed": false,
+      "detail": "missing 'FINAL: <int>'",
+      "elapsed_ms": 78371.8,
+      "prompt_tokens": 98,
+      "completion_tokens": 4096,
+      "finish_reason": "length",
+      "reasoning_chars": 6283,
+      "content": "",
+      "reasoning_preview": "We need 4-digit numbers from 1000 to 9999 divisible by 7 with digit sum 14.\n\nLet me count numbers n in [1000,9999] with n ≡ 0 mod 7 and digit sum 14.\n\nApproach: count numbers with digit sum 14 in range, then among those count divisible by 7"
+    },
+    {
+      "task_id": "math_bayes",
+      "category": "math_logic",
+      "passed": true,
+      "detail": "ok (96/341)",
+      "elapsed_ms": 10765.7,
+      "prompt_tokens": 126,
+      "completion_tokens": 564,
+      "finish_reason": "stop",
+      "reasoning_chars": 209,
+      "content": "## Setting Up\n\nLet:\n- $F$ = chip is faulty, $P(F) = 0.02$, $P(F^c) = 0.98$\n- $+$ = tests positive\n\nGiven:\n- Sensitivity: $P(+\\mid F) = 0.96$\n- False positive rate: $P(+\\mid F^c) = 0.05$\n\n## Total Probability of a Positive Test\n\n$$P(+) = P(+\\mid F)P(F) + P(+\\mid F^c)P(F^c)$$\n\n$$P(+) = (0.96)(0.02) + (0.05)(0.98) = 0.0192 + 0.0490 = 0.0682$$\n\n## Bayes' Theorem\n\n$$P(F\\mid +) = \\frac{P(+\\mid F)P(F)}{P(+)} = \\frac{0.0192}{0.0682} = \\frac{192}{682}$$\n\nDivide numerator and denominator by 2:\n\n$$\\frac{192}{682} = \\frac{96}{341}$$\n\nSince $341 = 11 \\cdot 31$ and $96 = 2^5 \\cdot 3$, they share no common factors — the fraction is fully reduced.\n\n$$P(F \\mid +) = \\frac{96}{341} \\approx 0.2815$$\n\nSo even with a positive test, there's only about a **28.2%** chance the chip is actually faulty — a consequence of the low base rate (2%) combined with a 5% false positive rate.\n\nFINAL: 96/341",
+      "reasoning_preview": "P(faulty) = 0.02, sensitivity 0.96, FPR 0.05.\n\nP(positive) = 0.02*0.96 + 0.98*0.05 = 0.0192 + 0.049 = 0.0682\nP(faulty|positive) = 0.0192/0.0682 = 192/682 = 96/341.\n\n341 = 11*31, 96 = 2^5*3. Coprime. So 96/341."
+    },
+    {
+      "task_id": "logic_constraints",
+      "category": "math_logic",
+      "passed": true,
+      "detail": "ok",
+      "elapsed_ms": 4989.5,
+      "prompt_tokens": 248,
+      "completion_tokens": 252,
+      "finish_reason": "stop",
+      "reasoning_chars": 457,
+      "content": "{\"Алиса\": {\"engine\": \"MLX\", \"quant\": \"Q4\"}, \"Борис\": {\"engine\": \"llama.cpp\", \"quant\": \"Q8\"}, \"Вера\": {\"engine\": \"Strata\", \"quant\": \"Q6\"}, \"Глеб\": {\"engine\": \"vLLM\", \"quant\": \"Q5\"}}",
+      "reasoning_preview": "Let's solve.\n\nEngines: llama.cpp, MLX, Strata, vLLM. Quants: Q4, Q5, Q6, Q8.\n\n1. MLX user has Q4, not Gleb, not Vera. So MLX is Alice or Boris.\n2. Boris uses llama.cpp, so Boris is not MLX. Therefore Alice uses MLX with Q4.\n3. Boris: llama."
+    },
+    {
+      "task_id": "logic_code_trace",
+      "category": "math_logic",
+      "passed": true,
+      "detail": "ok",
+      "elapsed_ms": 14007.6,
+      "prompt_tokens": 146,
+      "completion_tokens": 739,
+      "finish_reason": "stop",
+      "reasoning_chars": 543,
+      "content": "## Tracing the code\n\n**Step 1: Build the lambdas**\n```python\nfuncs = [lambda x, i=k: x + i for k in range(3)]\n```\nThe list comprehension has its own scope, and crucially `i=k` is a **default argument evaluated at lambda-creation time**. So the three lambdas capture `i = 0`, `i = 1`, `i = 2` respectively (no late-binding bug here).\n\n**Step 2: Call them**\n```python\nbase = [f(10) for f in funcs]\n```\n- `f0(10) = 10 + 0 = 10`\n- `f1(10) = 10 + 1 = 11`\n- `f2(10) = 10 + 2 = 12`\n\n→ `base = [10, 11, 12]`\n\n**Step 3: Aliasing vs. copying**\n```python\nalias = base          # same object as base\ncopy_list = base[:]   # independent shallow copy [10, 11, 12]\nbase[0] = 99          # mutates the shared list\n```\nNow:\n- `base = [99, 11, 12]`\n- `alias = [99, 11, 12]` (same object, sees the change)\n- `copy_list = [10, 11, 12]` (unaffected)\n\n**Step 4: Build `res`**\n```python\nres = [x + 2 for x in copy_list] + [alias[0]]\n```\n- `[x + 2 for x in [10, 11, 12]]` → `[12, 13, 14]`\n- `[alias[0]]` → `[99]`\n- Concatenated → `[12, 13, 14, 99]`\n\nFINAL: [12, 13, 14, 99]",
+      "reasoning_preview": "The lambdas: `lambda x, i=k: x + i` for k in range(3). Default i bound at creation time: k=0,1,2. So f(10) = 10 + k → 10, 11, 12.\n\nbase = [10, 11, 12]. alias = base (same object). copy_list = base[:] = [10,11,12] (new list). base[0] = 99 → "
+    },
+    {
+      "task_id": "extract_ru_spec",
+      "category": "extraction",
+      "passed": true,
+      "detail": "ok",
+      "elapsed_ms": 2743.1,
+      "prompt_tokens": 282,
+      "completion_tokens": 127,
+      "finish_reason": "stop",
+      "reasoning_chars": 110,
+      "content": "```json\n{\n  \"host\": \"127.0.0.1\",\n  \"port\": 8089,\n  \"ctx_size\": 65536,\n  \"kv_type\": \"q8_0\",\n  \"wired_limit_mb\": 40960\n}\n```",
+      "reasoning_preview": "The target production values: host 127.0.0.1, port 8089, ctx_size 65536, kv_type \"q8_0\", wired_limit_mb 40960."
+    },
+    {
+      "task_id": "extract_config_diff",
+      "category": "extraction",
+      "passed": true,
+      "detail": "ok",
+      "elapsed_ms": 6512.7,
+      "prompt_tokens": 268,
+      "completion_tokens": 333,
+      "finish_reason": "stop",
+      "reasoning_chars": 782,
+      "content": "```json\n{\n  \"changed\": [\"cache_type_k\", \"ctx_size\", \"port\", \"threads\"],\n  \"added_in_b\": [\"no_mmproj\"],\n  \"removed_in_b\": [\"verbose\"]\n}\n```",
+      "reasoning_preview": "Let's list keys.\n\nConfig A keys: host, port, ctx_size, flash_attn, cache_type_k, cache_type_v, threads, parallel, offline, verbose (10 keys)\n\nConfig B keys: offline, host, parallel, port, threads, flash_attn, cache_type_k, cache_type_v, ctx"
+    }
+  ]
+}

@@ -28,4 +28,16 @@ git show 7f43a9b
 git diff f7b09f9..c972080 -- internal/core/core.go
 git show c972080:internal/core/tile_shortcuts.go
 git diff f7b09f9..7f43a9b -- internal/core/toolstrip.go
+
+# 4. Независимые проверки из independent-audit.md
+# - gofmt / go vet / go test -race в detached worktree на каждом из 6 коммитов
+for c in 285d272 35fb6c1 7f43a9b 0edb0ba 9f150bb c972080; do
+  git worktree add --detach /tmp/ezh-reg-check "$c"
+  (cd /tmp/ezh-reg-check && go vet ./internal/core/... && go test -race -count=1 ./internal/core/...)
+  git worktree remove --force /tmp/ezh-reg-check
+done
+
+# - Анонимные диффы для слепого судьи (без имён моделей и коммит-месседжей)
+git show f7b09f9:docs/tasks/15-tile-shortcuts.md > /tmp/task-spec.md
+git diff f7b09f9..285d272 > /tmp/candidate-A.diff
 ```

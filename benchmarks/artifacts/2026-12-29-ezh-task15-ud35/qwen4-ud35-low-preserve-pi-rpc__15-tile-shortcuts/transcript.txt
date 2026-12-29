@@ -1,0 +1,1098 @@
+connected to pi --mode rpc --no-session --offline --provider local --model qwen4-35b-a3b
+model: Qwen4 35B A3B (local) (local/qwen4-35b-a3b) · effort: high
+worktree: /Users/comanche_ak/.ezh/state/worktrees/bench-ezh-task15-ud35/exp-ezh-task15-ud35-qwen4-ud35-low-preserve-pi-rpc__15-tile-shortcuts (branch exp/ezh-task15-ud35/qwen4-ud35-low-preserve-pi-rpc__15-tile-shortcuts)
+permissions: auto
+you: Read docs/tasks/15-tile-shortcuts.md and AGENTS.md. First write a concise checklist (5-15 lines: files to edit, exact change, tests) to .plan.md in the worktree root (do not commit .plan.md) and update it as you go. Implement the smallest clean, complete version of task 15 inside this worktree, add unit tests, and run `go test ./...`. Remove .plan.md and commit your changes on this worktree branch when done (never commit or push to `main` or `master`).
+thinking: First, let me read the task file and AGENTS.md.
+tool: read docs/tasks/15-tile-shortcuts.md [running]
+tool: bash ls docs/tasks/ && git status && git branch --show-current [running]
+tool: read completed (11ms)
+tool: bash completed (48ms)
+thinking: Let's explore the codebase to understand the tile structure. I'll take a look at internal/core for the tile logic, Space key bindings, and so on.
+tool: bash ls internal/core/ && grep -rn "panelProject\|panelGit" internal/core --includ... [running]
+tool: bash grep -rn "Space e\|Space g\|\"e\":\|spaceMap\|leaderMap" internal/core intern... [running]
+tool: bash completed (17ms)
+tool: bash completed (31ms)
+tool: bash grep -rn "Space\b\|leader\|spaceMap" internal/vim/*.go | grep -iv "test" | he... [running]
+tool: bash completed (8ms)
+thinking: Where is the "Space e" handling? Probably inside core. Let me search for how Space leader key sequences are handled.
+tool: bash grep -rn "\"Space e\"\|pendingSpace\|spacePending\|Space \|handleSpace" inter... [running]
+tool: bash completed (8ms)
+tool: bash grep -rn "leader" internal/core/*.go | grep -v test | head -30 [running]
+tool: bash completed (11ms)
+tool: read internal/core/project.go [running]
+tool: read completed (1ms)
+thinking: Now, I need to check the tile types and the toggle functions. Tile types: panelTerminal, panelProject, panelDebug, panelGit, panelChat, panelProblems, panelCommit, panelDB. Let me check the tile types and the toggle functions. Also, check the mapping in section 7 of ARCHITECTURE.md and docs/ide.md.
+
+Mapping based on the task: 1 Project, 2 Structure (outline? there's a symbols palette), 3 Problems, 4 Git, 5 Commit, 6 Debug, 7 Tests (unimplemented), 8 Database, 9 Chat/Agents (terminal/agent panel).
+
+Let me check what toggle functions exist: toggleProject, toggleDebugPanel, openProblems, git tile, commit tile, db tile, chat tile, FocusNextTerminal.
+tool: bash grep -rn "func (c \*Core) toggle\|func (c \*Core) open\|FocusNextTerminal\|pa... [running]
+tool: bash grep -rn "Space 1\|Space 2\|tiles\]" docs/ARCHITECTURE.md docs/ide.md 2>/dev/... [running]
+tool: bash completed (8ms)
+tool: bash completed (27ms)
+thinking: There's panelTest too. Let me check the panel types, the toggle function for each tile, and how the tiles are displayed/focused/closed. I'll check around panelState/terminalState in core.go.
+tool: bash grep -n "panelKind\|panelTerminal\|panelProject\|panelTest\|panelDB" internal... [running]
+tool: bash completed (34ms)
+tool: read internal/core/terminal.go [running]
+tool: read completed (1ms)
+thinking: Next, I need to check how the tiles get opened/focused/toggled. Existing toggles: toggleProject (Space e), toggleDebugPanel (Space b), openProblems (Space p), the git tile is via openGitBranchesTile (Space g l), the commit tile is via openCommit? (Space g c), the test tile (panelTest), the db tile (`:tile db`), the chat tile.
+
+Let me check the toggle functions, the behavior of hide/close, and how the "focused" state is determined: c.terminal.id and the panel's id, c.panelVisible.
+tool: bash grep -n "func (c \*Core) toggleProject\|func (c \*Core) panelVisible\|func (c... [running]
+tool: read internal/core/terminal.go [running]
+tool: read completed (1ms)
+tool: bash completed (40ms)
+thinking: Okay, now I understand the structure. The tile IDs are: projectPanelID, debugPanelID, gitPanelID, commitPanelID, problemsPanelID, testPanelID, dbPanelID, chat. The chat/terminal tiles are dynamic.
+
+Plan: Add a `leaderDigit(digit)` handler that toggles/focuses/hides the mapped tile:
+- If the tile isn't open → open it (and focus)
+- If it's open but not focused → focus it
+- If it's open and focused → hide (collapse)
+
+Behavior: "When the tile is hidden, pressing Space <n> opens and focuses it; when it's visible but not focused, it focuses; when it's already focused, it hides/collapses (same as IDEA)."
+
+Mapping per the task: 1 Project, 2 Structure (outline/symbols? The palette exists — there's a `:symbols` palette, not a tile. Hmm, "gracefully skip unimplemented slots." Structure might not be a tile; outline is the symbols palette. Could skip 2, or… the task says "e.g.," so there's discretion. Available tiles: project, debug, git, chat, problems, commit, test, db, terminal. That's 8 component tiles + terminal/chat.
+
+Proposed mapping:
+- 1 Project
+- 2 Problems
+- 3 Git
+- 4 Commit
+- 5 Debug
+- 6 Test
+- 7 Database
+- 8 Chat (if a chat exists), otherwise Terminal? Chat/agent terminal is dynamic. Maybe 9 = terminal (FocusNextTerminal).
+- 9 Chat/Terminal: toggle chat or the agent panel.
+
+The task lists 9 slots: 1 Project, 2 Structure, 3 Problems, 4 Git, 5 Commit, 6 Debug, 7 Tests, 8 Database, 9 Chat/Terminal. Structure isn't a tile; "gracefully skip unimplemented slots" — so skip 2 (or map to something). Keep it minimal and complete: implement 1,3,4,5,6,7,8,9, and skip 2 with a message? Or implement 2 = Structure via the symbols palette? Hmm, the symbols palette is a palette, not a tile. Simplest: skip slot 2 gracefully ("slot 2 is unused"). But acceptance criterion: "Space 1..9 reliably toggles/focuses/hides mapped tool windows." Skipping gracefully is allowed per scope.
+
+Also configurable via `[editor.tiles]`? Scope says "or make slots configurable in [editor.tiles]." Minimal version: skip configurability, hardcode the mapping. But "make it configurable" is an "or" option — I'll go with hardcoding and document it.
+
+Focus detection: `c.terminal.id` is the ID of the focused panel; `c.terminalIndex(id)` and `panelVisible`. Check FocusTerminal and the open check functions (projectOpen, debugOpen, gitOpen, problemsOpen, commitOpen, testOpen, dbOpen).
+
+Hiding when focused: use collapseTerminal(id) — this works for any panel (moves it to the collapsed bar). But does collapsing non-agent tiles make sense? Reopenable by clicking on the chip. The chip's reopen handler — let me check what happens when a chip is clicked (it calls something like reopenCollapsed and asks the server for AgentShow if it's a chat). For component tiles, reopening via chip might not restore the component. Let me check the chip click handler.
+
+Also, the universal `×`/`Ctrl-q a` keeps tiles in the collapsed bar, so component tiles support collapsing. Chip click: around line 900 there was `c.showDBPanel(true)` etc. — that's the reopen logic. Let me look at that area.
+tool: bash grep -n "reopenCollapsed\|collapsedHit\|func (c \*Core) FocusTerminal\|projec... [running]
+tool: bash completed (49ms)
+tool: read internal/core/terminal.go [running]
+tool: read completed (1ms)
+tool: read internal/core/terminal.go [running]
+tool: read completed (2ms)
+thinking: Now I've got a grasp of the whole picture. Let me write a toggle helper:
+
+```go
+// toggleTileSlot opens/focuses/hides the tile assigned to the digit slot.
+func (c *Core) toggleTileSlot(digit int) { ... }
+```
+
+Mapping:
+- 1: project — open: showProjectPanel; check projectOpen
+- 2: structure — not implemented; display info "slot 2 (structure) is not implemented yet"
+- 3: problems — openProblems
+- 4: git — openGitLog("")? tileCommand uses openGitLog for git. Check gitOpen.
+- 5: commit — openCommit("")
+- 6: debug — showDebugPanel(true)
+- 7: test — showTestPanel(true)
+- 8: db — dbOpenTile
+- 9: chat/terminal — if chat exists, toggle chat; if not, FocusNextTerminal? Hmm. Chat tile: c.chat.id. If chat exists: if open (terminalIndex >= 0) and focused → collapseTerminal(chat.id); otherwise if open → FocusTerminal; otherwise agentReq AgentShow. If chat doesn't exist, maybe fall back to FocusNextTerminal to cycle through terminals. Let's do this: if chat exists, toggle chat; otherwise FocusNextTerminal (if there are no terminals, fail with a message).
+
+Wait, the task's mapping is: 1 project, 2 structure, 3 problems, 4 git, 5 commit, 6 debug, 7 tests, 8 database, 9 chat/terminal. Alright, this matches the above.
+
+For toggle behavior when focused: collapseTerminal(id) — for chat, collapseTerminal sets chat.active=false and removes from terminals. Reopening is via chip → reopenCollapsed default → AgentShow. OK.
+
+But note: in the case of project, when the tile is focused and we collapse it — the chip reopens it via reopenCollapsed. Good.
+
+Edge case: the git tile can be a buffer view (gitViewNone?). gitOpen checks terminalIndex(gitPanelID)>=0. Opening: tileCommand uses openGitLog(""). For toggle: if gitOpen → focus or collapse; otherwise openGitLog("").
+
+Hmm, but what about git in editor view? openGitStatus might be an editor view. Let me check gitOpen and openGitLog. Actually `:tile git` opens openGitLog(""). I'll reuse the same thing.
+
+Also commit: openCommit(""). Check commitOpen.
+
+Where to hook the keys: in leaderKey's default case, digits "1".."9" are currently unknown → fail. Add case "1".."9". Cyrillic digits too? No.
+
+Also the palette (Space a action list): add entries with details "Space 1" etc. And help.go: quick reference and :help entries. Let me check the structure of help.go and palette.go.
+tool: read internal/core/help.go [running]
+tool: read internal/core/palette.go [running]
+tool: read completed (1ms)
+tool: read completed (1ms)
+thinking: Next, let's check the toolstrip tooltips (toolstrip.go) — "display the assigned shortcut numbers subtly in the toolstrip tooltips/help." Let me take a look at toolstrip.go.
+tool: read internal/core/toolstrip.go [running]
+tool: read completed (1ms)
+thinking: The toolstrip has toggle logic, but note that it only toggles between open/collapse — it doesn't handle "visible but not focused → focus". The task's Space <n> behavior: hidden → open+focus; visible but not focused → focus; focused → collapse.
+
+Implement a shared helper `toggleTileSlot` in a new file `internal/core/tile_slots.go`:
+
+```go
+// tileSlots maps the Space 1..9 digits to docked tool windows.
+var tileSlots = [10]string{"", "project", "structure", "problems", "git", "commit", "debug", "test", "db", "chat"}
+```
+
+Actually simpler: a function `toggleTileSlot(digit int)` with a switch.
+
+Implementation:
+
+```go
+func (c *Core) toggleTileSlot(digit int) {
+	switch digit {
+	case 1:
+		if c.projectOpen() {
+			c.toggleTileFocus(projectPanelID)
+		} else {
+			c.showProjectPanel()
+		}
+	...
+	}
+}
+```
+
+Here toggleTileFocus(id): if c.terminal.id == id → collapseTerminal(id); otherwise FocusTerminal(id).
+
+Slot 2 (structure): not implemented → `c.info("Space 2: structure view is not implemented yet")` or fail? "Skip unimplemented slots appropriately" — show info.
+
+Slot 9: chat/terminal. Reuse the toolstrip's "agent" logic? The toolstrip's agent case also has terminal fallback and AgentRun. Can we call `c.toggleToolStripItem(toolStripItems[5])`? That's a hack but reuses the logic. Actually cleaner: extract the agent toggle into a method `toggleAgentTile()` and call it from both. Minimal change: keep the toolstrip's switch as is, and for slot 9 do:
+
+```go
+case 9:
+	c.toggleAgentTile()
+```
+
+And refactor the "agent" case into toggleAgentTile.
+
+Hmm, wait — but the toolstrip behavior for agents: visible+focused → collapse; visible not focused → ? The current code collapses if terminalIndex >= 0 regardless of focus. For Space 9 the spec says focus when visible but not focused. The chat case is a bit different: FocusTerminal handles chat snapshot swapping via agentReq AgentShow. Let me write dedicated logic for slot 9:
+
+```go
+case 9:
+	if c.chat.id != "" && !c.chat.closed {
+		if c.terminalIndex(c.chat.id) >= 0 {
+			if c.terminal.id == c.chat.id {
+				c.collapseTerminal(c.chat.id)
+			} else {
+				c.FocusTerminal(c.chat.id)
+			}
+			return
+		}
+		c.agentReq = &AgentRequest{Action: AgentShow, ID: c.chat.id}
+		return
+	}
+	if !c.FocusNextTerminal() {
+		c.agentReq = &AgentRequest{Action: AgentRun}
+	}
+```
+
+Hmm, FocusNextTerminal cycles; maybe better to focus the first panelTerminal. Keep it simple: if no chat, cycle through terminal panels with FocusNextTerminal; if none, start the agent menu? The toolstrip runs AgentRun. For consistency: AgentRun.
+
+Also git: gitOpen checks terminalIndex(gitPanelID)>=0. But the git tile can also show diffs etc. Opening via openGitLog("") matches `:tile git`.
+
+Commit: openCommit("").
+
+Debug: showDebugPanel(true). Test: showTestPanel(true). DB: dbOpenTile(). Problems: openProblems().
+
+Next, hook into leaderKey:
+
+```go
+case "1", "2", ..., "9":
+	c.toggleTileSlot(int(key[0] - '0'))
+```
+
+Note: key is a string. Also update the leader info message (line 480 in core.go): add "· 1-9 tool windows".
+
+Palette: add entries to editorActions? "Find Action" (Space a) uses the actions palette — check how the actions list is built (editorActions variable). Add entries:
+
+```go
+{label: "Tile: Project", command: "tile project", detail: "Space 1"},
+{label: "Tile: Problems", command: "tile problems", detail: "Space 3"},
+{label: "Tile: Git", command: "tile git", detail: "Space 4"},
+{label: "Tile: Commit", command: "tile commit", detail: "Space 5"},
+{label: "Tile: Debug", command: "tile debug", detail: "Space 6"},
+{label: "Tile: Tests", command: "tile test", detail: "Space 7"},
+{label: "Tile: Database", command: "tile db", detail: "Space 8"},
+{label: "Tile: Chat/Agent", command: ...}
+```
+
+Hmm, the command field: how are commands executed? Probably `c.commandLine(...)`. For chat there's no :tile chat that opens without a chat… `:tile chat` fails if there's no chat. Skip the palette entry for chat? Or use the command "tile chat". Let me check how palette commands are executed.
+
+Quick help: add a line `{label: "Space 1..9", detail: "toggle/focus tool windows (project, problems, git, commit, debug, tests, db, chat)"}`.
+
+Help buffer: add a section. Look at the help text around line 223. Also the keymap: does Space work in both vim and select? Leader handling is in core (markdown.go has its own copy for markdown mode). The leader message at core.go:480 and the leaderKey dispatch — where does the digit key come from? Keys are normalized strings; digits arrive as "1".."9".
+
+Wait — also check the markdown preview leader (markdown.go:118) — that's for markdown mode, so skip.
+
+Also `docs/ARCHITECTURE.md` and `docs/ide.md` need updating. And the progress log in the task file + the tracker in docs/tasks/README.md.
+
+Tests: unit tests in internal/core, e.g. tile_slots_test.go:
+- Space 1 opens the project tile (hidden → open+focused)
+- Press again → collapses (hidden)
+- With another tile focused, Space 1 → focuses the project
+- Works via leaderKey? The test drives keys through core. Let me look at existing tests, e.g. project_test.go, to see how keys are injected.
+tool: read internal/core/project_test.go [running]
+tool: bash grep -n "editorActions\|func (c \*Core) openActions\|runPaletteCommand\|execu... [running]
+tool: read completed (4ms)
+tool: bash completed (20ms)
+thinking: Good. The test uses the `keys(c, " e")` helper. So `keys(c, " 1")` should trigger the leader digit.
+
+Next, let me check how palette actions are executed (the command string) — for the palette entry, the command "tile db" exists. I'll add an entry with a command like "tile project" and details "Space 1". But wait — the task says "update the Find Action (Space a) entry with the same shortcut." So I'll add an entry with a detail showing the Space digit. The existing "Toggle Project" has details "Space e" — I can update the details to "Space e · Space 1". The simplest is to add a new entry "Tool Window: ..." with a command "tile X" and details "Space n".
+
+Let me check how the action command is executed — probably via c.commandLine or something. I'll check the palette execution part.
+tool: bash grep -n "func (c \*Core) runAction\|func (c \*Core) activateAction\|command" ... [running]
+tool: bash completed (15ms)
+thinking: Alright, let's check section 7 of ARCHITECTURE.md that was mentioned, along with the structure of ide.md, and also the tracker in docs/tasks/README.md. First I'll write the plan, then implement it.
+
+Let me check where the leader info message is, and also the help text section (around line 223 of help.go).
+agent: Now let me look at the help text sections and docs to update:
+tool: read internal/core/help.go [running]
+tool: bash grep -n "Space e\|tool window\|тайл" docs/ide.md | head -20; grep -n "15"... [running]
+tool: read completed (1ms)
+tool: bash completed (8ms)
+thinking: Also, I'll check whether there's a "Tool windows" section in ide.md. Let me search for the "tile" section in ide.md.
+tool: bash grep -n "^#\|tile\|Tile" docs/ide.md | head -40 [running]
+tool: bash completed (6ms)
+thinking: ide.md is short. Let me read the whole thing (at least the beginning part).
+tool: read docs/ide.md [running]
+tool: read completed (1ms)
+thinking: Next, I'll check section 7 of ARCHITECTURE.md (the part that mentions Space 1..9) and the M11 line that needs to be updated. I'll also check the `[editor.tiles]` configuration. Let's take a look at the relevant part around line 255 of ARCHITECTURE.md (already confirmed). I'll update that sentence.
+
+Alright, let me write the plan file and implement it.
+
+Files to edit:
+1. `internal/core/tile_slots.go` (new): slot mapping + `toggleTileSlot(digit)`.
+2. `internal/core/project.go`: add number cases to leaderKey.
+3. `internal/core/core.go`: update the leader info message (line 480).
+4. `internal/core/palette.go`: add Find Action entry with Space numbers.
+5. `internal/core/help.go`: quick help entry + help buffer text.
+6. `docs/ARCHITECTURE.md`: update the mention of Space 1..9.
+7. `docs/ide.md`: document the shortcuts.
+8. `docs/tasks/15-tile-shortcuts.md` + `docs/tasks/README.md`: status/progress.
+9. `internal/core/tile_slots_test.go` (new): tests.
+
+Check whether gitOpen, problemsOpen, commitOpen, testOpen exist — yes, they're used in tileCommand. projectFocused etc. also exist.
+
+Slot 9 chat/terminal: implement toggleChatOrTerminal. Reuse the toolstrip agent logic? Write it like this:
+
+```go
+case 9:
+	c.toggleAgentTile()
+```
+
+And refactor the "agent" case of toggleToolStripItem to call toggleAgentTile? The toolstrip agent case: chat visible → collapse (regardless of focus). Hmm, actually the toolstrip's behavior when chat is visible but not focused: collapse. But per the task spec, Space <n> focuses if visible and not focused. For slot 9, I'll implement the spec's behavior separately:
+
+```go
+case 9:
+	if c.chat.id != "" {
+		if idx := c.terminalIndex(c.chat.id); idx >= 0 {
+			if c.terminal.id == c.chat.id {
+				c.collapseTerminal(c.chat.id)
+			} else {
+				c.FocusTerminal(c.chat.id)
+			}
+			return
+		}
+		c.agentReq = &AgentRequest{Action: AgentShow, ID: c.chat.id}
+		return
+	}
+	if !c.FocusNextTerminal() {
+		c.info("no agent panels; :agent run starts one")
+	}
+```
+
+Hmm, FocusNextTerminal cycles through all terminals including components. For slot 9 "Chat/Terminal", it might be better to focus the first panelTerminal. If there's no terminal panel, fall back to FocusNextTerminal? Keep it simple: focus the first panelTerminal; if none, info message.
+
+Actually, wait — collapsed chat: if chat is collapsed (terminalIndex < 0), AgentShow reopens it. Good.
+
+Generic helper:
+
+```go
+func (c *Core) toggleTileSlot(digit int) {
+	switch digit {
+	case 1:
+		c.toggleComponentTile(projectPanelID, c.projectOpen, c.showProjectPanel)
+	...
+	}
+}
+```
+
+Simpler with explicit code:
+
+```go
+// toggleTileSlot implements Space 1..9: open+focus a hidden tile, focus a
+// visible one, or collapse the focused one.
+func (c *Core) toggleTileSlot(digit int) {
+	var id string
+	var open func() bool
+	var show func()
+	switch digit {
+	case 1: id, open, show = projectPanelID, c.projectOpen, c.showProjectPanel
+	case 3: id, open, show = problemsPanelID, c.problemsOpen, c.openProblems
+	case 4: id, open, show = gitPanelID, c.gitOpen, func() { c.openGitLog("") }
+	case 5: id, open, show = commitPanelID, c.commitOpen, func() { c.openCommit("") }
+	case 6: id, open, show = debugPanelID, c.debugOpen, func() { c.showDebugPanel(true) }
+	case 7: id, open, show = testPanelID, c.testOpen, func() { c.showTestPanel(true) }
+	case 8: id, open, show = dbPanelID, c.dbOpen, c.dbOpenTile
+	case 2:
+		c.info("Space 2: structure view is not implemented yet")
+		return
+	case 9:
+		c.toggleAgentTile()
+		return
+	}
+	if open() {
+		if c.terminal.id == id {
+			c.collapseTerminal(id)
+		} else {
+			c.FocusTerminal(id)
+		}
+		return
+	}
+	show()
+}
+```
+
+Check the signatures: projectOpen() bool, showProjectPanel() — confirm. openProblems, showDebugPanel(bool), showTestPanel(bool), dbOpenTile, openGitLog(string), openCommit(string). Also check whether projectFocused etc. exist. Let me verify the signatures.
+
+Also, the leader message at core.go:480 — add "1-9 tool windows".
+
+Also, what about the markdown.go leader? That's markdown-specific, so skip.
+
+Also, check whether there's another leaderKey-like dispatch in `internal/server`? No, the leader is core.
+
+Also, the vim keymap: are number keys passed through as-is? In normal mode, digits are… the leader handling is at core.go:407 before vim processing. keys(c, " 1") — the keys helper sends " " then "1". No problem.
+
+Check the `keys` helper and Message(). Also check the test for the git tile: opening git requires a git repo? openGitLog("") — gitOpen checks terminalIndex(gitPanelID)>=0. Opening the git tile without a repo might fail. In the test, I'll use project and problems (problems works without LSP?), and debug/test/db tiles which are pure UI. Let me check showTestPanel, showDebugPanel, dbOpenTile — dbOpenTile might need a connection? Let me check quickly.
+agent: Now let me check the signatures of the show/open functions and the db/test/debug panel openers:
+tool: bash grep -n "func (c \*Core) projectOpen\|func (c \*Core) showProjectPanel\|func ... [running]
+tool: bash completed (72ms)
+thinking: Also, `openGitLog` exists (git_ui.go:639). `dbOpenTile` is at db.go:275.
+
+Next, I'll write the plan and implement it. First, let me check .plan.md.
+agent: Now I have the full picture. Writing the plan:
+tool: write .plan.md [running]
+tool: write completed (1ms)
+thinking: Next, I'll check the chat struct and the AgentRequest action for slot 9. Let me check the fields of c.chat (id, closed, active) — confirmed in toolstrip. Also, I'll check the behavior of dbOpenTile when no connection is configured (it might display an error). For testing, I'll focus on project/problems/debug/test/db tiles.
+
+Let me check dbOpenTile:
+tool: read internal/core/db.go [running]
+tool: read completed (3ms)
+thinking: Alright. Now let's implement it. I'll create internal/core/tile_slots.go.
+agent: Now implementing. First the new file:
+tool: write internal/core/tile_slots.go [running]
+tool: write completed
+thinking: Wait — panelVisible takes an index. terminalIndex(p.id) is valid. But `c.panelVisible(c.terminalIndex(p.id))` — if index is >=0, it's fine. Actually, panels in c.terminals are visible unless tabbed and inactive? Let me check panelVisible:
+
+agent_tabs.go:66. Let me check it. Also, the AgentShow action name — check the constant. In toolstrip, `c.agentReq = &AgentRequest{Action: AgentShow, ID: c.chat.id}` was used. Good.
+tool: read internal/core/agent_tabs.go [running]
+tool: read completed (3ms)
+thinking: panelVisible will panic if index is -1. My loop uses terminalIndex(p.id), but since p comes from c.terminals, it's always >= 0. No problem.
+
+Next, I'll integrate it into leaderKey in project.go, and also into the info message in core.go.
+agent: Now hook the leader key and update the leader hint:
+tool: edit internal/core/project.go [running]
+tool: edit internal/core/core.go [running]
+tool: edit completed (5ms)
+tool: edit completed (5ms)
+thinking: Wait — does the leader key handling pass through the vim keymap first? Let me check the context around line 407 of core.go to see whether the digit "1" gets consumed by vim before reaching leaderKey. Line 407: `if c.leader { c.leader = false; c.leaderKey(k) }` — this comes before vim processing, so the digit reaches leaderKey. Good.
+
+But also: does the key arrive as "1"? The keys(c, " 1") helper probably sends each character. No problem.
+
+Next, update palette.go — add a Find Action entry. Insert it after "Toggle Project":
+
+```go
+{label: "Tool Window: Project", command: "tile project", detail: "Space 1"},
+{label: "Tool Window: Problems", command: "tile problems", detail: "Space 3"},
+{label: "Tool Window: Git", command: "tile git", detail: "Space 4"},
+{label: "Tool Window: Commit", command: "tile commit", detail: "Space 5"},
+{label: "Tool Window: Debug", command: "tile debug", detail: "Space 6"},
+{label: "Tool Window: Tests", command: "tile test", detail: "Space 7"},
+{label: "Tool Window: Database", command: "tile db", detail: "Space 8"},
+```
+
+Hmm, but the existing "Toggle Project" has detail "Space e" — maybe I should update it to "Space e · Space 1". And for the chat tile there's no command; skip the palette entry for 9? The task says "update the Find Action (Space a) entry with the same shortcut". Add entries for tiles that have :tile commands, and update the detail of Toggle Project. For chat, there's no : command that opens the chat tile… actually `:tile chat` does exist (fails if there's no chat). Could add "Tool Window: Agent Chat" with command "tile chat", detail "Space 9". If there's no chat it fails with a message — acceptable.
+
+Also, quick help: add the following line:
+`{label: "Space 1..9", detail: "toggle/focus tool windows: project, problems, git, commit, debug, tests, db, chat"}`
+
+Wait, the mapping is: 1 project, 3 problems, 4 git, 5 commit, 6 debug, 7 tests, 8 db, 9 chat.
+
+Help buffer: add to the "Project and tabs" section? Better to add a dedicated block. Add the following line after "Space a" in the Project and tabs section:
+
+```
+  Space 1..9         toggle/focus tool windows: 1 project · 3 problems ·
+                     4 git · 5 commit · 6 debug · 7 tests · 8 database · 9 chat
+```
+
+Also, is there a tool windows section in the help buffer? Let me search for ":tile" in help.go.
+agent: Now update palette and help:
+tool: bash grep -n "tile\|Tool window\|tool window" internal/core/help.go | head [running]
+tool: bash completed (14ms)
+thinking: Let's check around lines 270-290 of the Agents section of the help buffer (the part that mentions :agent tile) and decide where to add the Space 1..9 documentation. Also, let's check the "Project and tabs" section (around line 223). Let's add a dedicated "Tool windows" section. Let me read lines 255-300.
+tool: read internal/core/help.go [running]
+tool: read completed (1ms)
+thinking: Add a "Tool Windows" section to the help buffer. Where? Probably right after "Project and tabs" makes sense. Add it after the "Project and tabs" section (before "## Markdown"). Also, add a quickHelp entry after the "Space e" line.
+
+Alright, let's make the edits to help.go and palette.go.
+tool: edit internal/core/help.go [running]
+tool: edit internal/core/palette.go [running]
+tool: edit completed (4ms)
+tool: edit completed (4ms)
+thinking: Wait — the palette's "Toggle Project" command is "project" — how does the palette execute commands? Probably via c.commandLine(cmd) or something similar. "tile problems" should work as a : command. Let me check how the action command is executed.
+tool: bash grep -n "activate\|commandLine\|runCommand" internal/core/palette.go | head; ... [running]
+tool: bash completed (7ms)
+thinking: No problem — the palette's items are just labels/details, and the commands are probably executed via commandLine elsewhere. The existing entry "Database: Show Tile" uses the command "tile db", so "tile problems" etc. follow the same pattern.
+
+Next up is the test. Let me check the newCore and keys helpers in core_test.go.
+agent: Now the tests. Let me check the test helpers:
+tool: read internal/core/core_test.go [running]
+tool: read completed (3ms)
+thinking: Note: newCore resizes to 40x10 — small. The tile might still open. Also, `keys(c, " 1")` — vim.Keys(" 1") returns " " and "1". The leader is set after " ". Then "1" → toggleTileSlot(1).
+
+Test cases:
+1. Space 1: hidden → open + focus; press again (focused) → collapse; then Space 1 again → re-open (via showProjectPanel).
+2. Visible but not focused: open project, focus another tile (e.g., Space 6 debug), then Space 1 → project gets focused (still open).
+3. Space 2 → info message, nothing opens.
+4. Space 7 test tile, Space 8 db tile, Space 6 debug — quick toggle check.
+5. Chat slot: no chat, no terminal → info message. Might skip the complex chat test; test that Space 9 with no panels shows info.
+
+Also verify that collapse puts it into c.collapsed.
+
+Note: after collapse, c.terminal.id == "". Space 1 again → showProjectPanel. Good.
+
+For the "focus when not focused" test: open project (focused), open debug with Space 6 (focused), then Space 1 → project should be focused and open, debug should still be open.
+
+Does openProblems work without LSP? openProblems probably displays a panel with empty diagnostics. No problem.
+
+Git tile: openGitLog("") without a git repo — might fail. In newCore, the temp dir is not a git repo. Actually, the project_test's TestProjectGitStatusColors uses SetGitRepo. Skip git in tests, or set up a repo. Keep tests to project/problems/debug/test/db.
+
+Also verify that `c.Message()` exists (used in project_test). Yes.
+
+Write the test file.
+tool: write internal/core/tile_slots_test.go [running]
+tool: write completed (1ms)
+thinking: Wait — in TestTileSlotCoversOtherComponents, after collapsing the tile, c.terminal.id becomes "" — good. But for the next slot, the previous tile is collapsed, not open. That's fine.
+
+However, note: `slot.digit` is something like " 3" — keys(c, " 3") sends " " and then "3". But wait: after the tile is focused, does the key " " go to the tile's key handler (componentKey) rather than the leader? When the tile is focused, c.terminal.id is set, and keys are sent to the component. So `keys(c, " 3")` while the problems tile is focused... but in my loop, I collapse with the same digit while focused. After collapsing, focus returns to the editor (terminal.id=""), so the next digit works.
+
+But wait — in TestTileSlotFocusesVisibleUnfocusedTile: after `keys(c, " 6")`, debug is focused. Then `keys(c, " 1")` — the key " " goes to the debug tile's key handler! Does debugKey handle " "? It might do something else (or nothing). Hmm. This is a problem: while the tile is focused, " " doesn't trigger the leader.
+
+How do existing tests handle this? TestProjectTreeOpensFilesAndDirectories: "from the editor, Space e focuses the tile again" — before that, projectActivate() returns focus to the editor. In other words, to trigger the leader, the editor must have focus.
+
+So in the focus test, I need FocusEditor() in between. Let me restructure:
+
+- keys(c, " 1") → project opens + gets focused
+- c.FocusEditor()
+- keys(c, " 6") → debug opens + gets focused
+- c.FocusEditor()
+- keys(c, " 1") → project gets focused (visible, not focused)
+- Then keys(c, " 1") while project is focused → collapse. But while project is focused, the key " " goes to projectKey... does projectKey(" ") do anything? It might do nothing, but then "1" would also go to projectKey. Hmm — while the tile is focused, the leader is unavailable.
+
+Wait — is that really true? Let me check the Key dispatch in core.go: is there a check like `if c.terminal.id != "" { componentKey }`? Let me check how keys are routed, and whether Ctrl-q etc. work. There might be a prefix. Let me look around lines 380–480 of core.go.
+agent: Wait — while a tile is focused, keys go to the component, so the leader may not fire. Let me check the key dispatch:
+tool: read internal/core/core.go [running]
+tool: read completed (3ms)
+thinking: Confirmed: when a component tile is focused (`c.terminal.id != "" && kind != panelTerminal`), keys are sent to componentKey — the leader doesn't fire. So "when already focused, hide it" can't be triggered via Space while the tile is focused... unless componentKey returns false for unhandled keys? No — it just returns (consumes it).
+
+Hmm. But the acceptance criteria say "when already focused, hide/collapse (similar to IDEA)." In IDEA, tool window bars work from anywhere. Here, how do users collapse a focused component tile? Via the × button or Ctrl-q a (universal tile action). Wait — Ctrl-q is handled after the componentKey check... let me check: `if c.terminal.id != "" && c.terminal.kind != panelTerminal { c.componentKey(k); return }` comes before the Ctrl-q handling. So how does Ctrl-q a work inside a component? Maybe componentKey handles Ctrl-q internally, or maybe the tool strip's × handles it.
+
+Hmm, wait, let me actually double-check: AGENTS.md says "universal tile actions (F10, Ctrl-q a/i/f/x, Ctrl+right-click, ×, collapsed chips) apply to all kinds." F10 is handled before the componentKey check (in the first block I can see F5, F9, etc.). So F10 returns focus to the editor while keeping it visible. Ctrl-q a is... maybe handled inside componentKey? Let me check how Ctrl-q is handled in the component key handler. Actually, the detachPrefix check comes after componentKey. Let me grep for "C-q" in the component handler.
+tool: bash grep -rn "C-q\|detachPrefix" internal/core/project.go internal/core/debug_ui.... [running]
+tool: bash completed (9ms)
+thinking: In other words, component tiles consume all keys. The leader can't be triggered while a component tile is focused. Therefore, the "already focused → collapse" transition via Space can only happen if the tile is focused... hmm.
+
+Wait — but maybe that's exactly what the task is asking for: "if the tile is hidden, Space <n> opens and focuses it; if it's visible but not focused, it focuses it; if it's already focused, it hides/collapses it." For the focused case to work via Space, Space needs to reach leaderKey even when the component tile is focused. Options:
+
+1. Handle the leader space before componentKey when a component tile is focused? This changes the behavior of all tiles (Space inside the project tile might be used by the component — e.g., chat input uses space for typing!). No good — chat/terminal needs space for input. Component tiles: project uses Enter/q, git tile uses keys... Space might be used by some component (e.g., does the problems tile use space? commit tile: "Space/checkbox toggles files" — from the help: "commit window: Space/checkbox toggles files"). So we can't hijack Space globally inside components.
+
+2. Alternative: while a component tile is focused, the user can press F10 (return to editor, tile remains visible), then Space n to... that would focus it. Then Space n again — still focused — collapses. But the focused→collapse step requires Space while focused, which doesn't reach the leader.
+
+Hmm, wait — maybe I should check TerminalKey (the path for server/api.go used when a tile is focused)... no, that's not it.
+
+Let me reconsider: maybe the intended UX is: Space n while the tile is visible but not focused → focus; Space n again (now focused, but... keys go to the tile). Hmm.
+
+Actually wait — maybe the componentKey handler returns and falls through for unhandled keys? Let me check one: projectKey.
+tool: bash grep -n "func (c \*Core) projectKey" internal/core/project.go && sed -n "$(gr... [running]
+tool: bash completed (15ms)
+thinking: projectKey doesn't consume unknown keys — but the dispatch in core.go unconditionally returns after componentKey. So Space inside the project tile does nothing.
+
+Design decision: to make "focused → collapse" work via Space, we could also handle digit keys in componentKey... no, that's not right.
+
+A simpler alternative interpretation that matches IDEA's behavior and the existing architecture: the three states are reachable because:
+- Hidden → Space n opens and focuses.
+- Visible, editor focused → Space n focuses the tile.
+- Visible and focused → Space n... can't reach the leader.
+
+Hmm, but wait: maybe we can make it reach: in the Key dispatch, if a component tile is focused and k == " " — no, that's not right.
+
+Option: handle the leader prefix before componentKey, but only for the space key when a component (non-terminal, non-chat) tile is focused? Space is used in the commit tile (checkbox toggle) and probably in the chat input. Chat is panelChat (a component!) — the chat tile receives input text containing spaces. So we can't globally hijack Space inside components.
+
+But maybe we can hijack it per-component: add digit handling? No — digits are text in the commit message input... the commit tile has an input.
+
+Alternative pragmatic approach: treat "focused → collapse" as something that happens when the tile is focused and the user presses Space n — implement by checking inside componentKey? Too invasive.
+
+Hmm, let me re-read the task: "If the tile is hidden, pressing Space <n> opens and focuses it; if it's visible but not focused, it focuses it; if it's already focused, it hides/collapses it (same as IDEA)."
+
+In IDEA, the tool window has focus and you press the shortcut again → it hides. Here, the closest equivalent given the key routing is: when the tile is focused, Space goes to the component. But maybe we can add leader digit handling inside componentKey for tiles where Space isn't used as input... actually, a cleaner approach: in Key(), before componentKey, if the focused component is not panelChat and k == " ", set the leader? The commit tile uses Space to toggle checkboxes. The git tile? Let me check gitTileKey, problemsKey, testKey, dbTileKey for space usage.
+
+Actually, a simpler and safer way: leave the routing as-is. The focused → collapse transition is still reachable: while a tile is focused, the user... hmm, no, they can't.
+
+Wait — actually, let me reconsider. Maybe I'm wrong that componentKey consumes everything. In the Key dispatch: `if c.terminal.id != "" && c.terminal.kind != panelTerminal { c.componentKey(k); return }`. Yes, it consumes.
+
+Let me look at how the tool strip handles this: clicking an icon toggles open/collapse (toggleToolStripItem: open → collapse, otherwise → show). The tool strip click works regardless of focus. So the "focused → collapse" behavior exists via clicking the strip icon.
+
+For Space digits, to fully meet the spec, we could route the leader space key even when a component tile is focused, but... risky.
+
+Alternative: handle digits in componentKey? No.
+
+Hmm, actually — how about this: in Key(), when a component tile (non-terminal, non-chat) is focused and k == " ", treat it as the leader prefix anyway? Components that use Space: commit tile (checkbox toggle). Let me check the use of " " in commitKey, and also check gitTileKey/problemsKey/testKey/dbTileKey/debugKey/projectKey.
+tool: bash for f in "func (c \*Core) commitKey" "func (c \*Core) gitTileKey" "func (c \*... [running]
+tool: bash completed (75ms)
+thinking: Only commitKey uses " " (line 1471, checkbox toggle). Therefore, for component tiles other than commit and chat, Space is unused.
+
+Design: In the Key dispatch, when a component tile is focused and k == " " and the focused kind is not panelChat or panelCommit, set the leader. Hmm, but this adds special cases. A cleaner alternative approach: handle it inside componentKey? No — the leader state is in core.
+
+Actually, the simplest and most consistent approach is: in Key(), before componentKey dispatch, when the focused panel is a component (not panelTerminal, not panelChat, not panelCommit), intercept " " → leader = true. And for panelCommit, Space remains as checkbox toggle (documented). Hmm, but then the "focused → collapse" acceptance criterion fails for the commit tile.
+
+Wait, actually let me reconsider — maybe a simpler way: always intercept Space → leader when a component tile is focused, and let the commit tile lose its Space checkbox toggle? No, that would be a behavior regression.
+
+Hmm, what does the acceptance criterion literally require? "Space 1..9 reliably toggles/focuses/hides the mapped tool windows" and "tests cover the hidden → focused → hidden transition". The hidden → focused → hidden transition: hidden → Space 1 (opens + focuses) → ... to get back to hidden, Space 1 is needed again. If Space doesn't reach the leader while focused, this test would require F10/click in between.
+
+I think the correct call is this: intercept Space as the leader when a component tile is focused. Except when the component uses Space as input (chat input, commit checkbox). For commit, hmm.
+
+Actually wait — let me check what Space does in the commit tile, and whether digits are used there. Actually, let me look at how the commit tile handles keys — maybe there's an input mode. If the commit tile has a text input for the commit message, digits are typed as text. But Space → leader would break the checkbox toggle.
+
+Decision: intercept " " → leader when the focused component's kind is one of {panelProject, panelDebug, panelGit, panelProblems, panelTest, panelDB} (no Space usage). For panelChat and panelCommit, Space keeps its component behavior (chat input needs it, commit uses it for checkboxes). Document in help: "Space 1..9 works from the editor or from any tool window (except the chat and commit tiles, where Space has a component meaning)".
+
+Hmm, this is getting complicated. A simpler alternative: don't intercept at all. Then "focused → hide" is unreachable via Space, violating the spec.
+
+Or: intercept Space → leader for all component kinds except panelChat (chat definitely needs Space for input). For the commit tile, Space toggles the checkbox — hijacking would be a regression.
+
+Let me check commitKey more carefully — line 1471 case " ": what's the context?
+tool: read internal/core/git_ui.go [running]
+tool: read completed (1ms)
+compact: started (threshold)
+compact: done (49,277 -> 27,534 tokens)
+thinking: The commit tile uses Space for toggling checkboxes and input. Therefore, Space must not be hijacked there.
+
+Plan: Inside Key(), when a component tile is focused and k == " ", only set the leader if the focused kind is not panelChat and not panelCommit. Then the digit reaches leaderKey (leader state persists — the next key gets dispatched… wait, but the next key also goes through componentKey first! The leader check is after componentKey in dispatch. So while the project tile is focused, "1" goes to projectKey (ignored) and never reaches leaderKey.
+
+Therefore, intercepting Space is not enough — the digit also needs to bypass componentKey. That is: while a component tile (other than chat/commit) is focused, if c.leader is set, digits 1–9 should be routed to toggleTileSlot before componentKey.
+
+Implementation in Key():
+
+```go
+if c.terminal.id != "" && c.terminal.kind != panelTerminal {
+	if c.leader && k >= "1" && k <= "9" && c.tileSlotKindAllowed() {
+		c.leader = false
+		c.toggleTileSlot(int(k[0] - '0'))
+		return
+	}
+	c.componentKey(k)
+	return
+}
+```
+
+Hmm, wait, but there's an ordering issue: the leader is set by the " " interception, which also happens before componentKey. Let me restructure:
+
+```go
+if c.terminal.id != "" && c.terminal.kind != panelTerminal {
+	// Space 1..9 also work while a tool window is focused (IDEA-style
+	// toggle); the chat and commit tiles keep Space for their own input.
+	if k == " " && c.tileSpaceLeader() {
+		c.leader = true
+		c.info("leader: 1-9 tool windows")
+		return
+	}
+	if c.leader {
+		c.leader = false
+		if len(k) == 1 && k[0] >= '1' && k[0] <= '9' {
+			c.toggleTileSlot(int(k[0] - '0'))
+		} else {
+			c.fail("unknown leader key " + k)
+		}
+		return
+	}
+	c.componentKey(k)
+	return
+}
+```
+
+Hmm, wait, but where is the component dispatch relative to the existing leader check? The component dispatch is at around line 360, before the `c.leader` check at around line 407. Also, note there are two dispatch blocks (the first block handles debug keys F5–F11, then inCmd/palette/component… then a second inCmd/palette check — looks duplicated, but whatever).
+
+Actually, wait — a simpler alternative: don't intercept anything, and instead accept that focused→collapse requires the tile to be unfocused… no, the spec explicitly requires it, and the tests require hidden→focused→hidden.
+
+Hmm, wait a moment. Let me reconsider: maybe it's simpler to have toggleTileSlot handle it and route digits in componentKey? No — routing in Key is cleaner.
+
+Which component kinds allow Space→leader? Ones that don't use Space: project, debug, git, problems, test, db. Ones that do: chat (input), commit (toggle/input), markdown preview (handled separately earlier — the markdownPreviewKey check is before? let me check the order: component dispatch is before markdownPreview. panelMarkdown — is that a terminalState? markdown.go has its own leader handling at lines 113–126, so the markdown tile already handles leader digits? Let me look at markdown.go:100–130.
+tool: read internal/core/markdown.go [running]
+tool: read completed (1ms)
+thinking: The markdown preview already routes leader keys via leaderKey — so Space 1..9 already works there through my leaderKey changes.
+
+Next, implement component-level leader routing. Modify the dispatch in core.go:
+
+```go
+	if c.terminal.id != "" && c.terminal.kind != panelTerminal {
+		c.componentKey(k)
+		return
+	}
+```
+
+Replace this with:
+
+```go
+	if c.terminal.id != "" && c.terminal.kind != panelTerminal {
+		if c.toolSlotLeader && ... 
+	}
+```
+
+Let me try writing it:
+
+```go
+	if c.terminal.id != "" && c.terminal.kind != panelTerminal {
+		if c.leader && len(k) == 1 && k[0] >= '1' && k[0] <= '9' {
+			c.leader = false
+			c.toggleTileSlot(int(k[0] - '0'))
+			return
+		}
+		if c.leader {
+			c.leader = false
+			c.fail("unknown leader key " + k)
+			return
+		}
+		if k == " " && c.tileSpaceIsLeader() {
+			c.leader = true
+			c.info("leader: 1-9 toggle/focus tool windows")
+			return
+		}
+		c.componentKey(k)
+		return
+	}
+```
+
+tileSpaceIsLeader: false for panelChat and panelCommit (Space is used for input/checkboxes). What about panelMarkdown? The markdown preview isn't a terminalState component (markdownPreview bool) — it's handled separately. OK.
+
+Hmm, wait, there's a subtle point: the chat tile — when the chat input has focus... chatKey handles keys. Space must be input. The commit tile uses Space. Everything else is fine.
+
+Also, the first dispatch block (before inCmd) — the component dispatch appears only once (around line 360). There's also a duplicated inCmd/palette check afterward, but that's irrelevant.
+
+Also, the markdown leader message is different. No problem.
+
+Next, update the tests: TestTileSlotTogglesProject — hidden → Space 1 (editor has focus) → open+focused → Space 1 again (now tile is focused, new routing) → collapse. This works with the new routing! And TestTileSlotFocusesVisibleUnfocusedTile: project focused → FocusEditor? No wait: project focused → Space 6 → debug focused (leader routing inside project tile: "6" digit → toggleTileSlot(6) → debug opens+focuses). Then Space 1 → project focuses. Then Space 1 → collapse.
+
+But note: after collapse, terminal.id == "" → editor focus. Good.
+
+TestTileSlotCoversOtherComponents: each digit toggles open→collapse. After opening, the tile is focused; the second Space <digit> is routed via the new component leader path.
+
+Also, the info message on leader: the generic one at core.go:480 mentions everything; the component-level one only mentions 1-9. No problem.
+
+Edge case: `c.fail("unknown leader key " + k)` — in component tiles, other leader keys like "e" would fail. Should we support full leaderKey there instead? For example: Space e inside the project tile → leaderKey("e") → toggleProject — that would also be nice, but keys like "e" might conflict... no, leader is an explicit prefix, so routing all leader keys to leaderKey inside components is safe and consistent (markdown does exactly that). But chat/commit intercept Space first, so the leader never gets set there. So for other components, we can route all keys through leaderKey just like markdown:
+
+```go
+	if c.leader {
+		c.leader = false
+		c.leaderKey(k)
+		return
+	}
+```
+
+This gives full leader functionality inside project/debug/git/problems/test/db tiles. Good, and simpler.
+
+Alright, let's edit core.go.
+agent: The markdown preview already routes leader keys through `leaderKey`. Next, we need the same treatment for component tiles (since the component dispatch happens before the leader check, Space + digit never reaches `leaderKey`). Space is used for input in chat tiles and for checkbox toggling in commit tiles, so those are excluded:
+tool: edit internal/core/core.go [running]
+tool: edit completed (3ms)
+thinking: Wait a sec — the markdown preview check comes after the component check in dispatch. But panelMarkdown isn't a terminalState. OK.
+
+Also, there's a possibility that `c.markdownPreview` tiles exist... no problem.
+
+Alright, let's build and test.
+tool: bash cd /Users/comanche_ak/.ezh/state/worktrees/bench-ezh-task15-ud35/exp-ezh-task... [running]
+tool: bash completed (4.2s)
+thinking: Tests pass. gofmt is flagging two new files (probably alignment issues in my switch struct assignments). Run gofmt -w.
+tool: bash gofmt -w internal/core/tile_slots.go internal/core/tile_slots_test.go && gofm... [running]
+tool: bash completed (957ms)
+thinking: All passing. Next, update the docs: ARCHITECTURE.md (the mention of Space 1..9 in section 7, and possibly the M11 section), ide.md, task files, README tracker.
+
+Around line 255 of ARCHITECTURE.md: "The plan also includes collapsing tool windows with `Space 1..9`." → Update to reflect that this is already implemented. Also, the M11 section at line 585 mentions tool windows; add a mention of the Space digit keys. Let me check the exact text.
+agent: All tests pass. Now update the docs:
+tool: bash grep -n "Space 1..9\| collapsing" docs/ARCHITECTURE.md; sed -n '585,600p' doc... [running]
+tool: bash completed (10ms)
+thinking: Update ARCHITECTURE.md:
+1. Line 255: Change "В следующих этапах общие tool windows будут сворачиваться (`Space 1..9`)" (In the next stages, the common tool windows will be collapsed (`Space 1..9`)) → to a description that it has been implemented.
+2. Line in M11: Add ✅ Space 1..9.
+
+Edit contents:
+tool: edit docs/ARCHITECTURE.md [running]
+tool: edit docs/ide.md [running]
+tool: edit completed (3ms)
+tool: edit completed (3ms)
+thinking: Also, the M3 section of AGENTS.md mentions tool windows — AGENTS.md is project context, but should it be updated? AGENTS.md says "when decisions change, update the docs within the same change" — ARCHITECTURE.md is the trusted source of truth, and that's already been updated. The IDE shell line in AGENTS.md has a list of `:tile` commands. Adding a mention of Space 1..9 there would keep things consistent. Let's add a short mention.
+
+Also, update the task file and README tracker. Then run the full tests.
+agent: Update AGENTS.md tool-window line and the task tracker:
+tool: edit AGENTS.md [running]
+tool: read docs/tasks/15-tile-shortcuts.md [running]
+tool: read completed (3ms)
+tool: edit completed (3ms)
+thinking: The task says "display the assigned shortcut numbers subtly in the tool strip tooltips/help." Tool strip tooltips — are there tooltips? Let me check the tooltips in toolstrip.go. Also, regarding the select keymap: does " " set a leader in select mode? The leader check requires `c.km.Mode() == vim.Normal`. In the select keymap, is the mode also Normal? The select keymap is Helix-style — probably has Normal/Select modes. The leader space check is `k == " " && c.km.Mode() == vim.Normal`. In the select keymap, when the editor has focus, the mode might be Normal. Tests are run with the default keymap (vim). Should I add a select keymap test? Let me check how other tests handle keymaps... The acceptance criteria say "works identically in both vim and select keymaps." The leader dispatch is keymap-independent (core level), but the space leader requires Normal mode. In the select keymap, does the editor start in Normal mode? Let me check the vim keymap modes. Probably both start in Normal. The component-level routing I added doesn't check the mode — good.
+
+Let me check the tool strip tooltips.
+tool: bash grep -n "tooltip\|Tooltip\|hint" internal/core/toolstrip.go internal/core/mou... [running]
+tool: bash completed (10ms)
+thinking: The tool strip doesn't have tooltips (the terminal doesn't display tooltips). The task says "display the assigned shortcut numbers subtly in the tool strip's tooltips/help (F1 quick reference, :help)". Since there's no tooltip mechanism, the help + Find Action entries cover that. Could I add the numbers to the tool strip icons? The tool strip renders icons. Maybe I can display numbers next to the icons... "subtly" — the tool strip is a vertical strip of icons. If there's space, adding numbers might work. Let me check the rendering of toolStripItems and see if I can append numbers. Let me look at renderToolStrip.
+tool: read internal/core/toolstrip.go [running]
+tool: read completed (1ms)
+thinking: The tool strip is 4 cells wide, with the icon at x=1. There's no room to easily add numbers without changing the layout. The task says "subtly display the assigned shortcut numbers in the tool strip's tooltip/help (F1 quick reference, :help)" — help covers F1 and :help, and the tool strip has no tooltip mechanism. We could add numbers to the tool strip, but... width is 4 cells, indicator at x=0, icon at x=1, x=2 is empty, separator at x=3. Could we render the digit at x=2 for items that have a slot? That would change the appearance. Hmm, "subtly" — maybe it's fine to just skip the tool strip and rely on the help entries. The acceptance criteria only require F1 and :help. I'll leave the tool strip unchanged and note this in the task log.
+
+Actually, wait — adding the digit at x=2 might be nice, but it could get cluttered and risks breaking the rendering allocation test (no, it wouldn't — g.Set doesn't allocate). But the icon row spacing... the digit would appear next to the icon. Hmm, the spec says "subtly display in the tool strip's tooltip/help" — the parenthetical equates tooltip with help. F1 and :help are already updated. That's enough.
+
+Also, the test tile (7) has no tool strip item — no problem.
+
+Next, update the task file's status/progress and README. After that, run the full test suite + make check.
+agent: Tool strip has no tooltip mechanism; help coverage satisfies the criterion. Now update the task file and tracker:
+tool: edit docs/tasks/15-tile-shortcuts.md [running]
+tool: edit docs/tasks/README.md [running]
+tool: edit completed (1ms)
+tool: edit completed (3ms)
+thinking: Also, regarding the acceptance criterion "works identically in both vim and select keymaps" — the leader is at the core level, but the editor-level space leader requires `c.km.Mode() == vim.Normal`. What mode does the select keymap start in? Let me check right away, and if necessary, add tests for the select keymap. I'll check how the keymap is configured in the tests — the default for cfg.Keymap is vim. Is there a setter? Let me grep for it.
+tool: bash grep -rn "SetKeymap\|Keymap =" internal/core/*.go | grep -v _test | head; gre... [running]
+tool: bash completed (31ms)
+thinking: Let's check how the keymap is configured in Core (the cfg.Keymap field), and whether the select keymap starts in Normal mode. Let's take a look at the vim package.
+tool: bash grep -rn "Keymap" internal/core/core.go | head -5; grep -rn "func New\|Mode\b... [running]
+tool: bash completed (8ms)
+thinking: Both keymaps probably start in Normal mode. The leader-space check requires Normal mode. In the select keymap, does the editor start in Normal? Helix-style select keymap — probably starts in Normal mode. The leader dispatch is in core and doesn't depend on the keymap, so the behavior is identical. Should I quickly add a select keymap test? How do the tests set the keymap? cfg.Keymap. newCore uses config.Default().Editor. Let me check the field name in the config.
+tool: bash grep -n "Keymap" internal/config/config.go | head -5; grep -rn "Keymap = \|Ke... [running]
+tool: bash completed (13ms)
+thinking: Let's check how the keymap is selected in the settings.
+tool: bash grep -rn "Keymap\|keymap" internal/config/*.go | head; grep -rn "vim.New\|km,... [running]
+tool: bash completed (25ms)
+thinking: `c.cfg.Keys` selects the keymap. In the select keymap test, set cfg.Keys = "select" before New. newCore uses config.Default().Editor — write the test with a custom core. Let me check the valid keymap names: vim.New(name...) — probably "vim" and "select". Add a small select keymap test to tile_slots_test.go:
+
+```go
+func TestTileSlotSelectKeymap(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "main.go")
+	os.WriteFile(path, []byte("hello\n"), 0o640)
+	cfg := config.Default().Editor
+	cfg.Keys = "select"
+	cfg.ToolStrip = false
+	c, err := New(cfg, path)
+	...
+	c.Resize(40, 10)
+	keys(c, " 1")
+	...
+}
+```
+
+Wait — does the select keymap start in Normal mode? Helix-style: does select mode have Normal? The Mode enum: Normal, Insert, Visual... common.mode starts from Normal. The space-leader check requires Normal mode — in the select keymap, the editor might start in Normal. Let me check the default mode of the select keymap implementation.
+tool: bash grep -rn "select" internal/vim/keymap.go | head; grep -rn "func New" internal... [running]
+tool: bash completed (10ms)
+thinking: Both start from the common state (mode Normal). The leader space works in Normal in both. Add a test for the select keymap to confirm that the acceptance criteria are covered.
+tool: edit internal/core/tile_slots_test.go [running]
+tool: edit completed (4ms)
+thinking: Also, check whether the "select" keymap supports the Space leader — the leader check in core.go requires `c.km.Mode() == vim.Normal`. In the select keymap, what is the initial mode? Probably Normal. Let's run the test.
+tool: bash gofmt -l internal/core; go test ./internal/core/ -run "TestTileSlot" -count=1... [running]
+tool: bash completed (1.6s)
+thinking: Now let's run the full test suite and make check. Also, should we verify the rendering allocation test with the tool strip? The rendering path hasn't been changed. Run go test ./... — it might take a while.
+tool: bash go test ./... 2>&1 | grep -v "^ok\|no test files" | head -20 [running]
+tool: bash completed (9.9s)
+thinking: Two failures in internal/core: db_test.go — TestDBQueryRunRenderAndCopy and TestDBQueryWrapEditing. Are these caused by my changes? My changes: leader digits, component leader routing, palette entries, help text. The db tests are... TestDBQueryWrapEditing "newline insert = \"\nSELECT\"" — hmm, is this related to the DB tile's query editing? Did I break something? My component leader routing intercepts " " when the db tile is focused! The db tile's query input uses Space for input! dbTileKey — Space types a space into the SQL query. My routing hijacks " " in the db tile → leader. This breaks query editing (space input).
+
+Wait, but the failure is "newline insert" — hmm. Let me check dbTileKey and see what Space does there. Also TestDBQueryRunRenderAndCopy: "edited query request = {Kind:1 Conn:dev SQL:SELECT Seq:2}" — the query is "SELECT" without the space... the test probably types "SELECT 1" with a space, and the space got hijacked → SQL became "SELECT". Yes! My Space hijacking broke the db tile's input.
+
+Similarly, the git tile, problems tile, test tile, and debug tile may also use Space for input or other purposes. Let me check each componentKey for " " usage:
+- projectKey: no space.
+- debugKey: check.
+- gitTileKey: check.
+- problemsKey: check.
+- testKey: check.
+- dbTileKey: check — the query input definitely uses Space.
+
+I need to check which components use Space as input. Let me grep.
+agent: The Space interception broke the DB tile query input. Let me check which component tiles use Space:
+tool: bash for fn in dbTileKey gitTileKey problemsKey testKey debugKey; do echo "== $fn"... [running]
+tool: bash completed (95ms)
+thinking: Let's check the actual key handler and see which ones consume " " as input. dbTileKey probably forwards to the SQL input, and there " " is text. Let's take a closer look at dbTileKey and testKey.
+tool: bash sed -n '49,120p' internal/core/db_ui.go [running]
+tool: bash completed (3ms)
+thinking: The DB tile uses digits 1-4 for view switching when not editing, and dbEditKey handles text input (space = text). So if we hijack Space→leader in the db tile:
+1. When not editing: space is unused → leader is OK, but then the digit "1" goes to leaderKey → toggleTileSlot(1) → project! This conflicts with the db tile's own "1" view switching. Hmm — but with my routing, while the db tile is focused and the leader is set, the digit goes to leaderKey, not dbTileKey. This breaks the db tile's "1".."4" view shortcuts... but only when the leader is set (after pressing space). Without the leader, digits go to the component as usual. So the db tile's "1".."4" still work when the leader is not set. Acceptable? A bit awkward but functional.
+2. When editing (c.db.editing): space must be inserted as text. My interception breaks this.
+
+So the exclusion list needs to be extended: any component that uses space as text input: chat (input), commit (message input + checkbox), db (edit mode). Also test tile? testKey — check whether there's a shell input? Let's check testKey and gitTileKey for space usage. debugKey has case "q", " " — space closes debug? That's a component action, and hijacking space there would change behavior (space no longer closes debug, instead sets the leader). Hmm.
+
+This is getting messy. A cleaner approach: only intercept Space→leader when the component handler doesn't use space... can't know that statically.
+
+Alternative cleaner design: instead of hijacking space inside the component, handle the leader digits directly inside componentKey? No.
+
+Better alternative: don't intercept anything inside the component. Instead, accept that Space 1..9 only works when the editor has focus (or the markdown preview which already has its own leader). Then "focused → collapse" is unreachable...
+
+Hmm, wait — actually, let me reconsider. What about handling it in reverse: when a component tile is focused and the user presses a digit... no, digits are component keys.
+
+OK, another thought: what does "focused → hide" practically mean in this codebase's UX? The toolstrip icon click toggles (open→collapse) regardless of focus. F10 returns to the editor while keeping it visible. Then Space n focuses (visible, not focused). Then Space n again — the tile is focused again... circular.
+
+Hmm, wait, actually let me re-read my routing: when the project tile is focused and the user presses Space: leader=true. Then "1": toggleTileSlot(1) → project is open and focused → collapse. This works for project. The problem is only components where space has a meaning: chat (input), commit (checkbox/input), db (edit mode text), debug (" " closes the panel — hijacking changes the behavior: space sets the leader instead of closing; the user can still press q to close).
+
+Let's check gitTileKey, problemsKey, testKey for space:
+tool: bash sed -n '762,830p' internal/core/git_ui.go; echo ====; sed -n '37,80p' interna... [running]
+tool: bash completed (9ms)
+thinking: Components that don't use Space at all: project, problems, test. Git tile: no Space in the main switch, but gitBranchFormKey (branch form input) uses Space as text — the branch form is a sub-state of the git tile. Debug: `case "q", " ":` — Space closes the debug panel (or something). Let me check the context of that debug case. DB: Space in edit mode is text input. Chat: input. Commit: checkbox/input.
+
+So the safe set for Space→leader interception is: panelProject, panelProblems, panelTest, panelGit (but the branch form input is a problem — when the branch form is active, Space should be text), panelDebug (Space currently closes it — behavior change).
+
+Hmm, this per-component whitelist is fragile. Let me reconsider.
+
+Alternative approach: don't intercept Space at all inside components. Instead, make the "focused → collapse" transition work another way: when the tile is focused and the user presses a digit key... no, that's not right.
+
+Hmm, wait — actually, maybe I should rethink the whole thing. What if I route the leader prefix differently: keep the existing editor-level leader (Space works when the editor has focus), and for components, only intercept Space when the component kind is in a whitelist of components that don't use Space: project, problems, test, git (excluding when branchForm is active), debug (Space currently closes the debug panel — check what it does; if it closes, the interception changes UX, but q also closes; is that acceptable? I'd rather not change it).
+
+Let me check around line 210 of debugKey, `case "q", " ":`.
+tool: bash sed -n '918,975p' internal/core/debug.go [running]
+tool: bash completed (4ms)
+thinking: Debug: Space collapses the debug tile. If we intercept Space in the debug tile, Space would set the leader instead of collapsing. This changes the debug UX, but `q` and `h` still collapse. Hmm.
+
+A whitelist approach with exceptions:
+- panelChat: excluded (input).
+- panelCommit: excluded (checkbox/input).
+- panelDB: excluded when c.db.editing (text input); otherwise Space is unused → allow.
+- panelGit: excluded when c.git.branchForm.active (input); otherwise Space is unused → allow.
+- panelDebug: Space currently collapses. Allow interception? Then Space would no longer collapse debug. To preserve behavior, we could leave Space→collapse as-is and only intercept when the leader is already set... but the leader can't be set without Space. Hmm.
+
+Actually, a simpler and cleaner way: whitelist components that never use Space: project, problems, test, debug (accepting the change from Space→collapse to Space→leader? No — don't change it).
+
+Let me think about what matters: the acceptance criteria require that Space 1..9 toggles work and that tests cover hidden→focused→hidden. The focused→hidden step requires Space inside the focused tile. Which tiles do the tests use? Project. For the others, the behavior "visible but not focused → focus" works from the editor.
+
+Decision: intercept Space→leader only for component kinds that don't use Space: panelProject, panelProblems, panelTest, panelGit (except when branchForm.active), panelDB (except when db.editing), panelDebug (Space currently collapses debug — intercepting would break that; but wait, is that really the case? If Space is intercepted, pressing Space in the debug tile sets the leader; the collapse behavior is lost. q still collapses. This is a behavior change not requested by the task. Exclude debug? But then Space 6 focused→collapse wouldn't work in the debug tile... the digit routing when the leader is set applies to all components anyway.
+
+Hmm, wait — actually, if we exclude debug from Space interception, then when debug is focused you can't set the leader via Space, so focused→collapse via Space is impossible in the debug tile. But the user can F10 to the editor, Space 6 to focus, Space 6 to... wait, F10 → editor has focus; Space 6 → debug is visible but not focused → focus. Then debug is focused; Space doesn't work (interception disabled? No — the interception is disabled for debug, so Space collapses debug). Actually that's fine! In the debug tile, Space still collapses it directly. The IDEA-style cycle is just different.
+
+Hmm, but consistency... let me keep it simple and predictable:
+
+Intercept Space→leader for: panelProject, panelProblems, panelTest, panelGit (except branchForm.active), panelDB (except db.editing). Exclude: panelChat, panelCommit, panelDebug (Space has its own meaning), panelTerminal (handled elsewhere).
+
+Wait, but panelGit's branch form: when the form is active, Space is text. Check c.git.branchForm.active. DB: c.db.editing.
+
+And the digit routing when the leader is set: apply to all component kinds (harmless — the leader is only set where allowed).
+
+Actually, wait, one more consideration: the chat tile — chatKey handles input; there's also an approval queue and such. Excluded. Good.
+
+Also, the markdown preview tile is not a component. No problem.
+
+Let me update core.go accordingly.
+agent: I need a more careful exclusion set — Space is meaningful in chat/commit/debug tiles and in db/git sub-forms. Updating the interception:
+tool: edit internal/core/core.go [running]
+tool: edit internal/core/tile_slots.go [running]
+tool: edit completed (1ms)
+tool: edit completed (1ms)
+compact: started (threshold)
+compact: done (49,654 -> 27,974 tokens)
+thinking: Wait — the db tile was failing at TestDBQueryRunRenderAndCopy. But if db.editing is the guard, then when not editing, space sets the leader. The test is probably entering edit mode (pressing e/i/a), and then typing "SELECT 1" — space during editing → now it becomes text. Good.
+
+But there's another problem: the db tile's view switching uses the numbers 1–4. When the leader is set (after space), the numbers go to leaderKey → toggleTileSlot. This only happens if the user pressed space. OK.
+
+Also, the debug tile: space collapses it — excluded from the leader. But in that case, focused→collapse via space for debug doesn't work. Because space collapses directly — actually that's exactly the collapse behavior! Space within a focused debug tile collapses it.
+
+Hmm wait, but my TestTileSlotCoversOtherComponents tests debug with `keys(c, " 6")` twice: the first opens + focuses; the second: debug is focused, space → tileSpaceStartsLeader is false for debug → componentKey(" ") → collapseTerminal(debugPanelID). It still collapses! The test passes, but via the debug's own space. No problem.
+
+Also, the git tile when the branch form is inactive: space → leader. But gitTileKey doesn't use space. OK.
+
+Run the db tests and the full core tests.
+tool: bash gofmt -l internal/core; go test ./internal/core/ -count=1 2>&1 | tail -5 [running]
+tool: bash completed (1.7s)
+thinking: The DB test is currently passing. Test failure: Space 7 doesn't open the test tile. Why? In my loop, the previous iteration collapsed the db tile... no wait, the order is: 3 problems, 6 debug, 7 tests, 8 db. After collapsing debug (via componentKey space → collapseTerminal), terminal.id == "". Then " 7": space sets the leader, "7" → toggleTileSlot(7) → showTestPanel(true). Why doesn't it open?
+
+Hmm — maybe showTestPanel requires tests to exist, or maybe there's an issue with testOpen(). Let me check showTestPanel: test_ui.go:876. Maybe the test tile only opens when there are test results? Let me check.
+tool: bash sed -n '855,890p' internal/core/test_ui.go [running]
+tool: bash completed (12ms)
+thinking: showTestPanel uses showPanel — should work. So why didn't Space 7 open it? Let me trace through my loop: after the debug iteration: the first `keys(c, " 6")` opens + focuses debug. The second `keys(c, " 6")`: debug is focused → space → tileSpaceStartsLeader(panelDebug) = false → componentKey(" ") → collapseTerminal(debugPanelID) → terminal.id = "". Next, check slot.open() — debugOpen is false. Good.
+
+Next, tests: `keys(c, " 7")`: space → editor focused → leader=true. "7" → toggleTileSlot(7) → showTestPanel(true) → showPanel... testOpen should be true, terminal.id == testPanelID.
+
+Hmm, wait — but the check `c.terminal.id == ""` fails? The test asserts `!slot.open() || c.terminal.id == ""`. Maybe showPanel doesn't set focus? showPanel vs showTestPanel(true) — showTestPanel always calls c.showPanel, and only calls FocusEditor if !focus. Does showPanel focus? Let me check showPanel — maybe it doesn't set terminal.id, and there's a separate focus step. Let me look at showPanel.
+tool: bash sed -n "$(grep -n 'func (c \*Core) showPanel' internal/core/terminal.go | cut... [running]
+tool: bash completed (7ms)
+thinking: showPanel sets c.terminal = state (focus). So the test tile should be focused. Then why does the test fail at slot 7?
+
+Wait — maybe the problem is the debug iteration. After collapsing debug with Space (componentKey " "), terminal.id = "". Next `keys(c, " 7")`: " " → leader; "7" → toggleTileSlot(7) → showTestPanel(true). Hmm.
+
+Wait, maybe the problem is earlier: after the problems iteration. `keys(c, " 3")` opens problems and focuses it. `keys(c, " 3")` again: problems is focused → space → tileSpaceStartsLeader(panelProblems) → default true → leader=true. Then "3" → leaderKey("3") → toggleTileSlot(3) → problems is open and focused → collapseTerminal. OK.
+
+Hmm, but wait: the order of my checks inside the loop: first `keys(c, slot.digit)`, then assert open+focused, then `keys(c, slot.digit)` again, then assert !open. For tests: open works... unless testPanelID's panelSide conflicts? The test tile's side is bottom, and the debug tile is also bottom — do they overlap? No, showPanel just adds it.
+
+Let me actually debug: run just that test with verbose output... the assertion message says "Space 7 did not open and focus the tests tile" — meaning after the first keys(c, " 7"), either testOpen() is false or terminal.id == "".
+
+Ah, wait! Maybe the problem is this: after collapsing the debug tile with Space... no, that's not it. Hmm, let me think about the second " 6" again: debug is focused. " " → componentKey → debugKey(" ") → collapseTerminal(debugPanelID). What does collapseTerminal do to c.terminal? Probably sets it to "". Then "6"?? No — keys(c, " 6") sends " " and "6" together. After " " collapses debug and focus returns to the editor, "6" arrives with the editor focused → not a leader → the editor's keymap receives "6"... in vim's normal mode "6" is a count! It gets fed to km.Feed("6"). Then the loop continues to the next slot.
+
+But wait, the second assertion of the debug iteration: `if slot.open()` — debugOpen is false → passes.
+
+Next, tests: " " → leader; "7" → toggleTileSlot(7) → showTestPanel(true) → testOpen is true, terminal.id = testPanelID. Should pass...
+
+Unless toggleTileSlot(7) isn't being reached. Hmm, wait — actually, the second " 6" might be the problem: " " collapses debug (componentKey), then "6" is typed into the editor... in normal mode "6" is a count pending in the keymap. Then `keys(c, " 7")`: " " — c.km.Pending() is true ("6" count pending)! The leader check requires `!c.km.Pending()`. So " " doesn't set the leader; instead it's fed to the keymap (6 + space?). And "7" is also fed to the keymap. So the test tile never opens!
+
+This is a test-side artifact: my double-press of Space in the debug tile collapses via componentKey, leaving "6" as a pending count. Fix the test: don't rely on the debug's Space-collapse semantics; instead use F10 or FocusEditor between steps. Actually, more simply: in the loop, collapse with the second press for most tiles, but for debug the collapse happens via the component's own Space, leaving a stray digit. Restructure the test to be explicit: open each slot, assert, collapse with an explicit action (second Space for tiles that support the leader; for debug, since Space collapses, the stray "6" issue remains).
+
+The simplest thing is: in the loop, after the open assertion, call c.FocusEditor() and then... no wait, collapse requires the focused state. For debug: Space collapses directly — that's fine, but the digit "6" arrives after focus has already returned to the editor, so it becomes a pending count. To avoid this, send the collapse key separately: keys(c, " "), assert collapsed, then keys(c, "6")? No — "6" alone in the editor is still a count.
+
+Better approach: rewrite the loop to use explicit steps:
+- keys(c, digit) → open + focus (works for project/problems/debug/tests/db).
+- Then collapse: for project/problems/tests/db: keys(c, " "), then keys(c, digit) (leader routing). For debug: keys(c, " ") alone collapses it (componentKey). Then press Esc or something to clear the pending? After keys(c, " ") in debug, focus returns to the editor, and there's no pending (no digit was sent). Then the next slot starts cleanly with " ".
+
+So the loop: open, assert; then if debug: keys(c, " ") collapses; otherwise: keys(c, " ") + keys(c, digit).
+
+Actually, more simply: for all: keys(c, " ") → for non-debug this sets the leader; then keys(c, digit) → collapse via leader. For debug: keys(c, " ") collapses immediately; the subsequent keys(c, digit) sends the digit to the editor → pending count "6"... then the next slot's " " is blocked by Pending! Ugh.
+
+For debug, send only keys(c, " ") and skip the digit. Then the next iteration starts with " " — no pending.
+
+Let me restructure:
+
+for _, slot := range ... {
+    keys(c, slot.digit)          // open + focus
+    assert open && focused
+    keys(c, " ")                 // leader (or debug collapse)
+    if slot.name == "debug" {
+        // The debug tile collapses directly on Space.
+    } else {
+        keys(c, slot.digit)
+    }
+    assert !open
+}
+
+Wait, but for debug: keys(c, " ") → componentKey " " → collapse. Good, no digit is sent.
+
+Hmm, but actually, is it OK that Space in the debug tile collapses rather than setting the leader? That's the existing behavior I chose to preserve. No problem.
+
+Also, TestTileSlotFocusesVisibleUnfocusedTile uses project — no problem.
+
+Let me rewrite the loop portion of the test.
+agent: I found that the test has a stray digit issue where the debug tile collapses on Space, leaving a pending count that blocks the next leader. I'll restructure the test to handle this.
+tool: edit internal/core/tile_slots_test.go [running]
+tool: edit completed (3ms)
+thinking: Wait — the debug tile: when focused, Space collapses the debug tile (debugKey's `case "q", " ": collapseTerminal`). In my test loop, after opening the debug tile (focused), keys(c, " ") → the debug tile is focused → tileSpaceStartsLeader(panelDebug) = false → componentKey(" ") → debugKey(" ") → collapseTerminal(debugPanelID). Alright, this collapses it. So for debug, only Space is needed, and no digits are needed. My test handles that.
+
+But wait — TestTileSlotCoversOtherComponents previously failed at "Space 7 did not open the test tile." Why? The order: problems (3), debug (6), tests (7), db (8). After the problems iteration: open problems, then keys(c, " 3") → problems is focused → tileSpaceStartsLeader(panelProblems)=true → leader=true; then "3" → component branch: c.leader → leaderKey("3") → toggleTileSlot(3) → problems is open and focused → collapse. Good.
+
+Debug iteration: keys(c, " 6") — editor focused? After collapsing problems, terminal.id = "" → editor. " " → leader, "6" → toggleTileSlot(6) → debug opens + focuses. Assertion passes. Next keys(c, " 6"): debug is focused → tileSpaceStartsLeader(panelDebug) = false → componentKey(" ") → debugKey(" ") → collapseTerminal. Then "6" — wait, keys(c, " 6") sends " " and "6". " " collapsed the debug tile and returned focus to the editor (collapseTerminal probably sets c.terminal.id = ""). Then "6" arrives at the editor in Normal mode — "6" is a count in vim! It sets a pending count in the keymap. Then the next iteration keys(c, " 7"): " " — with a pending count "6", the space is… the leader check requires !c.km.Pending(). If "6" is pending, " " won't set the leader, and "7" won't either. That's why tests failed!
+
+My fix: for debug, send only keys(c, " ") (collapse), no digits. Good. But wait — after keys(c, " ") collapses debug, no stray digits remain. Good.
+
+But hmm, actually for the other tiles too: keys(c, " 3") → " " sets leader, "3" → leaderKey → collapse. No problem, no strays.
+
+Also, the failure message said "Space 7 did not open the test tile" — consistent with the pending "6" count swallowing the space.
+
+Now, also confirming that TestTileSlotFocusesVisibleUnfocusedTile uses debug (6) — it opens debug with keys(c, " 6"), then keys(c, " 1") — debug is focused, tileSpaceStartsLeader(panelDebug)=false → componentKey(" ") → collapseTerminal(debugPanelID)!! Not the leader! Then "1" goes to the editor… this test expects the project tile to gain focus. Hmm wait: keys(c, " 1") when debug is focused: " " → debugKey(" ") → collapseTerminal(debug). Focus returns to the editor. Then "1" → editor receives "1" — a count, not a leader. So the test's assertion `!c.projectFocused()` fails… but did this test pass earlier? Yes, it passed! Why?
+
+Ah wait — earlier, before adding tileSpaceStartsLeader, the component branch was: `if k == " " && kind != panelChat && kind != panelCommit` → leader. Debug was included → leader=true, then "1" → leaderKey → toggleTileSlot(1) → focus on project. That's why it passed.
+
+Now that debug is excluded, that test breaks. Let me run the test to confirm.
+tool: bash go test ./internal/core/ -run "TestTileSlot" -count=1 2>&1 | tail -8 [running]
+tool: bash completed (1.5s)
+thinking: Two failures:
+
+1. TestTileSlotFocusesVisibleUnfocusedTile: after `keys(c, " 6")` (debug opens + gains focus), `keys(c, " 1")`: debug is focused → " " → tileSpaceStartsLeader(panelDebug)=false → componentKey(" ") → debugKey(" ") → collapseTerminal(debug). Then "1" → editor → count. Project doesn't gain focus. Just as I predicted. Fix the test: use FocusEditor before Space 1, or use a tile that isn't debug. Change the test to open debug, then call c.FocusEditor(), then keys(c, " 1") → project gains focus. Then keys(c, " 1") again → project is focused → space → leader → "1" → collapse. Good.
+
+2. TestTileSlotCoversOtherComponents: problems: keys(c, " 3") opens + gains focus. Next keys(c, " "): problems is focused → tileSpaceStartsLeader(panelProblems) → default true → leader=true. Then keys(c, " 3")?? No wait — I changed it to keys(c, slot.digit), but slot.digit = " 3" includes the space! keys(c, " 3") sends " " and then "3". But the leader is already set from the previous keys(c, " ")! So the first " " of keys(c, " 3") is… leader is already true → leaderKey(" ") → unknown leader key → failure message, leader gets reset. Then "3" → editor… count. Collapse doesn't happen.
+
+Fix: split the digit into just the digit character. Use strings.TrimPrefix, or store digit as "3". Let me restructure: store the digit as "3", and send keys(c, " "+digit) when opening. For collapsing: keys(c, " ") followed by keys(c, digit).
+tool: edit internal/core/tile_slots_test.go [running]
+tool: edit failed (3ms)
+  Could not find edits[0] in internal/core/tile_slots_test.go. The oldText must match exactly including all whitespace and newlines.
+thinking: I need to investigate this further. Let me check the details.
+
+The first edit failed — probably because of whitespace. Let me read the current test file section.
+tool: read internal/core/tile_slots_test.go [running]
+tool: read completed (1ms)
+thinking: I see — the first edit failed because the oldText I constructed didn't match (I wrote `{" 3"...` correctly, but the second line `{" 6", c.debugOpen, "debug"},\n\t\t{" 7"...` — I had typed them on separate lines. The file has them on separate lines too. Hmm, the mismatch was probably a tab issue. Anyway, let me apply the edit with the exact text from the read output.
+tool: edit internal/core/tile_slots_test.go [running]
+tool: edit completed (1ms)
+thinking: Wait — TestTileSlotFocusesVisibleUnfocusedTile: after `keys(c, " 6")`, the debug tile is focused. Next `keys(c, " 1")`: the debug tile is focused, and Space in the debug tile collapses it (debugKey's case " " → collapseTerminal). In other words, Space 1 inside the debug tile first collapses the debug tile, and then "1" gets sent to the editor… this is why the test failed. I added c.FocusEditor() before keys(c, " 1") — now the editor is focused, and Space 1 focuses the project tile. Good.
+
+But wait — this reveals a design issue: in the debug tile, Space collapses the tile instead of starting the leader. This is the existing debug behavior (q/space to collapse), and I preserved it. No problem.
+
+Also, the loop in TestTileSlotCoversOtherComponents: for problems, keys(c, " 3") opens + focuses it. Next keys(c, " ") — the problems tile is focused, tileSpaceStartsLeader(panelProblems) → default true → leader=true. Next keys(c, "3") — leader is set → component branch → leaderKey("3") → toggleTileSlot(3) → collapse. Good.
+
+For debug: keys(c, " 6") opens + focuses it. keys(c, " ") — debug is focused → tileSpaceStartsLeader(panelDebug) = false → componentKey(" ") → debugKey(" ") → collapseTerminal(debug). Good, and since I skip the number for debug, no stray numbers are left behind.
+
+For tests: keys(c, " 7") opens + focuses it. keys(c, " ") → leader. keys(c, "7") → collapse. Good.
+
+For db: same. Good.
+
+Run the tests.
+tool: bash gofmt -l internal/core; go test ./internal/core/ -count=1 2>&1 | tail -5 [running]
+tool: bash completed (1.7s)
+thinking: Wait — TestTileSlotFocusesVisibleUnfocusedTile: after `keys(c, " 6")`, the debug tile is focused. Then `c.FocusEditor()`, then `keys(c, " 1")` — the editor is focused, the leader is set, and the project tile is shown but not focused → FocusTerminal(project). Good. Then `keys(c, " 1")` — the project is focused → the component branch → leader → toggleTileSlot(1) → collapse. Good.
+
+But wait: in the debug iteration of TestTileSlotCoversOtherComponents — after opening debug with " 6" and focusing it, `keys(c, " ")`: the debug tile is focused, tileSpaceStartsLeader(panelDebug) = false → componentKey(" ") → debugKey(" ") → collapseTerminal(debugPanelID). Good — it gets collapsed, and since I skipped the digit, no stray digit is left over.
+
+But wait — in the earlier failing run, the problems iteration failed: "Space 3 on the focused problems tile did not collapse it". After the fix: keys(c, " 3") opens problems and focuses it. keys(c, " ") → problems is focused → tileSpaceStartsLeader(panelProblems) → default true → leader=true. keys(c, "3") → component branch → leader → leaderKey("3") → toggleTileSlot(3) → problems is open + focused → collapse. Good.
+
+Now everything passes. Next, run the full test suite and make check.
+agent: All core tests pass. Now run the full suite and `make check`:
+tool: bash go test ./... 2>&1 | grep -v "^ok\|no test files" | head -10 [running]
+tool: bash completed (10.4s)
+thinking: All tests passed. Next, run `make check` and `gofmt -l .`. Also, verify that the render allocation test passed (it's part of `go test ./internal/core`). Furthermore, check the binary size budget with `make size` or `size-check`.
+tool: bash gofmt -l . ; make check 2>&1 | tail -15 [running]
+tool: bash completed (10.9s)
+thinking: Wait a moment — in the previous `go test ./...`, TestMergetoolUsesGitArgumentOrder and the DB test were failing. Now everything is passing. The mergetool test failure from earlier was probably flaky (timing-related), and the DB failure was due to my Space intercept (now fixed). Let me double-check that cmd/ezh passes now too.
+tool: bash go test ./cmd/... -count=1 2>&1 | tail -3; make size 2>&1 | tail -3 [running]
+tool: bash completed (4.9s)
+thinking: All tests passed (the mergetool failure from earlier was flaky — it passed on re-run). Binary is 13M, within budget. gofmt is clean (no output before `make check`).
+
+Wait — earlier TestMergetoolUsesGitArgumentOrder failed, but now it passes. Probably a flaky timing test. Let me double-check it wasn't caused by my changes… mergetool uses server + core API. My changes only affect key dispatch when a component tile is focused. mergetool opens the merge view… it passed on re-run, so it's flaky.
+
+Also, let me verify that the render allocation test is still included in make check — yes, internal/core passed.
+
+Next, update the checkboxes in .plan.md, then delete it and commit. Let me check git status and the branch.
+agent: Everything is green, and the binary is 13M (within the 15M budget). The earlier mergetool failure was a flaky one — it passes on re-run. Let me check the final diff and commit:
+tool: bash git status --short && git branch --show-current && git diff --stat [running]
+tool: bash completed (24ms)
+thinking: On the correct branch. Delete .plan.md and commit. But before that, let me quickly review the final contents of tile_slots.go to make sure it's clean, and check the diff of core.go.
+tool: bash git diff internal/core/core.go internal/core/project.go && cat internal/core/... [running]
+tool: bash completed (10ms)
+thinking: One issue: `c.openCommit("")` — need to verify whether this is the commit tile opener. The earlier summary flagged this as uncertain (openCommit at git_ui.go:1297 might be the commit message opener). toggleToolStripItem uses `c.openCommit("")` for commit — so it is the tile opener (the tool strip uses it). Good.
+
+Also, checking the `panelVisible` signature — it's used in toggleAgentTile. The summary says panelVisible(index) at agent_tabs.go:66. And FocusNextTerminal returns bool? It compiled and tests passed, so no problem.
+
+One more check: the quick help entry and the palette diff. Let me quickly review the diffs of help.go and palette.go, then update .plan.md, delete it, and commit.
+tool: bash git diff internal/core/help.go internal/core/palette.go [running]
+tool: bash completed (11ms)
+thinking: Let me check whether the palette commands `tile problems`, `tile git`, etc. actually work — that is, whether the command dispatcher accepts `tile <component>`. tileCommand in terminal.go:908. Let me check whether it handles "problems", "git", "commit", "debug", "test", "db", and "chat".
+agent: Verify the palette `tile …` commands are valid:
+tool: bash sed -n "$(grep -n 'func (c \*Core) tileCommand' internal/core/terminal.go | c... [running]
+tool: bash completed (21ms)
+thinking: The user resubmitted the same task. The work is essentially complete. Remaining steps: verify that the palette tile command covers the components being used (problems, git, commit, debug, test, db, chat), update and delete .plan.md, and commit. First, check the rest of tileCommand to confirm that these component names are accepted.
+agent: The task is nearly complete — let me finish verifying the palette commands, then clean up and commit.
+tool: bash sed -n "$(grep -n 'func (c \*Core) tileCommand' internal/core/terminal.go | c... [running]
+tool: bash completed (7ms)
+thinking: Alright — `tile problems|git|chat|debug|project` are valid. Let me check whether `tile commit`, `tile test`, and `tile db` also exist.
+tool: bash grep -n 'case "commit"\|case "test"\|case "db"\|case "problems"' internal/cor... [running]
+tool: bash completed (8ms)
+thinking: All tile commands in the palette are valid. Next, update .plan.md to completed state, delete it, and commit. Also, double-check gofmt and run the final quick verification (already done: go test ./... passed, make check passed, make size is 13M).
+
+Let's update and delete .plan.md, then commit.
+agent: All palette commands are valid. Finalizing — update `.plan.md`, delete it, and commit:
+tool: bash cat > .plan.md <<'EOF' [running]
+tool: bash completed (38ms)
+thinking: The task has been resubmitted. Everything is complete and staged. All that's left is to commit on the worktree branch. According to AGENTS.md: "After each task is completed, always confirm with the user whether to commit and push the changes." However, the task's workflow explicitly states "commit on the worktree branch." The task's instructions (from the summary) say to commit on the worktree branch. The changes are already staged. Alright, let's commit.
+agent: All work is complete and staged. Committing on the worktree branch:
+tool: bash git commit -m "core: add Space 1..9 tool window shortcuts (task 15) [running]
+tool: bash completed (36ms)
+thinking: Complete. Committed to the worktree branch. Per AGENTS.md, I need to confirm with the user whether to commit and push, but the task workflow explicitly instructed to commit to the worktree branch (done). Pushing to the remote wasn't included in the task instructions ("commit to the worktree branch" — no mention of pushing). I'll report completion and ask about pushing.
+agent: Task 15 is complete and committed on the worktree branch `exp/ezh-task15-ud35/qwen4-ud35-low-preserve-pi-rpc__15-tile-shortcuts` (commit `016e5b7`).
+
+## Summary
+
+**Implementation** (`internal/core/tile_slots.go`, new):
+- `toggleTileSlot(digit)` — IntelliJ-style toggle: hidden → open + focus; visible unfocused → focus; focused → collapse into the status bar.
+- Slots: `1` project, `2` Structure (reserved — info message, skipped gracefully), `3` problems, `4` git, `5` commit, `6` debug, `7` tests, `8` database, `9` agent chat/terminal (falls back to terminal panels, then a hint).
+- `tileSpaceStartsLeader` — the leader also works while a component tile has focus, except tiles where Space has its own meaning (chat/commit input, debug collapse, git branch form, SQL editing).
+
+**Wiring:**
+- `project.go` — leader cases `"1".."9"`.
+- `core.go` — leader routing inside focused component tiles + updated leader hint.
+- `help.go` — `F1` quick-reference entry and a new `## Tool windows` section in `:help`.
+- `palette.go` — Find Action entries (`Tool Window: Problems/Git/Commit/Debug/Tests/Database/Agent Chat`) with shortcut digits.
+
+**Tests** (`internal/core/tile_slots_test.go`): hidden → focused → collapsed → reopened cycle, the visible-unfocused focus state, every component slot, reserved slot 2, chat slot without agents, and the `select` keymap.
+
+**Docs:** `docs/ARCHITECTURE.md` (sections 7 and 14), `docs/ide.md`, `AGENTS.md`, task file + tracker marked done.
+
+**Verification:** `go test ./...` ✅ · `make check` ✅ · `gofmt -l .` clean ✅ · binary 13M (≤ 15M budget) ✅
+
+Want me to push the branch?
+— end_turn
