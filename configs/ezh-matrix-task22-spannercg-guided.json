@@ -1,0 +1,32 @@
+{
+  "topic": "ezh-task22-spannercg-guided",
+  "repo": "$HOME/Developer/ezh",
+  "port": 8080,
+  "timeout_s": 1800,
+  "manage_server": true,
+  "stop_server_after": true,
+  "keep_agents": false,
+  "configs": [
+    {
+      "id": "strata-128k-opencode-acp",
+      "kind": "acp",
+      "command": [
+        "opencode",
+        "acp"
+      ],
+      "permissions": "auto",
+      "server_target": "strata",
+      "server_arg": "",
+      "setup_commands": []
+    }
+  ],
+  "tasks": [
+    {
+      "id": "22-acp-queue-and-steer",
+      "prompt": "Read docs/tasks/22-acp-queue-and-steer.md and AGENTS.md. Before using grep or reading lots of files, call the SpannerCG MCP tool (`spannercg_explore`) to locate the relevant ACP session, prompt queue, and steer symbols/files in 1-2 queries. Then write a concise checklist (5-15 lines: files to edit, exact change, tests) to .plan.md in the worktree root (do not commit .plan.md) and start implementing promptly. Add focused tests, run `go test ./...`, remove .plan.md, and commit your changes on this worktree branch when done (never commit or push to `main` or `master`).",
+      "verify_cmd": "go test ./...",
+      "verify_timeout_s": 240,
+      "timeout_s": 1800
+    }
+  ]
+}

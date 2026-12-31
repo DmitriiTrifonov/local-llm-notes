@@ -1,0 +1,32 @@
+{
+  "topic": "ezh-task22-spannercg-ab",
+  "repo": "$HOME/Developer/ezh",
+  "port": 8080,
+  "timeout_s": 2400,
+  "manage_server": true,
+  "stop_server_after": true,
+  "keep_agents": false,
+  "configs": [
+    {
+      "id": "strata-128k-opencode-acp",
+      "kind": "acp",
+      "command": [
+        "opencode",
+        "acp"
+      ],
+      "permissions": "auto",
+      "server_target": "strata",
+      "server_arg": "",
+      "setup_commands": []
+    }
+  ],
+  "tasks": [
+    {
+      "id": "22-acp-queue-and-steer",
+      "prompt": "Read docs/tasks/22-acp-queue-and-steer.md and AGENTS.md. First write a concise checklist (5-15 lines: files to edit, exact change, tests) to .plan.md in the worktree root (do not commit .plan.md) and update it as you go. Implement task 22 inside this worktree following existing repo conventions, add focused tests, and run `go test ./...`. Remove .plan.md and commit your changes on this worktree branch when done (never commit or push to `main` or `master`).",
+      "verify_cmd": "go test ./...",
+      "verify_timeout_s": 240,
+      "timeout_s": 2400
+    }
+  ]
+}
