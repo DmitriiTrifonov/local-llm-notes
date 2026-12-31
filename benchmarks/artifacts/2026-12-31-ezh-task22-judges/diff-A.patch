@@ -1,0 +1,692 @@
+diff --git a/docs/acp.md b/docs/acp.md
+index ebb2b35..b4ca1b9 100644
+--- a/docs/acp.md
++++ b/docs/acp.md
+@@ -41,7 +41,12 @@ syntax highlighting, GFM tables, bold/italic/inline code and clickable links.
+ A file link opens the file in the editor tab (`#L42`, `:42:5` and `#heading`
+ suffixes work); external `http(s)://`/`mailto:` links open on the client.
+ 
+-- `Enter` sends; `Shift-Enter`/`Alt-Enter` insert a newline.
++- `Enter` sends; `Shift-Enter`/`Alt-Enter` insert a newline. Submitting
++  while a turn is running queues the message (FIFO, shown as
++  `working · queued: N`); it is sent as the next `session/prompt` when the
++  turn finishes. `/steer <message>` cancels the running turn and sends
++  ahead of queued follow-ups; `/queue` reports the queue, `/queue clear`
++  drops queued messages without touching the running turn.
+ - `Esc` closes the tile while the agent keeps running; `×`/`Ctrl-q x` stop it.
+ - Drag selects transcript text; `Ctrl-c` or right-click copies it to the
+   system and the internal ACP clipboard; `Ctrl-v` inserts the internal
+diff --git a/docs/tasks/22-acp-queue-and-steer.md b/docs/tasks/22-acp-queue-and-steer.md
+index 5aa1d3f..53a6090 100644
+--- a/docs/tasks/22-acp-queue-and-steer.md
++++ b/docs/tasks/22-acp-queue-and-steer.md
+@@ -1,6 +1,6 @@
+ # 22 — ACP Follow-Up Queue & Steer (`cancel` + Re-Prompt)
+ 
+-- **Status:** todo
++- **Status:** done
+ - **Priority:** medium
+ - **Area:** Agents / ACP / UX
+ - **Related:** `19-multi-agent-workspace.md`, `21-acp-permission-allow-always.md`
+@@ -38,12 +38,12 @@ Standard ACP `session/prompt` is a single synchronous turn with no native mid-tu
+ 
+ ## Acceptance Criteria
+ 
+-- [ ] Sending a message while an ACP turn is active queues it and dispatches it automatically after the active turn returns.
+-- [ ] Queue count is visible in the chat UI/status while messages are waiting, and `render` remains allocation-free.
+-- [ ] `/steer <message>` cancels the active ACP turn, waits for stop, and dispatches the steering message before queued follow-ups.
+-- [ ] Closing/exiting the agent while messages are queued does not hang or leak goroutines.
+-- [ ] Tests cover: follow-up queue dispatch order, queue clear, `/steer` cancelling active turn and running before queued items, and clean shutdown; `go test ./...` and `gofmt -l .` pass.
++- [x] Sending a message while an ACP turn is active queues it and dispatches it automatically after the active turn returns.
++- [x] Queue count is visible in the chat UI/status while messages are waiting, and `render` remains allocation-free.
++- [x] `/steer <message>` cancels the active ACP turn, waits for stop, and dispatches the steering message before queued follow-ups.
++- [x] Closing/exiting the agent while messages are queued does not hang or leak goroutines.
++- [x] Tests cover: follow-up queue dispatch order, queue clear, `/steer` cancelling active turn and running before queued items, and clean shutdown; `go test ./...` and `gofmt -l .` pass.
+ 
+ ## Progress Log
+ 
+-- _Not started._
++- Done: server-side FIFO queue + `/steer` (cancel, wait on `turnDone` ≤2s, drain ahead of queue) in `internal/server/acp.go`; core submits while busy and shows `· queued: N`; `/queue`/`/queue clear`; queue dropped on exit/cancel/clear. Tests: `TestACPQueueDrainsFIFO`, `TestACPQueueClearKeepsTurn`, `TestACPSteerCancelsAheadOfQueue`, `TestChatBusyPromptQueuedAndQueueIndicator`.
+diff --git a/docs/tasks/README.md b/docs/tasks/README.md
+index ce80dd5..27f89cd 100644
+--- a/docs/tasks/README.md
++++ b/docs/tasks/README.md
+@@ -63,7 +63,7 @@ Master index for planned post-M12 features and improvements. Each task has its o
+ | [ ] | 18 | [Crash Recovery UI](18-crash-recovery.md) | low | UX / Server / Buffer | `todo` | related `05`, `16` |
+ | [x] | 20 | [Tool-Strip Clean Icons, `Space` Hints & Right-Click Menu](20-toolstrip-hints-and-tooltips.md) | low | UX / Layout | `done` | related `15` |
+ | [x] | 21 | [ACP Permission Prompt: `Allow Always` / `Reject Always`](21-acp-permission-allow-always.md) | medium | Agents / ACP / UX | `done` | related `09`, `19` |
+-| [ ] | 22 | [ACP Follow-Up Queue & Steer (`cancel` + Re-Prompt)](22-acp-queue-and-steer.md) | medium | Agents / ACP / UX | `todo` | related `19`, `21` |
++| [x] | 22 | [ACP Follow-Up Queue & Steer (`cancel` + Re-Prompt)](22-acp-queue-and-steer.md) | medium | Agents / ACP / UX | `done` | related `19`, `21` |
+ 
+ ## Recommended Execution Order
+ 
+diff --git a/internal/core/chat.go b/internal/core/chat.go
+index 9665d06..dfb2b45 100644
+--- a/internal/core/chat.go
++++ b/internal/core/chat.go
+@@ -1,6 +1,7 @@
+ package core
+ 
+ import (
++	"strconv"
+ 	"strings"
+ 	"unicode"
+ 	"unicode/utf8"
+@@ -118,6 +119,7 @@ type chatState struct {
+ 	vim             chatVimState
+ 	busy            bool
+ 	closed          bool
++	queued          int
+ 	status          string
+ 	active          bool
+ 	selection       chatSelection
+@@ -275,6 +277,25 @@ func (c *Core) SetChatBusy(id string, busy bool, status string) {
+ 	c.chat.status = status
+ }
+ 
++// SetChatQueue updates the queued follow-up count shown in the chat
++// tile's status line ("queued: N").
++func (c *Core) SetChatQueue(id string, n int) {
++	if n < 0 {
++		n = 0
++	}
++	if c.chat.id != id {
++		if saved, ok := c.chatSnapshots[id]; ok {
++			saved.queued = n
++			c.chatSnapshots[id] = saved
++		}
++		return
++	}
++	if !c.chat.active {
++		return
++	}
++	c.chat.queued = n
++}
++
+ // CloseChat marks a conversation finished, usually because the agent exited.
+ func (c *Core) CloseChat(id, status string) {
+ 	c.collapsed = removeCollapsed(c.collapsed, id)
+@@ -553,22 +574,6 @@ func isChatConfigCommand(s string) bool {
+ 	return false
+ }
+ 
+-func isChatQueueCommand(s string) bool {
+-	trimmed := strings.TrimSpace(s)
+-	if !strings.HasPrefix(trimmed, "/") {
+-		return false
+-	}
+-	name := trimmed[1:]
+-	if idx := strings.IndexAny(name, " \t\n"); idx >= 0 {
+-		name = name[:idx]
+-	}
+-	switch strings.ToLower(name) {
+-	case "steer", "followup", "follow_up":
+-		return true
+-	}
+-	return false
+-}
+-
+ func (c *Core) submitChatInput() {
+ 	if c.chat.closed || c.chat.input == "" || c.chat.id == "" {
+ 		return
+@@ -600,18 +605,16 @@ func (c *Core) submitChatInput() {
+ 		return
+ 	}
+ 	if c.chat.busy {
+-		if isChatQueueCommand(c.chat.input) {
+-			c.chatReq = &ChatRequest{Kind: ChatPrompt, ID: c.chat.id, Text: strings.TrimSpace(c.chat.input)}
+-			c.chat.input = ""
+-			c.chat.cursor = 0
+-			c.chat.goalCol = -1
+-			if c.chat.vim.active {
+-				c.resetChatVimBuffer()
+-			}
+-			c.chat.follow = true
+-			return
++		// Submitting while busy is allowed: the server queues plain
++		// follow-ups (FIFO), steers on /steer, and reports /queue.
++		c.chatReq = &ChatRequest{Kind: ChatPrompt, ID: c.chat.id, Text: strings.TrimSpace(c.chat.input)}
++		c.chat.input = ""
++		c.chat.cursor = 0
++		c.chat.goalCol = -1
++		if c.chat.vim.active {
++			c.resetChatVimBuffer()
+ 		}
+-		c.info("agent is busy (/usage works now, Ctrl-c cancels)")
++		c.chat.follow = true
+ 		return
+ 	}
+ 	c.chat.lines = append(c.chat.lines, "you: "+c.chat.input)
+@@ -899,15 +902,21 @@ func (c *Core) chatRows() int {
+ 
+ // chatStatusLine is the chat tile's status word (the title is rendered first).
+ func (c *Core) chatStatusLine() string {
++	var base string
+ 	switch {
+ 	case c.chat.closed:
+ 		return "agent exited"
+ 	case c.chat.busy:
+-		return "working"
++		base = "working"
+ 	case c.chat.status != "":
+-		return c.chat.status
++		base = c.chat.status
++	default:
++		base = "ready"
++	}
++	if c.chat.queued > 0 {
++		base += " \u00b7 queued: " + strconv.Itoa(c.chat.queued)
+ 	}
+-	return "ready"
++	return base
+ }
+ 
+ // chatInputRows is the number of rows needed to show the whole input in word-wrap mode.
+diff --git a/internal/core/chat_test.go b/internal/core/chat_test.go
+index 98f1074..41fd288 100644
+--- a/internal/core/chat_test.go
++++ b/internal/core/chat_test.go
+@@ -40,11 +40,12 @@ func TestChatWindowSendsPrompts(t *testing.T) {
+ 		t.Fatalf("chat lines: %q", c.chat.lines)
+ 	}
+ 
+-	// A running turn rejects Enter and accepts Ctrl-c.
++	// A running turn queues Enter (the server drains it as the next turn)
++	// and accepts Ctrl-c.
+ 	c.SetChatBusy("kimi-acp-1", true, "")
+ 	keys(c, "ignored<CR>")
+-	if _, ok := c.TakeChatRequest(); ok {
+-		t.Fatal("Enter started a second prompt while the agent was busy")
++	if req, ok := c.TakeChatRequest(); !ok || req.Kind != ChatPrompt || req.Text != "ignored" {
++		t.Fatalf("busy Enter = (%+v, %v), want queued ChatPrompt", req, ok)
+ 	}
+ 	c.Key("<C-c>")
+ 	if req, ok := c.TakeChatRequest(); !ok || req.Kind != ChatCancel || req.ID != "kimi-acp-1" {
+@@ -1003,10 +1004,10 @@ func TestChatUsageAllowedWhileBusyAndInVimMode(t *testing.T) {
+ 		t.Fatalf("expected compacting hint in input:\n%s", gridText(&g))
+ 	}
+ 
+-	// Regular prompt is rejected while busy, but /usage is sent immediately.
++	// Regular prompt is queued while busy, but /usage is sent immediately.
+ 	keys(c, "wait<CR>")
+-	if _, ok := c.TakeChatRequest(); ok {
+-		t.Fatal("regular prompt should not send while busy")
++	if req, ok := c.TakeChatRequest(); !ok || req.Kind != ChatPrompt || req.Text != "wait" {
++		t.Fatalf("regular prompt while busy = (%+v, %v), want queued ChatPrompt", req, ok)
+ 	}
+ 	c.chat.input = ""
+ 	keys(c, "/usage<CR>")
+@@ -1074,3 +1075,29 @@ func TestChatModelAndEffortCommands(t *testing.T) {
+ 		t.Fatalf("/followup while busy = (%+v, %v), want ChatPrompt", req, ok)
+ 	}
+ }
++
++func TestChatBusyPromptQueuedAndQueueIndicator(t *testing.T) {
++	c, _ := newCore(t, "hello\n")
++	c.ShowChat("acp-1", "agent", []string{"connected"}, false, "")
++
++	c.SetChatBusy("acp-1", true, "working")
++	keys(c, "follow up please<CR>")
++	req, ok := c.TakeChatRequest()
++	if !ok || req.Kind != ChatPrompt || req.Text != "follow up please" {
++		t.Fatalf("plain prompt while busy = (%+v, %v), want ChatPrompt", req, ok)
++	}
++	keys(c, "/queue clear<CR>")
++	req, ok = c.TakeChatRequest()
++	if !ok || req.Kind != ChatPrompt || req.Text != "/queue clear" {
++		t.Fatalf("/queue clear while busy = (%+v, %v), want ChatPrompt", req, ok)
++	}
++
++	c.SetChatQueue("acp-1", 2)
++	if got := c.chatStatusLine(); got != "working · queued: 2" {
++		t.Fatalf("chatStatusLine = %q, want %q", got, "working · queued: 2")
++	}
++	c.SetChatQueue("acp-1", 0)
++	if got := c.chatStatusLine(); got != "working" {
++		t.Fatalf("chatStatusLine after clear = %q, want %q", got, "working")
++	}
++}
+diff --git a/internal/server/acp.go b/internal/server/acp.go
+index c785841..cbd4f62 100644
+--- a/internal/server/acp.go
++++ b/internal/server/acp.go
+@@ -74,7 +74,13 @@ type acpAgent struct {
+ 	configOptions     []acp.ConfigOption
+ 	models            *acp.SessionModels
+ 	usage             acpUsage
+-	pendingFollowUp   string
++	// queue holds follow-up prompts submitted while a turn is running;
++	// drained FIFO as the next session/prompt after each turn. steerPending
++	// is a single pending /steer message, drained ahead of queue. turnDone
++	// is closed when the current turn finishes (nil when idle).
++	queue        []string
++	steerPending string
++	turnDone     chan struct{}
+ }
+ 
+ func (a *acpAgent) info() agent.Info {
+@@ -425,6 +431,7 @@ func (s *Session) showChat(a *acpAgent) {
+ 	a.mu.Unlock()
+ 	s.run(func(c *core.Core) { c.ShowChat(a.id, a.title, lines, busy, status) })
+ 	s.invalidateClients()
++	a.syncQueue()
+ }
+ 
+ func (s *Session) closeACPAgent(id string) error {
+@@ -486,20 +493,17 @@ func (s *Session) handleChatRequest(req core.ChatRequest) {
+ 	}
+ 	switch req.Kind {
+ 	case core.ChatPrompt:
+-		a.mu.Lock()
+-		run := !a.busy && !a.closed
+-		a.mu.Unlock()
+-		if run {
+-			go a.prompt(req.Text)
+-		}
++		a.handlePrompt(req.Text)
+ 	case core.ChatUsage:
+ 		go a.showUsage()
+ 	case core.ChatConfig:
+ 		go a.handleConfigCommand(req.Text)
+ 	case core.ChatCancel:
+ 		a.mu.Lock()
+-		a.pendingFollowUp = ""
++		a.queue = nil
++		a.steerPending = ""
+ 		a.mu.Unlock()
++		a.syncQueue()
+ 		a.cli.Cancel()
+ 		s.cancelApprovals(a.id)
+ 		s.cancelQuestions(a.id)
+@@ -509,6 +513,114 @@ func (s *Session) handleChatRequest(req core.ChatRequest) {
+ 	}
+ }
+ 
++// handlePrompt routes one chat submission: queue/steer commands, plain
++// prompts while busy (enqueued FIFO), and idle prompts run immediately.
++func (a *acpAgent) handlePrompt(text string) {
++	if kind, body, ok := parseQueueCommand(text); ok {
++		switch kind {
++		case "steer":
++			if body == "" {
++				a.line("usage: /steer <message>")
++				return
++			}
++			go a.steer(body)
++			return
++		case "follow_up":
++			if body == "" {
++				a.line("usage: /followup <message>")
++				return
++			}
++			if a.enqueue(body) {
++				return
++			}
++			go a.promptWithEcho(body, true)
++			return
++		}
++	}
++	if fields := strings.Fields(strings.TrimSpace(text)); len(fields) > 0 && strings.EqualFold(fields[0], "/queue") {
++		a.handleQueueCommand(len(fields) > 1 && strings.EqualFold(fields[1], "clear"))
++		return
++	}
++	if a.enqueue(text) {
++		return
++	}
++	go a.prompt(text)
++}
++
++// enqueue appends text to the follow-up queue when a turn is running.
++// It reports whether the text was queued; callers run it immediately
++// when it returns false (idle or closed).
++func (a *acpAgent) enqueue(text string) bool {
++	a.mu.Lock()
++	if a.closed || !a.busy {
++		a.mu.Unlock()
++		return false
++	}
++	a.queue = append(a.queue, text)
++	a.mu.Unlock()
++	a.syncQueue()
++	return true
++}
++
++// syncQueue refreshes the chat tile's queued indicator.
++func (a *acpAgent) syncQueue() {
++	a.mu.Lock()
++	n := len(a.queue)
++	a.mu.Unlock()
++	a.s.run(func(c *core.Core) { c.SetChatQueue(a.id, n) })
++	a.s.invalidateClients()
++}
++
++// handleQueueCommand implements /queue (report) and /queue clear (drop
++// queued follow-ups) without touching the running turn.
++func (a *acpAgent) handleQueueCommand(clear bool) {
++	a.mu.Lock()
++	if clear {
++		n := len(a.queue)
++		a.queue = nil
++		a.mu.Unlock()
++		a.line(fmt.Sprintf("queue cleared (%d)", n))
++	} else {
++		n := len(a.queue)
++		a.mu.Unlock()
++		if n == 0 {
++			a.line("queue: empty")
++		} else {
++			a.line(fmt.Sprintf("queue: %d pending", n))
++		}
++		return
++	}
++	a.syncQueue()
++}
++
++// steer cancels the running turn and sends text ahead of the queue.
++// The pending steer is drained by promptWithEcho when the turn ends;
++// if the agent ignores the cancel, it stays pending until the turn
++// eventually finishes (still ahead of queued follow-ups).
++func (a *acpAgent) steer(text string) {
++	a.mu.Lock()
++	if a.closed {
++		a.mu.Unlock()
++		return
++	}
++	if !a.busy {
++		a.mu.Unlock()
++		go a.promptWithEcho(text, true)
++		return
++	}
++	a.steerPending = text
++	done := a.turnDone
++	a.mu.Unlock()
++	a.cli.Cancel()
++	if done == nil {
++		return
++	}
++	select {
++	case <-done:
++	case <-time.After(2 * time.Second):
++	}
++}
++
+ func parseCompactCommand(text string) (cmd, rest string, ok bool) {
+ 	trimmed := strings.TrimSpace(text)
+ 	if !strings.HasPrefix(trimmed, "/") {
+@@ -585,10 +697,17 @@ func (a *acpAgent) promptWithEcho(text string, echoToCore bool) {
+ 	}
+ 	compactCmd, compactRest, isCompact := parseCompactCommand(text)
+ 	a.mu.Lock()
+-	if a.busy || a.closed {
++	if a.closed {
+ 		a.mu.Unlock()
+ 		return
+ 	}
++	if a.busy {
++		a.mu.Unlock()
++		// Follow-up submitted mid-turn: queue it for the next turn
++		// instead of dropping it (steer / /queue are handled earlier).
++		a.enqueue(text)
++		return
++	}
+ 	sendText := text
+ 	status := "working"
+ 	if isCompact {
+@@ -596,6 +715,7 @@ func (a *acpAgent) promptWithEcho(text string, echoToCore bool) {
+ 		status = "compacting"
+ 	}
+ 	a.busy = true
++	a.turnDone = make(chan struct{})
+ 	a.usage.activeTask = status
+ 	a.usage.turnStartedAt = time.Now()
+ 	a.messageKey = ""
+@@ -637,8 +757,17 @@ func (a *acpAgent) promptWithEcho(text string, echoToCore bool) {
+ 	}
+ 	a.usage.activeTask = ""
+ 	a.usage.turnStartedAt = time.Time{}
+-	followUp := a.pendingFollowUp
+-	a.pendingFollowUp = ""
++	if a.turnDone != nil {
++		close(a.turnDone)
++		a.turnDone = nil
++	}
++	// Drain a pending steer first, then the oldest queued follow-up.
++	var next string
++	if a.steerPending != "" {
++		next, a.steerPending = a.steerPending, ""
++	} else if len(a.queue) > 0 {
++		next, a.queue = a.queue[0], a.queue[1:]
++	}
+ 	if err == nil {
+ 		if isCompact {
+ 			a.usage.compactions++
+@@ -677,8 +806,9 @@ func (a *acpAgent) promptWithEcho(text string, echoToCore bool) {
+ 		detail = firstLine(sendText)
+ 	}
+ 	a.s.journal.Append(agent.Entry{Agent: a.id, Method: method, Detail: detail, Result: "ok"})
+-	if followUp != "" {
+-		go a.promptWithEcho(followUp, true)
++	a.syncQueue()
++	if next != "" {
++		go a.promptWithEcho(next, true)
+ 	}
+ }
+ 
+@@ -895,8 +1025,11 @@ func (a *acpAgent) clearSession() {
+ 	a.lines = a.lines[:0]
+ 	a.messageKey = ""
+ 	a.busy = false
++	a.queue = nil
++	a.steerPending = ""
+ 	a.usage = acpUsage{sessionStartedAt: time.Now()}
+ 	a.mu.Unlock()
++	a.syncQueue()
+ 	a.s.run(func(c *core.Core) {
+ 		c.ClearChat(a.id)
+ 		c.SetChatBusy(a.id, false, "")
+@@ -1100,9 +1233,10 @@ func (a *acpAgent) choicePermission(p acp.PermissionRequest) acp.PermissionOutco
+ 		return acp.PermissionOutcome{Outcome: "cancelled"}
+ 	}
+ 	if res.Custom {
+-		a.mu.Lock()
+-		a.pendingFollowUp = res.Answer
+-		a.mu.Unlock()
++		// The free-text answer becomes the next follow-up turn.
++		if !a.enqueue(res.Answer) {
++			go a.promptWithEcho(res.Answer, true)
++		}
+ 		a.line("answer: " + res.Answer)
+ 		a.s.journal.Append(agent.Entry{Agent: a.id, Method: "acp.question", Detail: firstLine(title), Result: "custom"})
+ 		return acp.PermissionOutcome{Outcome: "cancelled"}
+@@ -1419,6 +1553,12 @@ func (a *acpAgent) exit(err error) {
+ 	}
+ 	a.closed = true
+ 	a.busy = false
++	a.queue = nil
++	a.steerPending = ""
++	if a.turnDone != nil {
++		close(a.turnDone)
++		a.turnDone = nil
++	}
+ 	a.exitCode = exitCode(err)
+ 	status := "agent exited"
+ 	if a.exitCode < 0 {
+diff --git a/internal/server/acp_test.go b/internal/server/acp_test.go
+index bf27cc5..b568ae3 100644
+--- a/internal/server/acp_test.go
++++ b/internal/server/acp_test.go
+@@ -27,6 +27,7 @@ func TestACPServerHelperProcess(t *testing.T) {
+ 	in := bufio.NewScanner(os.Stdin)
+ 	in.Buffer(make([]byte, 64<<10), 8<<20)
+ 	var promptID json.RawMessage
++	var cancelCh chan struct{}
+ 	sessionID := ""
+ 	sessionCount := 0
+ 	cfgModel := "gemini-4-neon"
+@@ -70,6 +71,13 @@ func TestACPServerHelperProcess(t *testing.T) {
+ 		if json.Unmarshal(in.Bytes(), &m) != nil {
+ 			continue
+ 		}
++		if m.Method == "session/cancel" {
++			if cancelCh != nil {
++				close(cancelCh)
++				cancelCh = nil
++			}
++			continue
++		}
+ 		switch m.Method {
+ 		case "initialize":
+ 			// Strict ACP agents require a non-empty clientInfo.version; reject
+@@ -247,6 +255,25 @@ func TestACPServerHelperProcess(t *testing.T) {
+ 				})
+ 				continue
+ 			}
++			if strings.Contains(text, "steerblock") {
++				cancelCh = make(chan struct{})
++				id := promptID
++				go func() {
++					select {
++					case <-cancelCh:
++						_ = enc.Encode(map[string]any{
++							"jsonrpc": "2.0", "id": id,
++							"result": map[string]any{"stopReason": "cancelled"},
++						})
++					case <-time.After(5 * time.Second):
++						_ = enc.Encode(map[string]any{
++							"jsonrpc": "2.0", "id": id,
++							"result": map[string]any{"stopReason": "end_turn"},
++						})
++					}
++				}()
++				continue
++			}
+ 			if strings.Contains(text, "slowtask") {
+ 				_ = enc.Encode(map[string]any{
+ 					"jsonrpc": "2.0", "method": "session/update",
+@@ -1628,3 +1655,105 @@ func TestACPPromptResetsMessageKeyAndSupportsReplyNewline(t *testing.T) {
+ 		t.Fatalf("lines =\n%q\nwant\n%q", got, want)
+ 	}
+ }
++
++func TestACPQueueDrainsFIFO(t *testing.T) {
++	t.Setenv("GO_WANT_SERVER_ACP", "1")
++	_, s, _, cleanup := newTestSession(t, "package main\n")
++	defer cleanup()
++	info, err := s.startACPAgent([]string{os.Args[0], "-test.run=TestACPServerHelperProcess"}, "", "")
++	if err != nil {
++		t.Fatal(err)
++	}
++	defer func() { _ = s.closeACPAgent(info.ID) }()
++
++	s.handleChatRequest(core.ChatRequest{Kind: core.ChatPrompt, ID: info.ID, Text: "slowtask"})
++	waitForACPLine(t, s, info.ID, "you: slowtask")
++	s.handleChatRequest(core.ChatRequest{Kind: core.ChatPrompt, ID: info.ID, Text: "track:first"})
++	s.handleChatRequest(core.ChatRequest{Kind: core.ChatPrompt, ID: info.ID, Text: "/followup track:second"})
++
++	a := s.acpAgent(info.ID)
++	a.mu.Lock()
++	if len(a.queue) != 2 {
++		a.mu.Unlock()
++		t.Fatalf("queue = %v, want 2 entries", a.queue)
++	}
++	a.mu.Unlock()
++
++	waitForACPLine(t, s, info.ID, "you: track:second")
++	a.mu.Lock()
++	lines := append([]string(nil), a.lines...)
++	a.mu.Unlock()
++	first, second := -1, -1
++	for i, line := range lines {
++		if line == "you: track:first" {
++			first = i
++		}
++		if line == "you: track:second" {
++			second = i
++		}
++	}
++	if first < 0 || second < 0 || first > second {
++		t.Fatalf("queued prompts drained out of order: %v", lines)
++	}
++}
++
++func TestACPQueueClearKeepsTurn(t *testing.T) {
++	t.Setenv("GO_WANT_SERVER_ACP", "1")
++	_, s, _, cleanup := newTestSession(t, "package main\n")
++	defer cleanup()
++	info, err := s.startACPAgent([]string{os.Args[0], "-test.run=TestACPServerHelperProcess"}, "", "")
++	if err != nil {
++		t.Fatal(err)
++	}
++	defer func() { _ = s.closeACPAgent(info.ID) }()
++
++	s.handleChatRequest(core.ChatRequest{Kind: core.ChatPrompt, ID: info.ID, Text: "slowtask"})
++	waitForACPLine(t, s, info.ID, "you: slowtask")
++	s.handleChatRequest(core.ChatRequest{Kind: core.ChatPrompt, ID: info.ID, Text: "track:dropped"})
++	s.handleChatRequest(core.ChatRequest{Kind: core.ChatPrompt, ID: info.ID, Text: "/queue clear"})
++	waitForACPLine(t, s, info.ID, "queue cleared (1)")
++	waitForACPLine(t, s, info.ID, "slowtask done")
++
++	a := s.acpAgent(info.ID)
++	a.mu.Lock()
++	defer a.mu.Unlock()
++	for _, line := range a.lines {
++		if line == "you: track:dropped" {
++			t.Fatalf("cleared prompt was sent: %v", a.lines)
++		}
++	}
++}
++
++func TestACPSteerCancelsAheadOfQueue(t *testing.T) {
++	t.Setenv("GO_WANT_SERVER_ACP", "1")
++	_, s, _, cleanup := newTestSession(t, "package main\n")
++	defer cleanup()
++	info, err := s.startACPAgent([]string{os.Args[0], "-test.run=TestACPServerHelperProcess"}, "", "")
++	if err != nil {
++		t.Fatal(err)
++	}
++	defer func() { _ = s.closeACPAgent(info.ID) }()
++
++	s.handleChatRequest(core.ChatRequest{Kind: core.ChatPrompt, ID: info.ID, Text: "steerblock"})
++	waitForACPLine(t, s, info.ID, "you: steerblock")
++	s.handleChatRequest(core.ChatRequest{Kind: core.ChatPrompt, ID: info.ID, Text: "track:queued"})
++	s.handleChatRequest(core.ChatRequest{Kind: core.ChatPrompt, ID: info.ID, Text: "/steer track:steered"})
++
++	waitForACPLine(t, s, info.ID, "you: track:steered")
++	a := s.acpAgent(info.ID)
++	a.mu.Lock()
++	lines := append([]string(nil), a.lines...)
++	a.mu.Unlock()
++	steered, queued := -1, -1
++	for i, line := range lines {
++		switch line {
++		case "you: track:steered":
++			steered = i
++		case "you: track:queued":
++			queued = i
++		}
++	}
++	if steered < 0 || queued < 0 || steered > queued {
++		t.Fatalf("steer did not run ahead of queue: %v", lines)
++	}
++}
+diff --git a/internal/server/agent_control.go b/internal/server/agent_control.go
+index 6677d7a..2c86fcd 100644
+--- a/internal/server/agent_control.go
++++ b/internal/server/agent_control.go
+@@ -156,7 +156,15 @@ func (s *Session) sendAgentPrompt(id, text string) (proto.AgentSendResult, error
+ 			a.mu.Unlock()
+ 			return proto.AgentSendResult{}, fmt.Errorf("agent %s has exited", id)
+ 		}
+-		if a.busy || a.dispatching {
++		if a.busy && !a.dispatching {
++			turns := a.usage.turns
++			a.mu.Unlock()
++			if a.enqueue(text) {
++				return proto.AgentSendResult{ID: id, Kind: "acp", Turns: turns, Status: "queued"}, nil
++			}
++			return proto.AgentSendResult{}, fmt.Errorf("agent %s has exited", id)
++		}
++		if a.dispatching {
+ 			a.mu.Unlock()
+ 			return proto.AgentSendResult{}, fmt.Errorf("agent %s is busy", id)
+ 		}

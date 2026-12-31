@@ -1,0 +1,1349 @@
+diff --git a/docs/ARCHITECTURE.md b/docs/ARCHITECTURE.md
+index 20c5cc3..d488ac2 100644
+--- a/docs/ARCHITECTURE.md
++++ b/docs/ARCHITECTURE.md
+@@ -112,7 +112,7 @@ internal/
+ 0. **IDE-протокол Claude Code (M2, opt-in).** `internal/agent/ide.go` поднимает WebSocket MCP-сервер (subprotocol `mcp`) только на `127.0.0.1` со случайным 128-битным токеном в заголовке `x-claude-code-ide-authorization`. Lock-файл пишется атомарно в `$CLAUDE_CONFIG_DIR/ide/` или `~/.claude/ide/`. Реализованы `openFile`, `openDiff`, текущее/последнее выделение и `selection_changed`, открытые редакторы, workspace, dirty/save, `close_tab`, `closeAllDiffTabs` и `getDiagnostics` (диагностики текущего LSP, сгруппированные по URI). Позиции выделения 0-based, колонка — UTF-8 byte offset, конец exclusive. Агенту передаются `ENABLE_IDE_INTEGRATION=true` и `CLAUDE_CODE_SSE_PORT`. Этот bridge нужен только для Claude и по умолчанию выключен.
+ 
+ 1. **IDE как MCP-сервер.** `ezh mcp --session myproj` — stdio-мост к сокету сессии на официальном Go SDK для любого MCP-совместимого агента. Доступны инструменты `session_info`, `buffer_list`, `buffer_read`/`buffer_edit`/`buffer_save`, `ui_reveal`, `diagnostics_get`, `lsp_hover`/`lsp_definition`/`lsp_references`/`lsp_rename`, `lsp_code_actions` и `lsp_apply_code_action`. `ezh mcp config --session myproj` печатает сниппет, но не меняет конфиг агента. Например, его можно добавить в `~/.kimi-code/mcp.json` или `$KIMI_CODE_HOME/mcp.json`; Kimi подключает новые серверы при создании сессии. Для Antigravity CLI `ezh mcp config --session myproj --client antigravity` (алиас `--client agy`) печатает готовую команду `agy mcp add`; сам CLI читает `~/.gemini/config/mcp_config.json` (глобально) или `.agents/mcp_config.json` (workspace). ezh чужие конфиги не правит.
+-2. **IDE как ACP-клиент (M6, реализован).** `ezh agent acp --session myproj -- kimi acp` (из редактора — `:agent acp -- kimi acp`) запускает ACP-агента, создаёт сессию в рабочем каталоге и открывает чат-окно. `:agent acp antigravity` — то же для Antigravity CLI (`agy acp`); `:agent acp agy` — алиас. `internal/acp` реализует JSON-RPC 2.0 поверх stdio: `initialize`, `session/new`, `session/prompt`, `session/cancel`, `session/update` (текст, reasoning, tool calls, план), `session/request_permission` и `elicitation/create` (`mode: "form"`). В `initialize` поле `clientInfo.version` всегда заполнено версией ezh (`dev` для сборки без `-ldflags`): строгие ACP-агенты отклоняют handshake без неё; также рекламируется `clientCapabilities.elicitation.form = {}`. Обычные разрешения показываются в общем окне approvals: `y` выбирает первый `allow_*`, `n` — первый `reject_*`, `a` разрешает и включает `auto`, `s` разрешает и включает `semi`, `Ctrl-c` отменяет ход и отвечает `cancelled`; если запрос предлагает `allow_always` или `reject_always`, под записью перечисляются все стандартные опции с номерами, и клавиши `1`–`9` выбирают любую (например, `Allow always` / `Reject always`), а решение пишется в журнал агента как `allowed` / `allowed-always` / `rejected` / `rejected-always`; режимы `[agents.acp] permissions = "ask"|"semi"|"auto"` (или `--permissions`) позволяют отвечать на часть запросов без окна (раздел 4.4). Запросы с выбором вариантов (`elicitation/create` в режиме `form` и `session/request_permission` с несколькими однотипными или нестандартными опциями) никогда не авто-подтверждаются в `auto`/`semi`, а открывают интерактивное окно вопросов (`Agent asks`): одиночный и множественный выбор (`oneOf`/`anyOf`/`enum`/`items`), boolean и текстовый/числовой ввод с сохранением порядка полей из JSON-схемы; навигация стрелками/`j`/`k`, `1..9`, `Space` (чекбоксы), `Tab`/`Shift-Tab` (между вопросами формы), `Enter`, `Esc` и клик мышью, плюс запись вопроса и ответа в транскрипт чата и журнал. Переключение ACP-агента в `auto` также принимает и закрывает все diff-ы, накопленные этим агентом до переключения, не меняя текущий текст; changeset-ы других агентов остаются без изменений. Для PTY `:agent permissions [<id>] ask|auto` (а также клавиша `a` или кнопка `[Auto session]` прямо на экране diff-ревью) управляет только review файловых diff-ов и хранится в памяти текущей сессии: `auto` принимает накопленные diff-ы и отключает review новых изменений до выхода процесса или переключения обратно в `ask`; внутренние запросы разрешений PTY-приложения ezh не перехватывает. Клиент не рекламирует `fs/*` и `terminal/*`: агент работает с файлами своего `cwd` сам, а ezh владеет только чатом, вопросами и правами. `Ctrl-q d` отключает TUI, агент продолжает работать; `:agent show <id>` или `ezh agent show <id>` снова открывает чат. Чат живёт в тайле (M11): `Esc`, `Ctrl-q a` и `Ctrl`+ПКМ прячут его в статус-строку без остановки агента, `×` и `Ctrl-q x` останавливают агента и закрывают тайл, а `:tile chat` возвращает на экран. Поле ввода переносит длинный текст целиком, `Shift-Enter`/`Alt-Enter` добавляют строку; стрелки `←`/`→`/`↑`/`↓`, `Home`/`End`, `Delete`/`Backspace` и клик мышью управляют курсором внутри ввода (на верхней/нижней строке ввода `↑`/`↓` прокручивают транскрипт), а вставка идёт в текущую позицию курсора. `Ctrl-g` (или клик по подсказке `Ctrl-g vim` в статус-строке тайла) переключает полноценный Vim-режим ввода поверх движка `internal/vim` (Normal/Insert/Visual, motions, операторы, text objects, undo/redo, индикатор `VIM NORMAL`/`VIM INSERT`/`VIM VISUAL` в статусе); `Esc` в Insert/Visual возвращает в Normal, `Esc` в Normal (или повторный `Ctrl-g`) выходит из Vim-режима обратно в обычный ввод, не сворачивая чат. Drag мышью выделяет текст транскрипта (включая Unicode и перенесённые строки), `Ctrl-c` или ПКМ копируют его одновременно в системный и внутренний ACP-буфер, `Ctrl-v` вставляет внутренний буфер в поле ввода; bracketed paste терминала тоже вставляется напрямую. Без выделения `Ctrl-c` по-прежнему отменяет текущий ход. В ответах сохраняются переводы строк, а Markdown форматируется полноценно по кэшированной раскладке без выделения памяти на кадр: заголовки (без `#`), маркированные (`•`), нумерованные (`1.`) и checkbox-списки (`☐`/`☑`) с висячим отступом при переносе, цитаты (`│ `), горизонтальные линии (`─`), code fence с языковой подсветкой поверх `ChatCode` и сохранением отступа, таблицы GFM (`┌─┬─┐`/`├─┼─┤`/`└─┴─┘` с выравниванием и переносом внутри ячеек), жирный текст, курсив, inline-код и кликабельные ссылки (Markdown-ссылки `[text](target)`, ссылочные `[text][ref]` с `[ref]: target`, автоссылки `<https://...>`/`<file://...>` и голые URL `http(s)://...`/`file://...`, в том числе внутри таблиц и при переносе на несколько строк); клик (без drag-выделения) по ссылке на файл репозитория открывает его во вкладке редактора (с поддержкой `#L42`/`:42:5` и `#heading`, для директорий — в тайле `Project`), а внешние `http(s)://`/`mailto:` открываются на стороне клиента через `ui.open_url`; после slash-команды ответ отделяется пустой строкой. `/clear` не отправляется как prompt: клиент вызывает ACP `session/new` в том же процессе и chat-тайле с прежним `cwd`, затем очищает локальный транскрипт и сбрасывает статистику сессии; id агента, тайл и permissions сохраняются, меняется ACP session id. `/compact` и `/compress` (включая необязательные аргументы) передаются агенту через `session/prompt` со статусом `compacting` (если агент объявил через `available_commands_update` только одну из команд `compact`/`compress`, вторая автоматически сопоставляется с объявленной; поддерживаются `compaction_update` и `compaction_summary_chunk`). Команда `/usage` работает неблокирующе в любой момент — в том числе пока выполняется задача агента или `/compact` (включая ввод из Vim-режима): сервер мгновенно печатает снимок состояния (`idle`/`working`/`compacting` + длительность), текущую модель и уровень рассуждений (если объявлены агентом), заполненность контекста и стоимость из `usage_update`, накопленные токены из ответов `session/prompt`, число ходов/сжатий, список доступных команд агента, а для Antigravity (`agy acp`) дополнительно подтягивает текущую квоту аккаунта через `agy usage --json` с таймаутом 5с без блокировки активного хода. Команды `/model [name]` и `/effort [level]` переключают модель и уровень рассуждений живой ACP-сессии через `session/set_config_option` (`configOptions` категорий `model`/`thought_level`, с fallback на `session/set_model` для агентов только с `models` и синхронизацией по `config_option_update`): при однозначном аргументе переключение происходит сразу, а без аргумента или при нескольких совпадениях открывается интерактивное окно выбора.
++2. **IDE как ACP-клиент (M6, реализован).** `ezh agent acp --session myproj -- kimi acp` (из редактора — `:agent acp -- kimi acp`) запускает ACP-агента, создаёт сессию в рабочем каталоге и открывает чат-окно. `:agent acp antigravity` — то же для Antigravity CLI (`agy acp`); `:agent acp agy` — алиас. `internal/acp` реализует JSON-RPC 2.0 поверх stdio: `initialize`, `session/new`, `session/prompt`, `session/cancel`, `session/update` (текст, reasoning, tool calls, план), `session/request_permission` и `elicitation/create` (`mode: "form"`). В `initialize` поле `clientInfo.version` всегда заполнено версией ezh (`dev` для сборки без `-ldflags`): строгие ACP-агенты отклоняют handshake без неё; также рекламируется `clientCapabilities.elicitation.form = {}`. Обычные разрешения показываются в общем окне approvals: `y` выбирает первый `allow_*`, `n` — первый `reject_*`, `a` разрешает и включает `auto`, `s` разрешает и включает `semi`, `Ctrl-c` отменяет ход и отвечает `cancelled`; если запрос предлагает `allow_always` или `reject_always`, под записью перечисляются все стандартные опции с номерами, и клавиши `1`–`9` выбирают любую (например, `Allow always` / `Reject always`), а решение пишется в журнал агента как `allowed` / `allowed-always` / `rejected` / `rejected-always`; режимы `[agents.acp] permissions = "ask"|"semi"|"auto"` (или `--permissions`) позволяют отвечать на часть запросов без окна (раздел 4.4). Запросы с выбором вариантов (`elicitation/create` в режиме `form` и `session/request_permission` с несколькими однотипными или нестандартными опциями) никогда не авто-подтверждаются в `auto`/`semi`, а открывают интерактивное окно вопросов (`Agent asks`): одиночный и множественный выбор (`oneOf`/`anyOf`/`enum`/`items`), boolean и текстовый/числовой ввод с сохранением порядка полей из JSON-схемы; навигация стрелками/`j`/`k`, `1..9`, `Space` (чекбоксы), `Tab`/`Shift-Tab` (между вопросами формы), `Enter`, `Esc` и клик мышью, плюс запись вопроса и ответа в транскрипт чата и журнал. Переключение ACP-агента в `auto` также принимает и закрывает все diff-ы, накопленные этим агентом до переключения, не меняя текущий текст; changeset-ы других агентов остаются без изменений. Для PTY `:agent permissions [<id>] ask|auto` (а также клавиша `a` или кнопка `[Auto session]` прямо на экране diff-ревью) управляет только review файловых diff-ов и хранится в памяти текущей сессии: `auto` принимает накопленные diff-ы и отключает review новых изменений до выхода процесса или переключения обратно в `ask`; внутренние запросы разрешений PTY-приложения ezh не перехватывает. Клиент не рекламирует `fs/*` и `terminal/*`: агент работает с файлами своего `cwd` сам, а ezh владеет только чатом, вопросами и правами. `Ctrl-q d` отключает TUI, агент продолжает работать; `:agent show <id>` или `ezh agent show <id>` снова открывает чат. Чат живёт в тайле (M11): `Esc`, `Ctrl-q a` и `Ctrl`+ПКМ прячут его в статус-строку без остановки агента, `×` и `Ctrl-q x` останавливают агента и закрывают тайл, а `:tile chat` возвращает на экран. Поле ввода переносит длинный текст целиком, `Shift-Enter`/`Alt-Enter` добавляют строку; стрелки `←`/`→`/`↑`/`↓`, `Home`/`End`, `Delete`/`Backspace` и клик мышью управляют курсором внутри ввода (на верхней/нижней строке ввода `↑`/`↓` прокручивают транскрипт), а вставка идёт в текущую позицию курсора. `Ctrl-g` (или клик по подсказке `Ctrl-g vim` в статус-строке тайла) переключает полноценный Vim-режим ввода поверх движка `internal/vim` (Normal/Insert/Visual, motions, операторы, text objects, undo/redo, индикатор `VIM NORMAL`/`VIM INSERT`/`VIM VISUAL` в статусе); `Esc` в Insert/Visual возвращает в Normal, `Esc` в Normal (или повторный `Ctrl-g`) выходит из Vim-режима обратно в обычный ввод, не сворачивая чат. Drag мышью выделяет текст транскрипта (включая Unicode и перенесённые строки), `Ctrl-c` или ПКМ копируют его одновременно в системный и внутренний ACP-буфер, `Ctrl-v` вставляет внутренний буфер в поле ввода; bracketed paste терминала тоже вставляется напрямую. Без выделения `Ctrl-c` по-прежнему отменяет текущий ход и очищает очередь follow-up. Пока агент занят, `Enter` добавляет сообщение в очередь follow-up конкретного агента (`you (queued): …` в транскрипте, счётчик `working · queued: N` в статусе чата — строка кешируется, рендер без аллокаций) и оно автоматически уходит следующим `session/prompt` по мере завершения хода, в порядке FIFO; `/followup <msg>` ставит в очередь явно, `/queue clear` очищает очередь, не трогая активный ход, а `/steer <msg>` отправляет `session/cancel`, ждёт остановки хода (до 5с) и отправляет сообщение перед сообщениями из очереди (если агент игнорирует отмену, сообщение ждёт завершения хода, а не гонится за вторым prompt; хвост хода сам забирает steer > ответ на вопрос > очередь, удерживая слот хода занятом). Выход агента и закрытие сессии очищают очередь без утечек горутин. Нативное поведение Pi RPC (`/steer`, `/followup`, `clear_queue` при отмене) не меняется: обычный prompt у занятого RPC-агента не ставится в очередь, а получает подсказку в транскрипте. В ответах сохраняются переводы строк, а Markdown форматируется полноценно по кэшированной раскладке без выделения памяти на кадр: заголовки (без `#`), маркированные (`•`), нумерованные (`1.`) и checkbox-списки (`☐`/`☑`) с висячим отступом при переносе, цитаты (`│ `), горизонтальные линии (`─`), code fence с языковой подсветкой поверх `ChatCode` и сохранением отступа, таблицы GFM (`┌─┬─┐`/`├─┼─┤`/`└─┴─┘` с выравниванием и переносом внутри ячеек), жирный текст, курсив, inline-код и кликабельные ссылки (Markdown-ссылки `[text](target)`, ссылочные `[text][ref]` с `[ref]: target`, автоссылки `<https://...>`/`<file://...>` и голые URL `http(s)://...`/`file://...`, в том числе внутри таблиц и при переносе на несколько строк); клик (без drag-выделения) по ссылке на файл репозитория открывает его во вкладке редактора (с поддержкой `#L42`/`:42:5` и `#heading`, для директорий — в тайле `Project`), а внешние `http(s)://`/`mailto:` открываются на стороне клиента через `ui.open_url`; после slash-команды ответ отделяется пустой строкой. `/clear` не отправляется как prompt: клиент вызывает ACP `session/new` в том же процессе и chat-тайле с прежним `cwd`, затем очищает локальный транскрипт и сбрасывает статистику сессии; id агента, тайл и permissions сохраняются, меняется ACP session id. `/compact` и `/compress` (включая необязательные аргументы) передаются агенту через `session/prompt` со статусом `compacting` (если агент объявил через `available_commands_update` только одну из команд `compact`/`compress`, вторая автоматически сопоставляется с объявленной; поддерживаются `compaction_update` и `compaction_summary_chunk`). Команда `/usage` работает неблокирующе в любой момент — в том числе пока выполняется задача агента или `/compact` (включая ввод из Vim-режима): сервер мгновенно печатает снимок состояния (`idle`/`working`/`compacting` + длительность), текущую модель и уровень рассуждений (если объявлены агентом), заполненность контекста и стоимость из `usage_update`, накопленные токены из ответов `session/prompt`, число ходов/сжатий, список доступных команд агента, а для Antigravity (`agy acp`) дополнительно подтягивает текущую квоту аккаунта через `agy usage --json` с таймаутом 5с без блокировки активного хода. Команды `/model [name]` и `/effort [level]` переключают модель и уровень рассуждений живой ACP-сессии через `session/set_config_option` (`configOptions` категорий `model`/`thought_level`, с fallback на `session/set_model` для агентов только с `models` и синхронизацией по `config_option_update`): при однозначном аргументе переключение происходит сразу, а без аргумента или при нескольких совпадениях открывается интерактивное окно выбора.
+ 3. **IDE как клиент Pi RPC (JSONL поверх stdio).** `ezh agent rpc [--session s] [--no-attach] [--worktree branch] [--permissions ask|auto] -- <command>` и `:agent rpc pi` (или `:agent rpc -- pi --mode rpc ...`) запускают агента `pi` в headless-режиме `--mode rpc` и открывают его в том же чат-тайле `panelChat`, что и ACP (`agent.Info.Kind = "rpc"`). `internal/pirpc` реализует строгий LF-JSONL протокол Pi (`get_state`, `get_available_models`, `get_available_thinking_levels`, `get_commands`, `get_session_stats`, `prompt`, `steer`, `follow_up`, `clear_queue`, `abort`, `new_session`, `compact`, `set_model`, `set_thinking_level`, `bash`, `abort_bash`) и обрабатывает поток событий (`message_start`/`message_update`/`message_end`, `tool_execution_*`, `compaction_*`, `auto_retry_*`, `thinking_level_changed`, `agent_settled`) и подпротокол Extension UI (`select`, `confirm`, `input`, `editor` через общую очередь `Agent asks`, плюс fire-and-forget `notify`/`setTitle`). В чате работают `/clear` (`new_session`), `/compact`/`/compress` (`compact`), неблокирующий `/usage` (`get_session_stats` + `get_state`), `/model [name]` (`set_model`), `/effort [level]` / `/thinking [level]` (`set_thinking_level`), а также `/steer <msg>` и `/followup <msg>` прямо во время генерации; `Ctrl-c` без выделения вызывает `clear_queue` + `abort`. При остановке клиент сначала закрывает `stdin` для штатного завершения `pi`. Внешние правки файлов на диске ревьюятся так же, как для PTY, с переключением `ask`/`auto` через `:agent permissions [<id>] ask|auto`, `--permissions` или `[agents.rpc] permissions` (`[agents.rpc] debug = true` включает запись входящих JSONL-строк в `state/agents/<id>.log`).
+ 4. **Любой агент в PTY-панели (M2, тайлинг в M3).** `ezh agent run [--session s] [--no-attach] [--worktree branch] -- <command> [args...]` запускает явно указанную команду, будь то `kimi`, `opencode`, `pi`, `claude`, `codex`, `agy` или другой CLI; из самого редактора то же делают `:agent [run] [--] <command>`, `:agent list`, `:agent show <id>` и `:agent close <id>`. Встроенного дефолта нет, но `[agents] default = ["command", "args..."]` задаёт команду для `ezh agent run` и `:agent run` без аргументов; явная команда всегда имеет приоритет. `internal/term` использует `creack/pty` и `vt10x`; ядро получает только неизменяемые снимки экрана. Панель принадлежит серверу и продолжает работать после detach, лог пишется в `state/agents/`, окружение содержит `EZH_SESSION`. `F10` возвращает фокус редактору, оставляя панели видимыми; `Ctrl-q a` скрывает сфокусированную панель, `Ctrl-q i` переключает видимые панели, `Ctrl-q d` отключает клиента. `Space i` из редактора фокусирует или циклит видимые панели, а при их отсутствии открывает список агентов. Клиент нормализует Ctrl+буквы и команды `a`/`d`/`i`, набранные в русской раскладке. Когда процесс завершается, его панель закрывается, фокус возвращается редактору, а код выхода пишется в строку сообщений; клиент `ezh agent run` отключается обратно в shell, а `ezh agent show` снова показывает финальный экран. `ezh agent list/show/close` управляют процессами, а `ezh ls` показывает число работающих агентов, включая ACP.
+ 
+diff --git a/docs/acp.md b/docs/acp.md
+index ebb2b35..6d899b2 100644
+--- a/docs/acp.md
++++ b/docs/acp.md
+@@ -41,11 +41,13 @@ syntax highlighting, GFM tables, bold/italic/inline code and clickable links.
+ A file link opens the file in the editor tab (`#L42`, `:42:5` and `#heading`
+ suffixes work); external `http(s)://`/`mailto:` links open on the client.
+ 
+-- `Enter` sends; `Shift-Enter`/`Alt-Enter` insert a newline.
++- `Enter` sends; `Shift-Enter`/`Alt-Enter` insert a newline. While the agent
++  is busy, `Enter` queues the message as a follow-up (see below).
+ - `Esc` closes the tile while the agent keeps running; `×`/`Ctrl-q x` stop it.
+ - Drag selects transcript text; `Ctrl-c` or right-click copies it to the
+   system and the internal ACP clipboard; `Ctrl-v` inserts the internal
+-  clipboard into the input. Without a selection `Ctrl-c` cancels the turn.
++  clipboard into the input. Without a selection `Ctrl-c` cancels the turn and
++  drops the queued follow-ups.
+ - `Ctrl-g` toggles a full Vim editing mode for the input.
+ 
+ `agents.md` lists every tile and panel action.
+@@ -59,6 +61,10 @@ suffixes work); external `http(s)://`/`mailto:` links open on the client.
+ /usage             print a non-blocking usage snapshot (works while busy)
+ /model [name]      switch the model (interactive picker without an argument)
+ /effort [level]    switch the thinking level (/thinking works too)
++/steer <message>   cancel the running turn and send the message next,
++                   ahead of any queued follow-ups
++/followup <msg>    queue a message for the next turn (same as Enter while busy)
++/queue clear       drop the queued follow-ups without touching the active turn
+ ```
+ 
+ `/clear` calls ACP `session/new` in the same process with the same `cwd`,
+@@ -71,6 +77,24 @@ never blocks the running turn). `/model` and `/effort` switch a live session
+ through `session/set_config_option` (with a `session/set_model` fallback for
+ agents that only expose models).
+ 
++## Follow-up queue and steer
++
++ACP `session/prompt` is one synchronous turn with no native mid-turn steer,
++so ezh implements both sides:
++
++- **Follow-up queue (default).** Submitting a message while the agent is busy
++  appends it to a per-agent FIFO queue (`you (queued): <message>` in the
++  transcript) and the chat status shows `working · queued: N`. Each queued
++  message is sent as the next `session/prompt` automatically, in order, as
++  soon as the current turn returns. `/queue clear` drops the queue without
++  touching the active turn; `Ctrl-c` cancels the turn and drops the queue.
++- **Steer (explicit).** `/steer <message>` sends ACP `session/cancel`, waits
++  briefly (up to 5s) for the turn to stop, and sends the steering message as
++  the next prompt ahead of any queued follow-ups. If the agent ignores the
++  cancel, the message stays at the front of the pipeline and goes out when
++  the turn ends instead of racing a second prompt. Closing or exiting the
++  agent clears the queue.
++
+ ## Permissions
+ 
+ ACP agents edit files on their own, so their `session/request_permission`
+diff --git a/docs/agents.md b/docs/agents.md
+index e91cc9d..9857795 100644
+--- a/docs/agents.md
++++ b/docs/agents.md
+@@ -117,7 +117,7 @@ Then `ezh agent run` and `:agent run` use that command. There is no built-in def
+ 
+ ## ACP chat
+ 
+-`:agent acp kimi` (or the explicit `:agent acp -- kimi acp`) starts an ACP agent in a chat window instead of a PTY. `:agent acp antigravity` (or `:agent acp agy`) is the same for Antigravity CLI (`agy acp`), and `:agent acp opencode` for OpenCode (`opencode acp`). `Enter` sends a prompt, `Shift-Enter` or `Alt-Enter` inserts a newline, arrow keys (`Left`/`Right`/`Up`/`Down`), `Home`/`End`, `Delete`/`Backspace`, and mouse clicks move and edit at the cursor inside the input (`Up`/`Down` scroll the transcript when at the top/bottom input row), and `Esc` hides the window while the agent keeps running; `:agent show <id>` reopens it. Press `Ctrl-g` (or click `Ctrl-g vim` in the chat status bar) to toggle full Vim editing mode in the input box (`VIM NORMAL`/`VIM INSERT`/`VIM VISUAL`, with motions, operators, text objects, visual selection, and undo/redo); press `Esc` from Vim Normal (or `Ctrl-g`) to exit Vim mode without collapsing the chat. Dragging over the transcript selects text, and `Ctrl-c` or right-click copies it to both the system clipboard and the chat's internal clipboard. `Ctrl-v` inserts the copied text into the input. On macOS, `Cmd-c`/`Cmd-v` copy and paste the system clipboard; on Linux use `Ctrl-Shift-c`/`Ctrl-Shift-v`. Terminal bracketed paste also inserts directly. Without a selection, `Ctrl-c` cancels the running turn. Responses preserve newlines and render full Markdown (headings, bullet/numbered/check lists with hanging indents, blockquotes, horizontal rules, syntax-highlighted fenced code blocks, GFM tables with alignment and cell wrapping, bold, italic, inline code, and clickable links — Markdown `[label](target)`, reference `[label][ref]`, autolinks `<url>`, and bare `http(s)://`/`file://` URLs): clicking a repository file link opens it in the editor (supporting `#L42`, `:42:5`, and `#heading`), clicking a directory opens it in the Project tile, and clicking an external URL opens it on the attached client without interfering with drag selection; slash-command responses start after a blank line. `/clear` issues a new ACP `session/new` in the same process and chat tile, then clears the visible transcript and resets per-session usage stats; the command itself is not sent as a prompt. `/compact` and `/compress` (with optional arguments) are forwarded to the agent with a `compacting` status, automatically translating between `/compact` and `/compress` when the agent advertises only one of them via `available_commands_update`. `/usage` is handled locally on the server without blocking on the running turn or compaction—so it works even while the agent is busy or compacting (including from Vim mode)—reporting live task state, active model and reasoning effort when advertised, context window and cost from `usage_update`, token totals from `session/prompt` results, turn/compaction counts, advertised slash commands, and for Antigravity (`agy acp`) the live account quota from `agy usage --json` (5s timeout, with a graceful fallback if unavailable). `/model [name]` and `/effort [level]` switch the live ACP session's model and reasoning effort via `session/set_config_option` (falling back to `session/set_model` when an agent exposes only `models`, and syncing live changes from `config_option_update`): a unique argument switches immediately, while no argument (or an ambiguous filter) opens the interactive selector. Permission requests appear in the same approvals window as MCP policies (`y` allows, `n` rejects). When an ACP agent asks interactive questions via `elicitation/create` (form mode) or a multi-choice `session/request_permission`, ezh opens the interactive question selector (`Agent asks`, never auto-approved even in `auto` mode) supporting single-select, multi-select (`Space`/`1..9`), multi-question forms (`Tab`/`Shift-Tab`), text/number inputs, and mouse clicks (`Enter` confirms, `Esc` cancels, `Ctrl-q d` detaches), and logs the question and answer to the chat transcript. Switching an agent to `auto` with `:agent permissions <id> auto` or `a` in its approval window also accepts all diffs it accumulated before the switch and closes their review. PTY agents support session-local `ask`/`auto` diff review too: `:agent permissions auto` targets the focused PTY, accepts its pending diffs and leaves subsequent filesystem edits without review. PTY auto does not answer prompts inside the terminal application and resets when the process exits or the session stops. `EZH_AGY_REAL=1 go test ./internal/acp -run TestRealAntigravity` checks a signed-in Antigravity CLI.
++`:agent acp kimi` (or the explicit `:agent acp -- kimi acp`) starts an ACP agent in a chat window instead of a PTY. `:agent acp antigravity` (or `:agent acp agy`) is the same for Antigravity CLI (`agy acp`), and `:agent acp opencode` for OpenCode (`opencode acp`). `Enter` sends a prompt, `Shift-Enter` or `Alt-Enter` inserts a newline, arrow keys (`Left`/`Right`/`Up`/`Down`), `Home`/`End`, `Delete`/`Backspace`, and mouse clicks move and edit at the cursor inside the input (`Up`/`Down` scroll the transcript when at the top/bottom input row), and `Esc` hides the window while the agent keeps running; `:agent show <id>` reopens it. Press `Ctrl-g` (or click `Ctrl-g vim` in the chat status bar) to toggle full Vim editing mode in the input box (`VIM NORMAL`/`VIM INSERT`/`VIM VISUAL`, with motions, operators, text objects, visual selection, and undo/redo); press `Esc` from Vim Normal (or `Ctrl-g`) to exit Vim mode without collapsing the chat. Dragging over the transcript selects text, and `Ctrl-c` or right-click copies it to both the system clipboard and the chat's internal clipboard. `Ctrl-v` inserts the copied text into the input. On macOS, `Cmd-c`/`Cmd-v` copy and paste the system clipboard; on Linux use `Ctrl-Shift-c`/`Ctrl-Shift-v`. Terminal bracketed paste also inserts directly. Without a selection, `Ctrl-c` cancels the running turn and drops the queued follow-ups. While the agent is busy, `Enter` appends the message to a per-agent follow-up queue (`you (queued): …` in the transcript, `working · queued: N` in the chat status) and it is sent automatically as the next prompt, in FIFO order, when the turn returns; `/followup <msg>` queues explicitly, `/queue clear` drops the queue without touching the active turn, and `/steer <msg>` sends `session/cancel`, waits briefly (up to 5s) for the turn to stop and sends the message ahead of queued follow-ups (if the agent ignores the cancel, the message goes out when the turn ends instead of racing a second prompt). Agent exit and session close clear the queue. Responses preserve newlines and render full Markdown (headings, bullet/numbered/check lists with hanging indents, blockquotes, horizontal rules, syntax-highlighted fenced code blocks, GFM tables with alignment and cell wrapping, bold, italic, inline code, and clickable links — Markdown `[label](target)`, reference `[label][ref]`, autolinks `<url>`, and bare `http(s)://`/`file://` URLs): clicking a repository file link opens it in the editor (supporting `#L42`, `:42:5`, and `#heading`), clicking a directory opens it in the Project tile, and clicking an external URL opens it on the attached client without interfering with drag selection; slash-command responses start after a blank line. `/clear` issues a new ACP `session/new` in the same process and chat tile, then clears the visible transcript and resets per-session usage stats; the command itself is not sent as a prompt. `/compact` and `/compress` (with optional arguments) are forwarded to the agent with a `compacting` status, automatically translating between `/compact` and `/compress` when the agent advertises only one of them via `available_commands_update`. `/usage` is handled locally on the server without blocking on the running turn or compaction—so it works even while the agent is busy or compacting (including from Vim mode)—reporting live task state, active model and reasoning effort when advertised, context window and cost from `usage_update`, token totals from `session/prompt` results, turn/compaction counts, advertised slash commands, and for Antigravity (`agy acp`) the live account quota from `agy usage --json` (5s timeout, with a graceful fallback if unavailable). `/model [name]` and `/effort [level]` switch the live ACP session's model and reasoning effort via `session/set_config_option` (falling back to `session/set_model` when an agent exposes only `models`, and syncing live changes from `config_option_update`): a unique argument switches immediately, while no argument (or an ambiguous filter) opens the interactive selector. Permission requests appear in the same approvals window as MCP policies (`y` allows, `n` rejects). When an ACP agent asks interactive questions via `elicitation/create` (form mode) or a multi-choice `session/request_permission`, ezh opens the interactive question selector (`Agent asks`, never auto-approved even in `auto` mode) supporting single-select, multi-select (`Space`/`1..9`), multi-question forms (`Tab`/`Shift-Tab`), text/number inputs, and mouse clicks (`Enter` confirms, `Esc` cancels, `Ctrl-q d` detaches), and logs the question and answer to the chat transcript. Switching an agent to `auto` with `:agent permissions <id> auto` or `a` in its approval window also accepts all diffs it accumulated before the switch and closes their review. PTY agents support session-local `ask`/`auto` diff review too: `:agent permissions auto` targets the focused PTY, accepts its pending diffs and leaves subsequent filesystem edits without review. PTY auto does not answer prompts inside the terminal application and resets when the process exits or the session stops. `EZH_AGY_REAL=1 go test ./internal/acp -run TestRealAntigravity` checks a signed-in Antigravity CLI.
+ 
+ ## Policies and edit review
+ 
+diff --git a/docs/tasks/22-acp-queue-and-steer.md b/docs/tasks/22-acp-queue-and-steer.md
+index 5aa1d3f..fbd0fa8 100644
+--- a/docs/tasks/22-acp-queue-and-steer.md
++++ b/docs/tasks/22-acp-queue-and-steer.md
+@@ -1,6 +1,6 @@
+ # 22 — ACP Follow-Up Queue & Steer (`cancel` + Re-Prompt)
+ 
+-- **Status:** todo
++- **Status:** done
+ - **Priority:** medium
+ - **Area:** Agents / ACP / UX
+ - **Related:** `19-multi-agent-workspace.md`, `21-acp-permission-allow-always.md`
+@@ -38,12 +38,17 @@ Standard ACP `session/prompt` is a single synchronous turn with no native mid-tu
+ 
+ ## Acceptance Criteria
+ 
+-- [ ] Sending a message while an ACP turn is active queues it and dispatches it automatically after the active turn returns.
+-- [ ] Queue count is visible in the chat UI/status while messages are waiting, and `render` remains allocation-free.
+-- [ ] `/steer <message>` cancels the active ACP turn, waits for stop, and dispatches the steering message before queued follow-ups.
+-- [ ] Closing/exiting the agent while messages are queued does not hang or leak goroutines.
+-- [ ] Tests cover: follow-up queue dispatch order, queue clear, `/steer` cancelling active turn and running before queued items, and clean shutdown; `go test ./...` and `gofmt -l .` pass.
++- [x] Sending a message while an ACP turn is active queues it and dispatches it automatically after the active turn returns.
++- [x] Queue count is visible in the chat UI/status while messages are waiting, and `render` remains allocation-free.
++- [x] `/steer <message>` cancels the active ACP turn, waits for stop, and dispatches the steering message before queued follow-ups.
++- [x] Closing/exiting the agent while messages are queued does not hang or leak goroutines.
++- [x] Tests cover: follow-up queue dispatch order, queue clear, `/steer` cancelling active turn and running before queued items, and clean shutdown; `go test ./...` and `gofmt -l .` pass.
+ 
+ ## Progress Log
+ 
+-- _Not started._
++- Implemented the follow-up queue and steer entirely server-side (core keeps owning UI state): `internal/server/acp_queue.go` adds the per-agent FIFO `acpAgent.queue` + `steerPending`, `/steer`/`/followup` routing via the existing `parseQueueCommand`, `/queue clear`, `enqueueFollowUp` (`you (queued): …` transcript line + `SetChatQueued` status push), `steer` (`session/cancel` + approval/question cancel, ≤5s stop wait, message stays at the pipeline front if the agent ignores the cancel), `popNextLocked` (steer > pending question answer > FIFO queue), `drain` (claims the turn under the lock) and `syncQueue`.
++- `internal/server/acp.go`: `promptWithEcho` became `runPrompt(text, echoToCore, skipEcho, claimed)`; the turn tail pops the next message under the same lock and keeps the turn slot claimed while a steer/queued continuation runs (no submission can slip in between); `ChatCancel`, `/clear` and agent exit clear the queue; `internal/core/chat.go` forwards every busy submit as `ChatPrompt`, caches the status line (`working · queued: N`, allocation-free render) and adds `SetChatQueued`.
++- Pi RPC native behavior untouched (`docs/tasks` scope note): a plain busy prompt gets a transcript hint instead of being silently dropped, since the core now forwards busy submits.
++- Tests: `internal/server/acp_test.go` fake agent learned `session/cancel` (cancellable slow task) and a `reply:` echo marker; new `TestACPFollowUpQueueDispatchesAfterTurn`, `TestACPQueueClearKeepsActiveTurn`, `TestACPSteerCancelsActiveTurnAndRunsBeforeQueue`, `TestACPQueueClearedOnAgentClose`; `internal/core/chat_test.go` busy-submit expectations updated plus queued status-line assertions; `internal/server/pirpc_test.go` asserts the busy hint.
++- Docs updated: `docs/acp.md` (commands + new “Follow-up queue and steer” section), `docs/agents.md` (identical to `docs/AGENTS.md`, shared inode), Russian `docs/ARCHITECTURE.md` §ACP.
++- Verified: `go test ./...`, `make check`, `gofmt -l .` pass; `go test -race` on the new queue/steer tests passes (two pre-existing `/usage`-while-busy tests are flaky under `-race` on the base commit too — 450ms fake task vs. race slowdown).
+diff --git a/docs/tasks/README.md b/docs/tasks/README.md
+index ce80dd5..06984a3 100644
+--- a/docs/tasks/README.md
++++ b/docs/tasks/README.md
+@@ -9,7 +9,7 @@ Master index for planned post-M12 features and improvements. Each task has its o
+ ## Summary
+ 
+ - **Total tasks:** 23
+-- **Done:** 6 / 23 (`03`, `15`, `16`, `20`, `21`, `23`)
++- **Done:** 7 / 23 (`03`, `15`, `16`, `20`, `21`, `22`, `23`)
+ - **In progress:** 0
+ - **High priority:** 4 (`01`, `02`, `03`, `09`)
+ - **Medium priority:** 11 (`04`, `05`, `06`, `07`, `11`, `12`, `16`, `19`, `21`, `22`, `23`)
+@@ -63,7 +63,7 @@ Master index for planned post-M12 features and improvements. Each task has its o
+ | [ ] | 18 | [Crash Recovery UI](18-crash-recovery.md) | low | UX / Server / Buffer | `todo` | related `05`, `16` |
+ | [x] | 20 | [Tool-Strip Clean Icons, `Space` Hints & Right-Click Menu](20-toolstrip-hints-and-tooltips.md) | low | UX / Layout | `done` | related `15` |
+ | [x] | 21 | [ACP Permission Prompt: `Allow Always` / `Reject Always`](21-acp-permission-allow-always.md) | medium | Agents / ACP / UX | `done` | related `09`, `19` |
+-| [ ] | 22 | [ACP Follow-Up Queue & Steer (`cancel` + Re-Prompt)](22-acp-queue-and-steer.md) | medium | Agents / ACP / UX | `todo` | related `19`, `21` |
++| [x] | 22 | [ACP Follow-Up Queue & Steer (`cancel` + Re-Prompt)](22-acp-queue-and-steer.md) | medium | Agents / ACP / UX | `done` | related `19`, `21` |
+ 
+ ## Recommended Execution Order
+ 
+diff --git a/internal/core/chat.go b/internal/core/chat.go
+index 9665d06..d5c0e2c 100644
+--- a/internal/core/chat.go
++++ b/internal/core/chat.go
+@@ -1,6 +1,7 @@
+ package core
+ 
+ import (
++	"fmt"
+ 	"strings"
+ 	"unicode"
+ 	"unicode/utf8"
+@@ -119,6 +120,8 @@ type chatState struct {
+ 	busy            bool
+ 	closed          bool
+ 	status          string
++	queued          int    // follow-up messages waiting for the busy turn
++	statusLine      string // cached status word; the render path must not allocate
+ 	active          bool
+ 	selection       chatSelection
+ 	clipboard       string
+@@ -170,7 +173,8 @@ func (c *Core) ShowChat(id, title string, lines []string, busy bool, status stri
+ 	c.chat.goalCol = -1
+ 	c.chat.follow = true
+ 	c.chat.top = max(len(c.chat.lines)-1, 0)
+-	state.status = c.chatStatusLine()
++	c.refreshChatStatusLine()
++	state.status = c.chat.statusLine
+ 	c.showPanel(state)
+ }
+ 
+@@ -264,6 +268,7 @@ func (c *Core) SetChatBusy(id string, busy bool, status string) {
+ 		if saved, ok := c.chatSnapshots[id]; ok {
+ 			saved.busy = busy
+ 			saved.status = status
++			refreshChatStatusLine(&saved)
+ 			c.chatSnapshots[id] = saved
+ 		}
+ 		return
+@@ -273,6 +278,28 @@ func (c *Core) SetChatBusy(id string, busy bool, status string) {
+ 	}
+ 	c.chat.busy = busy
+ 	c.chat.status = status
++	c.refreshChatStatusLine()
++}
++
++// SetChatQueued records how many follow-up messages wait for the busy turn.
++// The chat status line shows the count (working · queued: N); the string is
++// cached here so rendering stays allocation-free.
++func (c *Core) SetChatQueued(id string, n int) {
++	if n < 0 {
++		n = 0
++	}
++	if c.chat.id != id {
++		if saved, ok := c.chatSnapshots[id]; ok {
++			saved.queued = n
++			refreshChatStatusLine(&saved)
++			c.chatSnapshots[id] = saved
++		}
++		return
++	}
++	// Track the count even while the window is hidden so reopening the
++	// chat shows the right number.
++	c.chat.queued = n
++	c.refreshChatStatusLine()
+ }
+ 
+ // CloseChat marks a conversation finished, usually because the agent exited.
+@@ -282,8 +309,10 @@ func (c *Core) CloseChat(id, status string) {
+ 		if saved, ok := c.chatSnapshots[id]; ok {
+ 			saved.busy = false
+ 			saved.closed = true
++			saved.queued = 0
+ 			saved.vim = chatVimState{}
+ 			saved.status = status
++			refreshChatStatusLine(&saved)
+ 			if status != "" {
+ 				saved.lines = append(saved.lines, status)
+ 				saved.version++
+@@ -297,8 +326,10 @@ func (c *Core) CloseChat(id, status string) {
+ 	}
+ 	c.chat.busy = false
+ 	c.chat.closed = true
++	c.chat.queued = 0
+ 	c.chat.vim = chatVimState{}
+ 	c.chat.status = status
++	c.refreshChatStatusLine()
+ 	if status != "" {
+ 		c.chat.lines = append(c.chat.lines, status)
+ 		c.chat.version++
+@@ -553,22 +584,6 @@ func isChatConfigCommand(s string) bool {
+ 	return false
+ }
+ 
+-func isChatQueueCommand(s string) bool {
+-	trimmed := strings.TrimSpace(s)
+-	if !strings.HasPrefix(trimmed, "/") {
+-		return false
+-	}
+-	name := trimmed[1:]
+-	if idx := strings.IndexAny(name, " \t\n"); idx >= 0 {
+-		name = name[:idx]
+-	}
+-	switch strings.ToLower(name) {
+-	case "steer", "followup", "follow_up":
+-		return true
+-	}
+-	return false
+-}
+-
+ func (c *Core) submitChatInput() {
+ 	if c.chat.closed || c.chat.input == "" || c.chat.id == "" {
+ 		return
+@@ -600,18 +615,17 @@ func (c *Core) submitChatInput() {
+ 		return
+ 	}
+ 	if c.chat.busy {
+-		if isChatQueueCommand(c.chat.input) {
+-			c.chatReq = &ChatRequest{Kind: ChatPrompt, ID: c.chat.id, Text: strings.TrimSpace(c.chat.input)}
+-			c.chat.input = ""
+-			c.chat.cursor = 0
+-			c.chat.goalCol = -1
+-			if c.chat.vim.active {
+-				c.resetChatVimBuffer()
+-			}
+-			c.chat.follow = true
+-			return
++		// While the agent works, every other submission becomes a
++		// follow-up: the server queues it (or handles /steer and
++		// /queue) and dispatches it after the running turn.
++		c.chatReq = &ChatRequest{Kind: ChatPrompt, ID: c.chat.id, Text: strings.TrimSpace(c.chat.input)}
++		c.chat.input = ""
++		c.chat.cursor = 0
++		c.chat.goalCol = -1
++		if c.chat.vim.active {
++			c.resetChatVimBuffer()
+ 		}
+-		c.info("agent is busy (/usage works now, Ctrl-c cancels)")
++		c.chat.follow = true
+ 		return
+ 	}
+ 	c.chat.lines = append(c.chat.lines, "you: "+c.chat.input)
+@@ -897,17 +911,25 @@ func (c *Core) chatRows() int {
+ 	return max(c.h-3, 1)
+ }
+ 
+-// chatStatusLine is the chat tile's status word (the title is rendered first).
+-func (c *Core) chatStatusLine() string {
++// chatStatusLine is the chat tile's status word (the title is rendered
++// first). It returns a cached string so the render path never allocates.
++func (c *Core) chatStatusLine() string { return c.chat.statusLine }
++
++func (c *Core) refreshChatStatusLine() { refreshChatStatusLine(&c.chat) }
++
++func refreshChatStatusLine(st *chatState) {
+ 	switch {
+-	case c.chat.closed:
+-		return "agent exited"
+-	case c.chat.busy:
+-		return "working"
+-	case c.chat.status != "":
+-		return c.chat.status
+-	}
+-	return "ready"
++	case st.closed:
++		st.statusLine = "agent exited"
++	case st.busy && st.queued > 0:
++		st.statusLine = fmt.Sprintf("working · queued: %d", st.queued)
++	case st.busy:
++		st.statusLine = "working"
++	case st.status != "":
++		st.statusLine = st.status
++	default:
++		st.statusLine = "ready"
++	}
+ }
+ 
+ // chatInputRows is the number of rows needed to show the whole input in word-wrap mode.
+diff --git a/internal/core/chat_test.go b/internal/core/chat_test.go
+index 98f1074..1816ae8 100644
+--- a/internal/core/chat_test.go
++++ b/internal/core/chat_test.go
+@@ -40,11 +40,22 @@ func TestChatWindowSendsPrompts(t *testing.T) {
+ 		t.Fatalf("chat lines: %q", c.chat.lines)
+ 	}
+ 
+-	// A running turn rejects Enter and accepts Ctrl-c.
++	// A running turn queues Enter as a follow-up and accepts Ctrl-c.
+ 	c.SetChatBusy("kimi-acp-1", true, "")
+-	keys(c, "ignored<CR>")
+-	if _, ok := c.TakeChatRequest(); ok {
+-		t.Fatal("Enter started a second prompt while the agent was busy")
++	keys(c, "follow-up<CR>")
++	if req, ok := c.TakeChatRequest(); !ok || req.Kind != ChatPrompt || req.ID != "kimi-acp-1" || req.Text != "follow-up" {
++		t.Fatalf("busy prompt request: %+v, ok=%v", req, ok)
++	}
++	if !strings.Contains(c.chat.statusLine, "working") {
++		t.Fatalf("busy status line = %q", c.chat.statusLine)
++	}
++	c.SetChatQueued("kimi-acp-1", 2)
++	if got := c.chat.statusLine; got != "working · queued: 2" {
++		t.Fatalf("queued status line = %q", got)
++	}
++	c.SetChatQueued("kimi-acp-1", 0)
++	if got := c.chat.statusLine; got != "working" {
++		t.Fatalf("drained status line = %q", got)
+ 	}
+ 	c.Key("<C-c>")
+ 	if req, ok := c.TakeChatRequest(); !ok || req.Kind != ChatCancel || req.ID != "kimi-acp-1" {
+@@ -1003,10 +1014,11 @@ func TestChatUsageAllowedWhileBusyAndInVimMode(t *testing.T) {
+ 		t.Fatalf("expected compacting hint in input:\n%s", gridText(&g))
+ 	}
+ 
+-	// Regular prompt is rejected while busy, but /usage is sent immediately.
++	// A regular prompt queues as a follow-up while busy; /usage is sent
++	// immediately.
+ 	keys(c, "wait<CR>")
+-	if _, ok := c.TakeChatRequest(); ok {
+-		t.Fatal("regular prompt should not send while busy")
++	if req, ok := c.TakeChatRequest(); !ok || req.Kind != ChatPrompt || req.ID != "acp-1" || req.Text != "wait" {
++		t.Fatalf("regular prompt while busy = (%+v, %v), want ChatPrompt follow-up", req, ok)
+ 	}
+ 	c.chat.input = ""
+ 	keys(c, "/usage<CR>")
+diff --git a/internal/server/acp.go b/internal/server/acp.go
+index c785841..1f6ffb1 100644
+--- a/internal/server/acp.go
++++ b/internal/server/acp.go
+@@ -75,6 +75,10 @@ type acpAgent struct {
+ 	models            *acp.SessionModels
+ 	usage             acpUsage
+ 	pendingFollowUp   string
++	// queue holds follow-up messages submitted while the agent is busy,
++	// in FIFO order. steerPending jumps ahead of the queue after /steer.
++	queue        []string
++	steerPending string
+ }
+ 
+ func (a *acpAgent) info() agent.Info {
+@@ -486,12 +490,7 @@ func (s *Session) handleChatRequest(req core.ChatRequest) {
+ 	}
+ 	switch req.Kind {
+ 	case core.ChatPrompt:
+-		a.mu.Lock()
+-		run := !a.busy && !a.closed
+-		a.mu.Unlock()
+-		if run {
+-			go a.prompt(req.Text)
+-		}
++		a.handleChatPrompt(req.Text)
+ 	case core.ChatUsage:
+ 		go a.showUsage()
+ 	case core.ChatConfig:
+@@ -499,6 +498,8 @@ func (s *Session) handleChatRequest(req core.ChatRequest) {
+ 	case core.ChatCancel:
+ 		a.mu.Lock()
+ 		a.pendingFollowUp = ""
++		a.queue = nil
++		a.steerPending = ""
+ 		a.mu.Unlock()
+ 		a.cli.Cancel()
+ 		s.cancelApprovals(a.id)
+@@ -566,11 +567,39 @@ func (a *acpAgent) recordTurnUsageLocked(u acp.TurnUsage) {
+ }
+ 
+ func (a *acpAgent) prompt(text string) {
+-	a.promptWithEcho(text, false)
++	a.runPrompt(text, false, false, false)
+ }
+ 
+ func (a *acpAgent) promptWithEcho(text string, echoToCore bool) {
++	a.runPrompt(text, echoToCore, false, false)
++}
++
++// runPrompt runs one turn. claimed reports whether the caller (drain or the
++// turn tail) already claimed the turn slot under the lock; skipEcho reports
++// whether the message was already echoed to the transcript when it was
++// captured (queued follow-up or steer).
++func (a *acpAgent) runPrompt(text string, echoToCore, skipEcho, claimed bool) {
+ 	trimmed := strings.TrimSpace(text)
++	local := trimmed == "/clear" || trimmed == "/usage" || strings.HasPrefix(trimmed, "/usage ")
++	if !local {
++		if _, _, isCfg := parseConfigCommand(text); isCfg {
++			local = true
++		}
++	}
++	if local && claimed {
++		// Local commands manage busy themselves; release the claimed turn
++		// slot before running one.
++		a.mu.Lock()
++		open := !a.closed
++		if open {
++			a.busy = false
++		}
++		a.mu.Unlock()
++		if open {
++			a.s.run(func(c *core.Core) { c.SetChatBusy(a.id, false, "") })
++			a.s.invalidateClients()
++		}
++	}
+ 	if trimmed == "/clear" {
+ 		a.clearSession()
+ 		return
+@@ -585,7 +614,7 @@ func (a *acpAgent) promptWithEcho(text string, echoToCore bool) {
+ 	}
+ 	compactCmd, compactRest, isCompact := parseCompactCommand(text)
+ 	a.mu.Lock()
+-	if a.busy || a.closed {
++	if a.closed || (!claimed && a.busy) {
+ 		a.mu.Unlock()
+ 		return
+ 	}
+@@ -599,14 +628,16 @@ func (a *acpAgent) promptWithEcho(text string, echoToCore bool) {
+ 	a.usage.activeTask = status
+ 	a.usage.turnStartedAt = time.Now()
+ 	a.messageKey = ""
+-	a.lines = append(a.lines, "you: "+text)
+ 	addBlank := a.replyNewline || strings.HasPrefix(text, "/")
+-	if addBlank {
+-		a.lines = append(a.lines, "")
++	if !skipEcho {
++		a.lines = append(a.lines, "you: "+text)
++		if addBlank {
++			a.lines = append(a.lines, "")
++		}
+ 	}
+ 	a.mu.Unlock()
+ 	a.s.run(func(c *core.Core) {
+-		if echoToCore {
++		if echoToCore && !skipEcho {
+ 			c.ChatLine(a.id, "you: "+text)
+ 			if addBlank {
+ 				c.ChatLine(a.id, "")
+@@ -623,7 +654,6 @@ func (a *acpAgent) promptWithEcho(text string, echoToCore bool) {
+ 	res, err := a.cli.PromptDetailed(ctx, sendText)
+ 
+ 	a.mu.Lock()
+-	a.busy = false
+ 	a.lastTurnDur = time.Since(a.usage.turnStartedAt)
+ 	if a.usage.turnStartedAt.IsZero() {
+ 		a.lastTurnDur = 0
+@@ -637,8 +667,13 @@ func (a *acpAgent) promptWithEcho(text string, echoToCore bool) {
+ 	}
+ 	a.usage.activeTask = ""
+ 	a.usage.turnStartedAt = time.Time{}
+-	followUp := a.pendingFollowUp
+-	a.pendingFollowUp = ""
++	// A steer message, a pending question answer, or a queued follow-up
++	// continues the turn: the agent stays busy and the continuation
++	// reuses this turn slot, so no submission can slip in between.
++	next, skipNext := a.popNextLocked()
++	if next == "" {
++		a.busy = false
++	}
+ 	if err == nil {
+ 		if isCompact {
+ 			a.usage.compactions++
+@@ -668,7 +703,10 @@ func (a *acpAgent) promptWithEcho(text string, echoToCore bool) {
+ 	default:
+ 		a.line("— turn finished")
+ 	}
+-	a.s.run(func(c *core.Core) { c.SetChatBusy(a.id, false, "") })
++	a.syncQueue()
++	if next == "" {
++		a.s.run(func(c *core.Core) { c.SetChatBusy(a.id, false, "") })
++	}
+ 	a.s.invalidateClients()
+ 	method := "acp.prompt"
+ 	detail := firstLine(text)
+@@ -677,8 +715,10 @@ func (a *acpAgent) promptWithEcho(text string, echoToCore bool) {
+ 		detail = firstLine(sendText)
+ 	}
+ 	a.s.journal.Append(agent.Entry{Agent: a.id, Method: method, Detail: detail, Result: "ok"})
+-	if followUp != "" {
+-		go a.promptWithEcho(followUp, true)
++	if next != "" {
++		// pendingFollowUp (skipNext == false) echoes like a regular prompt;
++		// queued and steer messages were echoed when they were captured.
++		go a.runPrompt(next, !skipNext, skipNext, true)
+ 	}
+ }
+ 
+@@ -895,11 +935,14 @@ func (a *acpAgent) clearSession() {
+ 	a.lines = a.lines[:0]
+ 	a.messageKey = ""
+ 	a.busy = false
++	a.queue = nil
++	a.steerPending = ""
+ 	a.usage = acpUsage{sessionStartedAt: time.Now()}
+ 	a.mu.Unlock()
+ 	a.s.run(func(c *core.Core) {
+ 		c.ClearChat(a.id)
+ 		c.SetChatBusy(a.id, false, "")
++		c.SetChatQueued(a.id, 0)
+ 	})
+ 	a.s.invalidateClients()
+ 	a.s.journal.Append(agent.Entry{Agent: a.id, Method: "acp.session.new", Detail: "/clear", Result: "ok"})
+@@ -1419,6 +1462,8 @@ func (a *acpAgent) exit(err error) {
+ 	}
+ 	a.closed = true
+ 	a.busy = false
++	a.queue = nil
++	a.steerPending = ""
+ 	a.exitCode = exitCode(err)
+ 	status := "agent exited"
+ 	if a.exitCode < 0 {
+diff --git a/internal/server/acp_queue.go b/internal/server/acp_queue.go
+new file mode 100644
+index 0000000..f0717f3
+--- /dev/null
++++ b/internal/server/acp_queue.go
+@@ -0,0 +1,220 @@
++package server
++
++import (
++	"fmt"
++	"strings"
++	"time"
++
++	"github.com/DmitriiTrifonov/ezh/internal/core"
++)
++
++// acpSteerStopTimeout bounds how long /steer waits for a cancelled turn to
++// stop before giving up on an immediate dispatch. The steering message then
++// stays at the front of the pipeline and goes out when the turn ends.
++const acpSteerStopTimeout = 5 * time.Second
++
++// handleChatPrompt routes one chat submission: /steer, /followup and /queue
++// are queue commands; everything else runs as a prompt, or joins the
++// follow-up queue while the agent is busy.
++func (a *acpAgent) handleChatPrompt(text string) {
++	if kind, body, ok := parseQueueCommand(text); ok {
++		go a.queueCommand(kind, body)
++		return
++	}
++	if isChatQueueControlCommand(text) {
++		go a.handleQueueControlCommand(text)
++		return
++	}
++	a.mu.Lock()
++	if a.closed {
++		a.mu.Unlock()
++		return
++	}
++	busy := a.busy
++	a.mu.Unlock()
++	if !busy {
++		go a.prompt(text)
++		return
++	}
++	a.enqueueFollowUp(text)
++}
++
++// isChatQueueControlCommand reports whether text is a /queue command such as
++// "/queue clear".
++func isChatQueueControlCommand(text string) bool {
++	trimmed := strings.TrimSpace(text)
++	if !strings.HasPrefix(trimmed, "/") {
++		return false
++	}
++	name := trimmed[1:]
++	if idx := strings.IndexAny(name, " \t\n"); idx >= 0 {
++		name = name[:idx]
++	}
++	return strings.EqualFold(name, "queue")
++}
++
++// queueCommand runs /steer and /followup.
++func (a *acpAgent) queueCommand(kind, body string) {
++	if body == "" {
++		label := "steer"
++		if kind == "follow_up" {
++			label = "followup"
++		}
++		a.line("usage: /" + label + " <message>")
++		return
++	}
++	a.mu.Lock()
++	closed := a.closed
++	a.mu.Unlock()
++	if closed {
++		return
++	}
++	if kind == "steer" {
++		a.steer(body)
++		return
++	}
++	a.enqueueFollowUp(body)
++}
++
++// handleQueueControlCommand runs /queue clear, which drops the queued
++// follow-ups without touching the active turn.
++func (a *acpAgent) handleQueueControlCommand(text string) {
++	trimmed := strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(text), "/"))
++	sub := ""
++	if idx := strings.IndexAny(trimmed, " \t\n"); idx >= 0 {
++		sub = strings.TrimSpace(trimmed[idx+1:])
++	}
++	if !strings.EqualFold(sub, "clear") {
++		a.line("usage: /queue clear")
++		return
++	}
++	a.mu.Lock()
++	n := len(a.queue)
++	a.queue = nil
++	a.mu.Unlock()
++	if n == 0 {
++		a.line("queue: empty")
++		return
++	}
++	a.line(fmt.Sprintf("queue: cleared %d message(s)", n))
++	a.syncQueue()
++}
++
++// enqueueFollowUp appends one message to the follow-up queue, echoes it as
++// queued, and drains in case the agent went idle meanwhile.
++func (a *acpAgent) enqueueFollowUp(text string) {
++	a.mu.Lock()
++	if a.closed {
++		a.mu.Unlock()
++		return
++	}
++	a.queue = append(a.queue, text)
++	a.lines = append(a.lines, "you (queued): "+text)
++	blank := a.replyNewline || strings.HasPrefix(strings.TrimSpace(text), "/")
++	if blank {
++		a.lines = append(a.lines, "")
++	}
++	a.mu.Unlock()
++	id := a.id
++	a.s.run(func(c *core.Core) {
++		c.ChatLine(id, "you (queued): "+text)
++		if blank {
++			c.ChatLine(id, "")
++		}
++	})
++	a.s.invalidateClients()
++	a.syncQueue()
++	a.drain()
++}
++
++// steer cancels the active turn and sends body as the next prompt, ahead of
++// the queued follow-ups. The turn tail dispatches the steering message when
++// the cancelled turn returns; if the agent ignores the cancel, the message
++// waits at the front of the pipeline instead of racing a second prompt.
++func (a *acpAgent) steer(body string) {
++	a.mu.Lock()
++	if a.closed {
++		a.mu.Unlock()
++		return
++	}
++	busy := a.busy
++	a.steerPending = body
++	a.mu.Unlock()
++	a.line("you (steer): " + body)
++	if !busy {
++		a.drain()
++		return
++	}
++	a.cli.Cancel()
++	a.s.cancelApprovals(a.id)
++	a.s.cancelQuestions(a.id)
++	deadline := time.Now().Add(acpSteerStopTimeout)
++	for {
++		a.mu.Lock()
++		// The turn tail clears steerPending when it picks the message up;
++		// busy alone cannot signal that, because queued continuations keep
++		// the turn slot claimed.
++		sent := a.steerPending == "" || a.closed
++		a.mu.Unlock()
++		if sent {
++			return
++		}
++		if time.Now().After(deadline) {
++			a.line("steer: turn did not stop in time; message will send when it ends")
++			return
++		}
++		if a.s.ctx != nil && a.s.ctx.Err() != nil {
++			return
++		}
++		time.Sleep(10 * time.Millisecond)
++	}
++}
++
++// popNextLocked returns the next message to send: a steer message jumps
++// ahead of everything, then a pending question answer, then the follow-up
++// queue in FIFO order. skipEcho reports whether the message was already
++// echoed to the transcript when it was captured.
++func (a *acpAgent) popNextLocked() (text string, skipEcho bool) {
++	if a.steerPending != "" {
++		text, a.steerPending = a.steerPending, ""
++		return text, true
++	}
++	if a.pendingFollowUp != "" {
++		text, a.pendingFollowUp = a.pendingFollowUp, ""
++		return text, false
++	}
++	if len(a.queue) > 0 {
++		text, a.queue = a.queue[0], a.queue[1:]
++		return text, true
++	}
++	return "", false
++}
++
++// drain starts the next pending message when the agent is idle, claiming the
++// turn under the lock so a concurrent submission cannot race it.
++func (a *acpAgent) drain() {
++	a.mu.Lock()
++	if a.closed || a.busy {
++		a.mu.Unlock()
++		return
++	}
++	next, skipEcho := a.popNextLocked()
++	if next == "" {
++		a.mu.Unlock()
++		return
++	}
++	a.busy = true
++	a.mu.Unlock()
++	a.syncQueue()
++	go a.runPrompt(next, false, skipEcho, true)
++}
++
++// syncQueue pushes the follow-up queue length into the chat status line.
++func (a *acpAgent) syncQueue() {
++	a.mu.Lock()
++	n := len(a.queue)
++	a.mu.Unlock()
++	id := a.id
++	a.s.run(func(c *core.Core) { c.SetChatQueued(id, n) })
++	a.s.invalidateClients()
++}
+diff --git a/internal/server/acp_test.go b/internal/server/acp_test.go
+index bf27cc5..1e10da4 100644
+--- a/internal/server/acp_test.go
++++ b/internal/server/acp_test.go
+@@ -7,6 +7,7 @@ import (
+ 	"os"
+ 	"path/filepath"
+ 	"strings"
++	"sync"
+ 	"testing"
+ 	"time"
+ 
+@@ -14,6 +15,7 @@ import (
+ 	"github.com/DmitriiTrifonov/ezh/internal/config"
+ 	"github.com/DmitriiTrifonov/ezh/internal/core"
+ 	"github.com/DmitriiTrifonov/ezh/internal/proto"
++	"github.com/DmitriiTrifonov/ezh/internal/rpc"
+ 	"github.com/DmitriiTrifonov/ezh/internal/ui"
+ )
+ 
+@@ -24,9 +26,20 @@ func TestACPServerHelperProcess(t *testing.T) {
+ 		return
+ 	}
+ 	enc := json.NewEncoder(os.Stdout)
++	// Prompt goroutines (cancellable slow tasks) emit concurrently with the
++	// scan loop, so every Encode goes through a mutex.
++	var encMu sync.Mutex
++	emit := func(v any) {
++		encMu.Lock()
++		_ = enc.Encode(v)
++		encMu.Unlock()
++	}
+ 	in := bufio.NewScanner(os.Stdin)
+ 	in.Buffer(make([]byte, 64<<10), 8<<20)
+ 	var promptID json.RawMessage
++	// promptCancel is closed by session/cancel to abort the running prompt;
++	// only the scan loop reads or replaces it.
++	var promptCancel chan struct{}
+ 	sessionID := ""
+ 	sessionCount := 0
+ 	cfgModel := "gemini-4-neon"
+@@ -82,7 +95,7 @@ func TestACPServerHelperProcess(t *testing.T) {
+ 			}
+ 			_ = json.Unmarshal(m.Params, &p)
+ 			if p.ClientInfo.Version == "" {
+-				_ = enc.Encode(map[string]any{
++				emit(map[string]any{
+ 					"jsonrpc": "2.0", "id": m.ID,
+ 					"error": map[string]any{
+ 						"code":    -32602,
+@@ -92,7 +105,7 @@ func TestACPServerHelperProcess(t *testing.T) {
+ 				continue
+ 			}
+ 			if want := os.Getenv("EZH_TEST_ACP_VERSION"); want != "" && p.ClientInfo.Version != want {
+-				_ = enc.Encode(map[string]any{
++				emit(map[string]any{
+ 					"jsonrpc": "2.0", "id": m.ID,
+ 					"error": map[string]any{
+ 						"code":    -32602,
+@@ -101,7 +114,7 @@ func TestACPServerHelperProcess(t *testing.T) {
+ 				})
+ 				continue
+ 			}
+-			_ = enc.Encode(map[string]any{
++			emit(map[string]any{
+ 				"jsonrpc": "2.0", "id": m.ID,
+ 				"result": map[string]any{
+ 					"protocolVersion": 1,
+@@ -130,7 +143,7 @@ func TestACPServerHelperProcess(t *testing.T) {
+ 					},
+ 				}
+ 			}
+-			_ = enc.Encode(map[string]any{
++			emit(map[string]any{
+ 				"jsonrpc": "2.0", "id": m.ID,
+ 				"result": res,
+ 			})
+@@ -142,7 +155,7 @@ func TestACPServerHelperProcess(t *testing.T) {
+ 						cmds = append(cmds, map[string]string{"name": name, "description": name + " command"})
+ 					}
+ 				}
+-				_ = enc.Encode(map[string]any{
++				emit(map[string]any{
+ 					"jsonrpc": "2.0", "method": "session/update",
+ 					"params": map[string]any{
+ 						"sessionId": sessionID,
+@@ -167,7 +180,7 @@ func TestACPServerHelperProcess(t *testing.T) {
+ 				cfgEffort = p.Value
+ 			}
+ 			opts := buildConfigOptions()
+-			_ = enc.Encode(map[string]any{
++			emit(map[string]any{
+ 				"jsonrpc": "2.0", "method": "session/update",
+ 				"params": map[string]any{
+ 					"sessionId": p.SessionID,
+@@ -177,15 +190,24 @@ func TestACPServerHelperProcess(t *testing.T) {
+ 					},
+ 				},
+ 			})
+-			_ = enc.Encode(map[string]any{
++			emit(map[string]any{
+ 				"jsonrpc": "2.0", "id": m.ID,
+ 				"result": map[string]any{"configOptions": opts},
+ 			})
+ 		case "session/set_model":
+-			_ = enc.Encode(map[string]any{
++			emit(map[string]any{
+ 				"jsonrpc": "2.0", "id": m.ID,
+ 				"result": map[string]any{},
+ 			})
++		case "session/cancel":
++			// A notification: abort the running prompt, if any.
++			if promptCancel != nil {
++				select {
++				case <-promptCancel:
++				default:
++					close(promptCancel)
++				}
++			}
+ 		case "session/prompt":
+ 			promptID = append(json.RawMessage(nil), m.ID...)
+ 			var p struct {
+@@ -200,7 +222,7 @@ func TestACPServerHelperProcess(t *testing.T) {
+ 				text = p.Prompt[0].Text
+ 			}
+ 			if strings.HasPrefix(text, "/compact") || strings.HasPrefix(text, "/compress") {
+-				_ = enc.Encode(map[string]any{
++				emit(map[string]any{
+ 					"jsonrpc": "2.0", "method": "session/update",
+ 					"params": map[string]any{
+ 						"sessionId": sessionID,
+@@ -215,7 +237,7 @@ func TestACPServerHelperProcess(t *testing.T) {
+ 				if os.Getenv("EZH_TEST_ACP_SLOW_COMPACT") == "1" {
+ 					time.Sleep(450 * time.Millisecond)
+ 				}
+-				_ = enc.Encode(map[string]any{
++				emit(map[string]any{
+ 					"jsonrpc": "2.0", "method": "session/update",
+ 					"params": map[string]any{
+ 						"sessionId": sessionID,
+@@ -226,7 +248,7 @@ func TestACPServerHelperProcess(t *testing.T) {
+ 						},
+ 					},
+ 				})
+-				_ = enc.Encode(map[string]any{
++				emit(map[string]any{
+ 					"jsonrpc": "2.0", "method": "session/update",
+ 					"params": map[string]any{
+ 						"sessionId": sessionID,
+@@ -238,7 +260,7 @@ func TestACPServerHelperProcess(t *testing.T) {
+ 						},
+ 					},
+ 				})
+-				_ = enc.Encode(map[string]any{
++				emit(map[string]any{
+ 					"jsonrpc": "2.0", "id": promptID,
+ 					"result": map[string]any{
+ 						"stopReason": "end_turn",
+@@ -248,52 +270,69 @@ func TestACPServerHelperProcess(t *testing.T) {
+ 				continue
+ 			}
+ 			if strings.Contains(text, "slowtask") {
+-				_ = enc.Encode(map[string]any{
+-					"jsonrpc": "2.0", "method": "session/update",
+-					"params": map[string]any{
+-						"sessionId": sessionID,
+-						"update": map[string]any{
+-							"sessionUpdate": "usage_update",
+-							"used":          80000,
+-							"size":          200000,
+-							"cost":          map[string]any{"amount": 0.12, "currency": "USD"},
++				id := append(json.RawMessage(nil), promptID...)
++				ch := make(chan struct{})
++				promptCancel = ch
++				go func() {
++					emit(map[string]any{
++						"jsonrpc": "2.0", "method": "session/update",
++						"params": map[string]any{
++							"sessionId": sessionID,
++							"update": map[string]any{
++								"sessionUpdate": "usage_update",
++								"used":          80000,
++								"size":          200000,
++								"cost":          map[string]any{"amount": 0.12, "currency": "USD"},
++							},
+ 						},
+-					},
+-				})
+-				time.Sleep(450 * time.Millisecond)
+-				_ = enc.Encode(map[string]any{
+-					"jsonrpc": "2.0", "method": "session/update",
+-					"params": map[string]any{
+-						"sessionId": sessionID,
+-						"update": map[string]any{
+-							"sessionUpdate": "agent_message_chunk",
+-							"messageId":     "slow1",
+-							"content":       map[string]string{"type": "text", "text": "slowtask done"},
++					})
++					select {
++					case <-time.After(450 * time.Millisecond):
++					case <-ch:
++						emit(map[string]any{
++							"jsonrpc": "2.0", "id": id,
++							"result": map[string]any{"stopReason": "cancelled"},
++						})
++						return
++					}
++					emit(map[string]any{
++						"jsonrpc": "2.0", "method": "session/update",
++						"params": map[string]any{
++							"sessionId": sessionID,
++							"update": map[string]any{
++								"sessionUpdate": "agent_message_chunk",
++								"messageId":     "slow1",
++								"content":       map[string]string{"type": "text", "text": "slowtask done"},
++							},
+ 						},
+-					},
+-				})
+-				_ = enc.Encode(map[string]any{
+-					"jsonrpc": "2.0", "id": promptID,
+-					"result": map[string]any{
+-						"stopReason": "end_turn",
+-						"usage":      map[string]any{"inputTokens": 5000, "outputTokens": 1000, "totalTokens": 6000},
+-					},
+-				})
++					})
++					emit(map[string]any{
++						"jsonrpc": "2.0", "id": id,
++						"result": map[string]any{
++							"stopReason": "end_turn",
++							"usage":      map[string]any{"inputTokens": 5000, "outputTokens": 1000, "totalTokens": 6000},
++						},
++					})
++				}()
+ 				continue
+ 			}
+-			_ = enc.Encode(map[string]any{
++			replyText := "hello from acp"
++			if strings.HasPrefix(text, "reply:") {
++				replyText = text
++			}
++			emit(map[string]any{
+ 				"jsonrpc": "2.0", "method": "session/update",
+ 				"params": map[string]any{
+ 					"sessionId": sessionID,
+ 					"update": map[string]any{
+ 						"sessionUpdate": "agent_message_chunk",
+ 						"messageId":     "m1",
+-						"content":       map[string]string{"type": "text", "text": "hello from acp"},
++						"content":       map[string]string{"type": "text", "text": replyText},
+ 					},
+ 				},
+ 			})
+ 			if strings.Contains(text, "elicit") {
+-				_ = enc.Encode(map[string]any{
++				emit(map[string]any{
+ 					"jsonrpc": "2.0", "id": 600,
+ 					"method": "elicitation/create",
+ 					"params": map[string]any{
+@@ -334,7 +373,7 @@ func TestACPServerHelperProcess(t *testing.T) {
+ 				continue
+ 			}
+ 			if strings.Contains(text, "choice") {
+-				_ = enc.Encode(map[string]any{
++				emit(map[string]any{
+ 					"jsonrpc": "2.0", "id": 700,
+ 					"method": "session/request_permission",
+ 					"params": map[string]any{
+@@ -354,7 +393,7 @@ func TestACPServerHelperProcess(t *testing.T) {
+ 				if strings.Contains(text, "read") {
+ 					kind = "read"
+ 				}
+-				_ = enc.Encode(map[string]any{
++				emit(map[string]any{
+ 					"jsonrpc": "2.0", "id": 500,
+ 					"method": "session/request_permission",
+ 					"params": map[string]any{
+@@ -369,14 +408,14 @@ func TestACPServerHelperProcess(t *testing.T) {
+ 				})
+ 				continue
+ 			}
+-			_ = enc.Encode(map[string]any{
++			emit(map[string]any{
+ 				"jsonrpc": "2.0", "id": promptID,
+ 				"result": map[string]any{"stopReason": "end_turn"},
+ 			})
+ 		case "":
+ 			switch string(m.ID) {
+ 			case "500":
+-				_ = enc.Encode(map[string]any{
++				emit(map[string]any{
+ 					"jsonrpc": "2.0", "method": "session/update",
+ 					"params": map[string]any{
+ 						"sessionId": sessionID,
+@@ -387,12 +426,12 @@ func TestACPServerHelperProcess(t *testing.T) {
+ 						},
+ 					},
+ 				})
+-				_ = enc.Encode(map[string]any{
++				emit(map[string]any{
+ 					"jsonrpc": "2.0", "id": promptID,
+ 					"result": map[string]any{"stopReason": "end_turn"},
+ 				})
+ 			case "600":
+-				_ = enc.Encode(map[string]any{
++				emit(map[string]any{
+ 					"jsonrpc": "2.0", "method": "session/update",
+ 					"params": map[string]any{
+ 						"sessionId": sessionID,
+@@ -403,12 +442,12 @@ func TestACPServerHelperProcess(t *testing.T) {
+ 						},
+ 					},
+ 				})
+-				_ = enc.Encode(map[string]any{
++				emit(map[string]any{
+ 					"jsonrpc": "2.0", "id": promptID,
+ 					"result": map[string]any{"stopReason": "end_turn"},
+ 				})
+ 			case "700":
+-				_ = enc.Encode(map[string]any{
++				emit(map[string]any{
+ 					"jsonrpc": "2.0", "method": "session/update",
+ 					"params": map[string]any{
+ 						"sessionId": sessionID,
+@@ -419,7 +458,7 @@ func TestACPServerHelperProcess(t *testing.T) {
+ 						},
+ 					},
+ 				})
+-				_ = enc.Encode(map[string]any{
++				emit(map[string]any{
+ 					"jsonrpc": "2.0", "id": promptID,
+ 					"result": map[string]any{"stopReason": "end_turn"},
+ 				})
+@@ -1628,3 +1667,197 @@ func TestACPPromptResetsMessageKeyAndSupportsReplyNewline(t *testing.T) {
+ 		t.Fatalf("lines =\n%q\nwant\n%q", got, want)
+ 	}
+ }
++
++// sendACPKeys types text into the chat composer and presses Enter.
++func sendACPKeys(t *testing.T, cli *rpc.Client, text string) {
++	t.Helper()
++	for _, r := range text {
++		notify(t, cli, proto.MethodInputKey, proto.InputKey{Key: string(r)})
++	}
++	notify(t, cli, proto.MethodInputKey, proto.InputKey{Key: "<CR>"})
++}
++
++// waitACPBusy waits until the agent reports a running turn.
++func waitACPBusy(t *testing.T, a *acpAgent) {
++	t.Helper()
++	deadline := time.Now().Add(3 * time.Second)
++	for {
++		a.mu.Lock()
++		busy := a.busy
++		a.mu.Unlock()
++		if busy {
++			return
++		}
++		if time.Now().After(deadline) {
++			t.Fatal("ACP agent did not become busy")
++		}
++		time.Sleep(10 * time.Millisecond)
++	}
++}
++
++// waitACPQueueLen waits until the follow-up queue holds want messages.
++func waitACPQueueLen(t *testing.T, a *acpAgent, want int) {
++	t.Helper()
++	deadline := time.Now().Add(3 * time.Second)
++	for {
++		a.mu.Lock()
++		n := len(a.queue)
++		a.mu.Unlock()
++		if n == want {
++			return
++		}
++		if time.Now().After(deadline) {
++			t.Fatalf("queue length = %d, want %d", n, want)
++		}
++		time.Sleep(10 * time.Millisecond)
++	}
++}
++
++// acpLineIndex returns the first transcript line containing want, or -1.
++func acpLineIndex(lines []string, want string) int {
++	for i, line := range lines {
++		if strings.Contains(line, want) {
++			return i
++		}
++	}
++	return -1
++}
++
++func startQueueTestAgent(t *testing.T) (*Session, *rpc.Client, *acpAgent) {
++	t.Helper()
++	opt, s, _, cleanup := newTestSession(t, "package main\n")
++	t.Cleanup(cleanup)
++	cli := dialSession(t, opt.Paths, opt.Name)
++	t.Cleanup(func() { cli.Close() })
++	initialize(t, cli)
++	attachTUI(t, cli, 110, 26, "")
++	info, err := s.startACPAgent([]string{os.Args[0], "-test.run=TestACPServerHelperProcess"}, "", "")
++	if err != nil {
++		t.Fatal(err)
++	}
++	a := s.acpAgent(info.ID)
++	if a == nil {
++		t.Fatal("ACP agent is not running")
++	}
++	return s, cli, a
++}
++
++// TestACPFollowUpQueueDispatchesAfterTurn covers the default follow-up
++// queue: submissions while busy wait and go out as the next prompts in FIFO
++// order once the active turn finishes.
++func TestACPFollowUpQueueDispatchesAfterTurn(t *testing.T) {
++	t.Setenv("GO_WANT_SERVER_ACP", "1")
++	s, cli, a := startQueueTestAgent(t)
++
++	sendACPKeys(t, cli, "slowtask")
++	waitACPBusy(t, a)
++	sendACPKeys(t, cli, "reply:first")
++	sendACPKeys(t, cli, "reply:second")
++	waitACPQueueLen(t, a, 2)
++	waitForACPLine(t, s, a.id, "you (queued): reply:first")
++	waitForACPLine(t, s, a.id, "you (queued): reply:second")
++
++	// The active turn still finishes on its own, then both follow-ups are
++	// dispatched automatically, in order.
++	waitForACPLine(t, s, a.id, "agent: slowtask done")
++	waitForACPLine(t, s, a.id, "agent: reply:first")
++	waitForACPLine(t, s, a.id, "agent: reply:second")
++	waitACPQueueLen(t, a, 0)
++
++	a.mu.Lock()
++	lines := append([]string(nil), a.lines...)
++	a.mu.Unlock()
++	if i, j := acpLineIndex(lines, "agent: reply:first"), acpLineIndex(lines, "agent: reply:second"); i < 0 || j < 0 || i > j {
++		t.Fatalf("follow-ups dispatched out of order:\n%s", strings.Join(lines, "\n"))
++	}
++}
++
++// TestACPQueueClearKeepsActiveTurn covers /queue clear: queued follow-ups
++// are dropped without touching the running turn.
++func TestACPQueueClearKeepsActiveTurn(t *testing.T) {
++	t.Setenv("GO_WANT_SERVER_ACP", "1")
++	s, cli, a := startQueueTestAgent(t)
++
++	sendACPKeys(t, cli, "slowtask")
++	waitACPBusy(t, a)
++	sendACPKeys(t, cli, "reply:first")
++	sendACPKeys(t, cli, "reply:second")
++	waitACPQueueLen(t, a, 2)
++
++	sendACPKeys(t, cli, "/queue clear")
++	waitForACPLine(t, s, a.id, "queue: cleared 2 message(s)")
++	waitACPQueueLen(t, a, 0)
++
++	// The active turn is untouched and still finishes; nothing queued is
++	// dispatched afterwards.
++	waitForACPLine(t, s, a.id, "agent: slowtask done")
++	waitForACPLine(t, s, a.id, "— end_turn")
++	a.mu.Lock()
++	joined := strings.Join(a.lines, "\n")
++	a.mu.Unlock()
++	if strings.Contains(joined, "agent: reply:first") || strings.Contains(joined, "agent: reply:second") {
++		t.Fatalf("cleared follow-up was still dispatched:\n%s", joined)
++	}
++}
++
++// TestACPSteerCancelsActiveTurnAndRunsBeforeQueue covers /steer: the active
++// turn is cancelled and the steering message is dispatched ahead of the
++// queued follow-ups.
++func TestACPSteerCancelsActiveTurnAndRunsBeforeQueue(t *testing.T) {
++	t.Setenv("GO_WANT_SERVER_ACP", "1")
++	s, cli, a := startQueueTestAgent(t)
++
++	sendACPKeys(t, cli, "slowtask")
++	waitACPBusy(t, a)
++	sendACPKeys(t, cli, "reply:queued")
++	waitACPQueueLen(t, a, 1)
++
++	sendACPKeys(t, cli, "/steer reply:steered")
++	waitForACPLine(t, s, a.id, "you (steer): reply:steered")
++	// The cancel stops the active turn...
++	waitForACPLine(t, s, a.id, "— cancelled")
++	// ...and the steering message runs before the queued follow-up.
++	waitForACPLine(t, s, a.id, "agent: reply:steered")
++	waitForACPLine(t, s, a.id, "agent: reply:queued")
++	waitACPQueueLen(t, a, 0)
++
++	a.mu.Lock()
++	lines := append([]string(nil), a.lines...)
++	a.mu.Unlock()
++	if i, j := acpLineIndex(lines, "agent: reply:steered"), acpLineIndex(lines, "agent: reply:queued"); i < 0 || j < 0 || i > j {
++		t.Fatalf("steer did not run before the queued follow-up:\n%s", strings.Join(lines, "\n"))
++	}
++}
++
++// TestACPQueueClearedOnAgentClose covers shutdown: closing the agent while
++// messages are queued drains the queue without hanging.
++func TestACPQueueClearedOnAgentClose(t *testing.T) {
++	t.Setenv("GO_WANT_SERVER_ACP", "1")
++	_, cli, a := startQueueTestAgent(t)
++
++	sendACPKeys(t, cli, "slowtask")
++	waitACPBusy(t, a)
++	sendACPKeys(t, cli, "reply:first")
++	waitACPQueueLen(t, a, 1)
++
++	callT[bool](t, cli, proto.MethodAgentClose, proto.AgentParams{ID: a.id})
++	deadline := time.Now().Add(5 * time.Second)
++	for {
++		a.mu.Lock()
++		n, closed := len(a.queue), a.closed
++		a.mu.Unlock()
++		if n == 0 && closed {
++			break
++		}
++		if time.Now().After(deadline) {
++			t.Fatalf("agent close left %d queued message(s), closed=%v", n, closed)
++		}
++		time.Sleep(10 * time.Millisecond)
++	}
++	a.mu.Lock()
++	joined := strings.Join(a.lines, "\n")
++	a.mu.Unlock()
++	if strings.Contains(joined, "agent: reply:first") {
++		t.Fatalf("queued message was dispatched during shutdown:\n%s", joined)
++	}
++}
+diff --git a/internal/server/pirpc.go b/internal/server/pirpc.go
+index 54c7690..840e81d 100644
+--- a/internal/server/pirpc.go
++++ b/internal/server/pirpc.go
+@@ -260,9 +260,16 @@ func (r *piRPCAgent) handleChatRequest(req core.ChatRequest) {
+ 		}
+ 		r.mu.Lock()
+ 		run := !r.busy && !r.closed
++		closed := r.closed
+ 		r.mu.Unlock()
+-		if run {
++		switch {
++		case run:
+ 			go r.prompt(req.Text)
++		case !closed:
++			// The core forwards every busy submit (ACP agents queue them
++			// as follow-ups); plain RPC prompts have no queue, so tell the
++			// user why nothing was sent.
++			r.line("agent is busy — message not sent (/steer and /followup work, Ctrl-c cancels)")
+ 		}
+ 	case core.ChatUsage:
+ 		go r.showUsage()
+diff --git a/internal/server/pirpc_test.go b/internal/server/pirpc_test.go
+index a76e7aa..84832f2 100644
+--- a/internal/server/pirpc_test.go
++++ b/internal/server/pirpc_test.go
+@@ -561,6 +561,18 @@ func TestPiRPCBusyUsageSteerAndCancel(t *testing.T) {
+ 	s.handleChatRequest(core.ChatRequest{Kind: core.ChatPrompt, ID: info.ID, Text: "/followup then test"})
+ 	waitRPCLine(t, r, "you (follow-up): then test")
+ 
++	// A plain prompt while busy is not queued for RPC agents (native pi
++	// behavior stays); the core forwards busy submits, so the server answers
++	// with a transcript hint instead of dropping silently.
++	s.handleChatRequest(core.ChatRequest{Kind: core.ChatPrompt, ID: info.ID, Text: "plain while busy"})
++	waitRPCLine(t, r, "agent is busy — message not sent")
++	lines := waitRPCLine(t, r, "you (follow-up): then test")
++	for _, line := range lines {
++		if strings.Contains(line, "you: plain while busy") {
++			t.Fatalf("plain busy prompt was sent to the agent:\n%s", strings.Join(lines, "\n"))
++		}
++	}
++
+ 	// Ctrl-c cancels the turn via clear_queue + abort.
+ 	s.handleChatRequest(core.ChatRequest{Kind: core.ChatCancel, ID: info.ID})
+ 	waitRPCLine(t, r, "— aborted")
