@@ -1,0 +1,1258 @@
+connected to pi --mode rpc --no-session --offline --provider local --model qwen4-35b-a3b-128k --thinking low
+model: Qwen4 35B A3B 128K (local) (local/qwen4-35b-a3b-128k) · effort: low
+worktree: /Users/comanche_ak/.ezh/state/worktrees/bench-ezh-task20-winners/exp-ezh-task20-winners-strata-128k-low-pi-rpc__20-toolstrip-hints-and-tooltips (branch exp/ezh-task20-winners/strata-128k-low-pi-rpc__20-toolstrip-hints-and-tooltips)
+permissions: auto
+you: Read docs/tasks/20-toolstrip-hints-and-tooltips.md and AGENTS.md. First write a concise checklist (5-15 lines: files to edit, exact change, tests) to .plan.md in the worktree root (do not commit .plan.md) and update it as you go. Implement task 20 inside this worktree following existing repo conventions, add focused tests, and run `go test ./...`. Remove .plan.md and commit your changes on this worktree branch when done (never commit or push to `main` or `master`).
+thinking: Let me start by reading the task file and AGENTS.md first.
+tool: read docs/tasks/20-toolstrip-hints-and-tooltips.md [running]
+tool: bash git -C /Users/comanche_ak/.ezh/state/worktrees/bench-ezh-task20-winners/exp-e... [running]
+tool: read completed (4ms)
+tool: bash completed (26ms)
+thinking: I'll check the related files: internal/core/toolstrip.go, toolstrip_test.go, and the context menu mechanism.
+tool: read internal/core/toolstrip.go [running]
+tool: bash grep -rn "toolStripWidthCells\|toolStripItems\|tileLeader" internal/core --in... [running]
+tool: read completed (2ms)
+tool: bash completed (24ms)
+thinking: Let me take a look at the context menu mechanism (`core.Context`), the handling of `tileLeader` around lines 323–385 of core.go, and toolstrip_test.go.
+tool: bash grep -rn "core.Context\|type Context\|Menu\b" internal/core/*.go | grep -v _t... [running]
+tool: read internal/core/core.go [running]
+tool: read completed (1ms)
+tool: bash completed (30ms)
+thinking: Let's look at the agent menu and context menu mechanisms, and how the menu is displayed. I'll check openAgentMenu in agent_tabs.go, and also look for the "context menu" mechanism (the `core.Context` mentioned in the task). Let me search.
+tool: bash sed -n 150,260p internal/core/agent_tabs.go; echo ===; grep -rn "Context" int... [running]
+tool: bash completed (33ms)
+thinking: The task mentions `core.Context` — there might be a `openContext` that's used for the right-click menu. Let me take a look at mouse.go and openContext. Also going to check the palette mechanism (kind, paletteItem, action). And the "Find Action" Space a too. Let me read mouse.go and the palette code.
+tool: read internal/core/mouse.go [running]
+tool: read completed (1ms)
+thinking: Next, let's take a look at the palette mechanism (kind, paletteItem, action, paletteMouse, paletteKey). That's because openAgentMenu is using the palette. There's also `openContext` for the editor context menu. Let's check out the palette file.
+tool: bash grep -rn "paletteAgents\|paletteItem\|paletteState\|func (c \*Core) palette\|... [running]
+tool: bash completed (30ms)
+thinking: The palette mechanism is a good model. Let's look at palette.go to understand paletteState, paletteMouse, paletteKey, paletteItems, and how `paletteAgents` works with activate. Also, let's check how toggleTileShortcut works and what `tileLeader` does for the toolbar. Let me look for palette.go.
+tool: bash ls internal/core/ | head -60; echo ===; grep -rn "paletteAgents" internal/cor... [running]
+tool: bash completed (16ms)
+thinking: The palette is the context menu mechanism (the "core.Context" mentioned in the task probably refers to the paletteContext type). Let me read palette.go in its entirety, and also check the toolstrip test files and how the palette renders at (x, y) — openAgentMenu passes x, y, width. To understand rendering, palette mouse, palette keys, and activation, let me read palette.go.
+tool: read internal/core/palette.go [running]
+tool: read completed (1ms)
+thinking: I've got a solid grasp of how the palette/context menu mechanism works. What the task is asking for is:
+
+1. Revert `toolStripWidthCells` from 4 back to 3, and remove the always-visible numbers that are drawn next to the icons.
+2. While `c.tileLeader` is active, temporarily display the `Space <n>` number for each item on the tool strip.
+3. Right-clicking (`m.Action == Context`) on any tool strip item should open a context menu showing the following:
+   - Item label + assigned shortcut (e.g., `Project (Space 1)`)
+   - Toggle (Open/Focus/Hide)
+   - Optional dock-side actions (Left/Right/Bottom/Top)
+4. Don't change the behavior of F1, :help, and Find Action.
+5. Optional: hover tooltips (not mandatory).
+6. Update the tests in toolstrip_test.go, and agent_tabs_test.go if necessary.
+7. Update docs/ARCHITECTURE.md and docs/ide.md.
+
+Let me check toolstrip_test.go and how `toolStripItemState`/`tileLeader` interact. Also let me check how `toggleTileShortcut` works and which panels can be docked. Furthermore, let me check how the panel side is determined (`panelSide`, `tileSide`?). Let's look at the related functions.
+tool: read internal/core/toolstrip_test.go [running]
+tool: bash grep -rn "toggleTileShortcut\|func (c \*Core) panelSide\|dockSide\|setTileSid... [running]
+tool: read completed (2ms)
+tool: bash completed (41ms)
+thinking: Let me check tile_shortcuts.go, terminal.go's panelSide, and how tiles get docked (to implement the dock side action). Also, let me check `docs/ARCHITECTURE.md` and `docs/ide.md` for references to the tool strip. Furthermore, let me check how paletteItem's action is used in context menus (e.g., the pattern of openTestContext and paletteTest).
+tool: read internal/core/tile_shortcuts.go [running]
+tool: bash sed -n 90,140p internal/core/terminal.go; echo ===; grep -rn "tileSides" inte... [running]
+tool: read completed (1ms)
+tool: bash completed (16ms)
+thinking: Alright, let's see how the panel side gets changed for a tile that's already open. There's `terminal.go:728` and `terminal.go:748`. Let's take a look at them. Also, let's check how a docked terminal gets moved to a different side (probably `MoveTerminal` or something similar). And let's also check `:tile <kind> <side>` in `tileCommand`.
+tool: bash sed -n 700,780p internal/core/terminal.go; echo ===; sed -n 900,1000p interna... [running]
+tool: bash completed (7ms)
+thinking: Okay, now I've got a good grasp of the overall picture. Let me check the documentation: the toolstrip section in ARCHITECTURE.md and docs/ide.md. Also, I'll check `TestRenderDoesNotAllocate` and the width assertions in agent_tabs_test.go. Furthermore, I'll check whether there's any documentation mentioning the width of 4 or the numbers (digits) in the toolstrip.
+tool: bash grep -rn "toolStrip\|tool strip\|tool-strip\|Tool strip" docs/ARCHITECTURE.md... [running]
+tool: bash completed (37ms)
+thinking: Let me check the toolstrip test assertions regarding width and agent_tabs_test.go, as well as db_test.go. I'll also check where the docs mention "digits displayed in the tool strip." Line 275 of ARCHITECTURE.md says "Цифры показаны приглушённо в tool strip" (digits are displayed dimly in the tool strip). I'll need to update this.
+
+Let me check the references in agent_tabs_test.go and db_test.go.
+tool: bash grep -n "toolStrip" internal/core/agent_tabs_test.go internal/core/db_test.go... [running]
+tool: bash completed (19ms)
+thinking: Next, I'll look around lines 60-100 of agent_tabs_test.go to check the context of the agent menu test, and also check the width assertions in db_test.go. I'll also verify how `docs/ide.md` describes the toolstrip width and the hotkeys. Furthermore, I'll check the description around line 275 of ARCHITECTURE.md, and whether the documentation mentions the width of "4". I'll also search for "tool strip" in the help documentation within the code (help.go).
+tool: bash sed -n 55,100p internal/core/agent_tabs_test.go; echo ===; sed -n 20,50p inte... [running]
+tool: bash completed (9ms)
+thinking: OK, I've got a good enough grasp now. First, let me write out the plan in `.plan.md`.
+
+Plan:
+1. `internal/core/toolstrip.go`:
+   - `toolStripWidthCells = 3`
+   - Remove the always-visible digit rendering (delete `g.Set(toolStripIconX+1, ...)` in the idle state)
+   - While `c.tileLeader` is active, draw each item's hotkey digit in-place (at the icon position? Width is 3 cells: indicator(0), icon(1), divider(2=w-1). So there's no room for the digit. The task says "display each item's `Space <n>` digit in-place on the tool strip (or as a compact hint immediately after the divider)." Options: temporarily widen the strip? No—better to draw the digit next to the icon... but the strip is 3 cells wide with the divider at x=2. Hmm.
+
+Wait—with width 3, columns are: 0=indicator, 1=icon, 2=divider (w-1). So there's no space for the digit within the strip. Option: when tileLeader is active, render the digit as a compact hint right after the divider. But that would overlap with the editor area... Actually the editor area starts at x = toolStripWidth(). Hmm, drawing over the editor would need care, but the render path draws the tool strip before the editor? Let me check the render order in render.go—does renderToolStrip draw after the editor area? If we draw the digit at x=3 (after the divider), it'll cover the first column of the editor. But the tool strip rendering happens on the render path, and it probably fills its own area first. Let me check the render order.
+
+Actually, another option: when the leader is active, draw the digit replacing the icon? No, that would lose the icon. Or draw the digit in the indicator column? The indicator shows '▎' or '·'.
+
+Hmm, "in-place on the tool strip (or as a compact hint immediately after the divider)." The simplest zero-allocation approach: when `c.tileLeader` is active, draw the digit in column 2... no, that's the divider.
+
+Alternative: temporarily widen the strip to 4 cells when the leader is active? That would shift the entire layout—the editor area would have to change too. That's too invasive.
+
+Actually wait—how about drawing the digit at x=3 (right after the divider) only when tileLeader is active, overlaying on top of the editor's first column? The editor area starts at x=toolStripWidth(). Let me check the render order in render.go: is renderToolStrip called before renderEditor? If the tool strip renders first and the editor draws over its own area, the digit would get covered. Let me check.
+
+Let me look at render.go to confirm the draw order.
+tool: bash grep -n "renderToolStrip\|renderEditor\|func (c \*Core) Render" internal/core... [running]
+tool: bash completed (24ms)
+thinking: Let me try searching for where renderToolStrip is called from within the main rendering flow.
+tool: bash grep -rn "renderToolStrip\|renderPalette\|renderStatusBar" internal/core/*.go... [running]
+tool: bash completed (25ms)
+thinking: Check layout.go, verify the rendering order, and understand how editorArea and the tool strip interact with each other.
+tool: read internal/core/layout.go [running]
+tool: read completed (1ms)
+thinking: The tool strip is rendered in renderBase, and then the editor is blitted to the right of the strip. The editor area begins from x = stripW. So if I draw a hint after the divider at x=3 during the leader, it would overlap with the editor's first column... but renderToolStrip is called before the editor blit, so the editor blit would cover it. Hmm.
+
+Wait, does the editor blit actually cover x=3? The editor area's x starts from geo.edX, which is stripW (3). If I draw the hint at x=3, the editor's blit would overwrite it. So the hint needs to be drawn either after the workspace blit, or inside the strip.
+
+Options within the strip (3 cells: 0 indicator, 1 icon, 2 divider):
+- Replace the divider column with the digit? That way we lose the divider for that row.
+- Draw the digit on top of the icon? We lose the icon.
+- When the leader is active, temporarily make the strip 4 cells wide: `toolStripWidth()` returns 4 when `c.tileLeader`. Then the editor area shifts by 1 cell. This is actually feasible: toolStripWidth is used in editorArea/dockGeometry, and rendering uses c.toolStripWidth(). But wait — during the leader the layout changes, and it goes back when the leader ends. This is the "in-place on the tool strip" option. The task says "temporarily show each item's `Space <n>` digit in-place on the tool strip (or as a compact hint right after the divider)."
+
+Hmm, but making the width dynamic changes the editor width, which might affect tests that compare widths. Let me check where editorArea uses toolStripWidth:
+
+Actually, more simply: draw the digit in the indicator column? No, that's not right.
+
+Another approach: when tileLeader is active, render the digit in column 2, replacing the '│' divider for that row. The divider is decorative; showing the digit there temporarily is "in-place on the tool strip" and "compact hint right after the divider"... well, actually it would be "on top of the divider."
+
+Hmm, let me think about what's cleanest and fits the acceptance criteria:
+- "The tool strip renders at 3 cells wide without permanent shortcut digits when idle."
+- "Pressing Space (`c.tileLeader == true`) shows each icon's shortcut digit until the next key completes or cancels the leader."
+
+The digit has to be visible. Width-3 options: indicator(0), icon(1), divider(2). I think the cleanest is: while the leader is active, draw the digit in place of the divider character for that item's row. The divider column '│' is drawn for all rows; the leader digit replaces it for that row. This keeps the width at 3, is allocation-free, and is visible.
+
+But the task explicitly describes the strip as 3 cells: "▎, icon, │" — indicator, icon, divider. And the hint is "in-place on the tool strip (or as a compact hint right after the divider)." Replacing the divider with the digit on that row is "in-place." I think this is acceptable, and it's the least invasive. Hmm, but visually: rows without a hotkey keep the '│', rows with a hotkey show the digit. All 8 items except... actually all 8 items have hotkeys (1-9, all items have non-zero hotkeys). So when the leader is active, all rows would show a digit instead of the divider. That loses the entire divider line — visually it might be fine (which-key style), but it might look odd.
+
+Alternative: temporarily widen to 4 cells while the leader is active. `toolStripWidth()` returns 4 when `c.tileLeader`. Then draw the digit at x=2, divider at x=3. The editor area and dock geometry shift by 1 cell. This is the actual "tool strip" widening approach. Risk: the dock geometry recomputation happens per frame (dockGeometry is called every render), so a Resize isn't needed. Tests asserting editorArea x == toolStripWidthCells would still pass if they use the constant... but if the leader is active during render, the width would be 4.
+
+Hmm, wait — there's a subtle point: tileLeader only becomes true when focus is on a focused tile (project/problems/debug/test/structure). Rendering is per-frame; dockGeometry calls c.toolStripWidth(), which reads c.tileLeader. So the layout adapts automatically. But is dockGeometry cached somewhere? Let me check dockGeometry and editorArea.
+
+Actually, let me reconsider: which is simpler and more testable? The acceptance criteria are:
+
+1. Strip is 3 cells wide, no permanent digits when idle. ✓ Either way.
+2. Space shows digits until the next key. ✓ Either way.
+3. Right-click context menu.
+4. Zero allocations.
+5. Focused tests.
+
+Widening approach: `toolStripWidth()` returns `toolStripWidthCells` (3), or 4 when tileLeader. Then renderToolStrip draws the digit at x=2 when the leader is active, and the divider is at w-1=3. The editor shifts. This matches "show each item's Space <n> digit in-place on the tool strip." The digit is "in-place" next to the icon.
+
+But wait: `toolStripWidth()` also gates the mouse (`toolStripMouse`) — it uses w for hit-testing; no problem.
+
+Also `TestToolStripClickTogglesTiles` checks `ex != toolStripWidthCells` — if the leader is inactive, width=3. OK.
+
+Concern: does the layout recompute when tileLeader is toggled? renderBase calls c.dockGeometry() every render, and editorArea is computed from the geometry every time. Render is called after every key. So yes.
+
+But there's another concern: PTY resize — dockGeometry affects terminal rectangles; when the leader toggles, the editor width changes by 1 cell. This is transient, so it's fine.
+
+Hmm, but actually there's a subtle point: `c.toolStripWidth()` is also used in `ResizeTerminal` and such. Transient, so fine.
+
+Or a simpler approach that doesn't change the layout: draw the digit on top of the divider column. Let me weigh them: the task says "temporarily show each item's Space <n> digit in-place on the tool strip (or as a compact hint right after the divider)." "Right after the divider" would be x=3, which is inside the editor area — the editor blit would overwrite it, unless drawn after the blit. Not good.
+
+I'll go with the widening approach: when the leader is active, the strip is 4 cells (icon at 1, digit at 2, divider at 3), otherwise 3 cells (icon at 1, divider at 2). Wait, but the task says "revert toolStripWidthCells from 4 back to 3 (▎, icon, │)." So the constant becomes 3, and the leader temporarily adds the digit column.
+
+Hmm, wait. Let me re-read: "revert toolStripWidthCells from 4 back to 3 (▎, icon, │), and remove the always-on digits drawn next to each icon." So idle = 3 cells. "While c.tileLeader is active (after Space is pressed), temporarily show each item's Space <n> digit in-place on the tool strip (or as a compact hint right after the divider) until the leader completes or is canceled."
+
+So during the leader: show the digit. The widening approach implements "in-place on the tool strip." I'll implement it as follows:
+
+```go
+func (c *Core) toolStripWidth() int {
+	if !c.cfg.ToolStrip || c.w < 16 {
+		return 0
+	}
+	if c.tileLeader {
+		return toolStripWidthCells + 1 // which-key hint column
+	}
+	return toolStripWidthCells
+}
+```
+
+And in renderToolStrip, when tileLeader is active, draw the digit at toolStripIconX+1 (x=2) and the divider at w-1.
+
+Wait, but the indicator/icon/divider loop: `g.Set(w-1, sy, '│', ...)` — with w=4, the divider is at 3. Good.
+
+Next, the context menu. For right-click on non-agent items: open a palette-based context menu (like paletteContext) with the following items:
+- Header info: item label + assigned shortcut. The palette has a `detail` field, rendered under the title when `!paletteAcceptsQuery() && detail != ""`. Actually, in renderPalette: `if !c.paletteAcceptsQuery() && c.palette.detail != ""` renders the detail line, and otherwise the prompt. So we can set the palette's detail to e.g. "Project · Space 1". Hmm, but the task says "item label + assigned shortcut (e.g., Project (Space 1))".
+
+Menu items:
+- Toggle: "Open" / "Focus" / "Hide" depending on state:
+  - Hidden → "Open" (opens it)
+  - Visible and not focused → "Focus"
+  - Focused → "Hide" (collapses)
+- Dock side actions: Left / Right / Bottom / Top — call setPanelKindSide(item.kind, side) and open/focus if needed? The task says "optional dock side actions (Left / Right / Bottom / Top)." I'll include them for component tiles (project, structure, commit, git, problems, debug, db). The agent has its own menu. Should the agent be included? No — right-click on the agent keeps openAgentMenu.
+
+Implementation: add a new palette kind `paletteToolStrip`, or reuse paletteContext? A dedicated kind is better: `paletteToolStrip`. Add to the switch lists in paletteActivate, paletteRect, renderPalette, paletteAcceptsQuery, paletteMouse? paletteMouse is generic. paletteKey: when kind doesn't accept queries, j/k/q work. Add paletteToolStrip to the no-query list.
+
+Actually wait — maybe simpler: reuse `paletteContext` with an action field? paletteContext items are editorActions with commands that get executed via paletteActivate's default path. Our tool strip items need a custom activate. Adding a dedicated kind is cleaner. Let me define it:
+
+```go
+const (
+    toolStripMenuToggle = iota + 1
+    toolStripMenuSide
+)
+```
+
+Hmm, paletteItem.action is int. The agent menu uses its own action constants. I'll do:
+
+```go
+const (
+	toolStripMenuToggle = iota + 1
+	toolStripMenuDock
+)
+```
+
+And store the side in item.command (e.g., "left"). On activate:
+
+```go
+case paletteToolStrip:
+	c.toolStripMenuActivate(item)
+	return
+```
+
+```go
+func (c *Core) toolStripMenuActivate(item paletteItem) {
+	idx := c.terminalIndex(item.command) // hmm, command collides with side
+```
+
+Let me design the items:
+- First item: label like "Open Project" — no wait, the task says the menu shows "item label + assigned shortcut (e.g., Project (Space 1))" as a header, and then "toggle (Open / Focus / Hide)" and "optional dock side actions (Left / Right / Bottom / Top)."
+
+So:
+- palette.detail = "Project · Space 1" (rendered as a detail line under the title). Actually, the task's example: `Project (Space 1)`. I'll use the detail "Space 1 · toggle or dock" or simply "Project (Space 1)". Hmm, the title is fixed to " Actions " unless palette.title is set. openAgentMenu sets the title to " Agents ". For the tool strip menu I'll set the title to e.g. " Project ". And detail to "Space 1". Or title = " Project " and detail = "Space 1 · right-click menu". Keep it simple: title = " " + name + " ", detail = fmt.Sprintf("Space %c", hotkey).
+
+Hmm wait, but the acceptance criteria says: "right-clicking any non-agent tool strip icon opens a context menu showing the item name, its Space <n> hotkey, and working toggle/dock actions." So name + hotkey + actions.
+
+Items:
+1. Toggle item: label depends on state:
+   - not open: "Open" (detail probably "")
+   - open and focused: "Hide"
+   - open and not focused: "Focus"
+   Action: toggleToolStripItem(item) handles open/focus/collapse per item. Actually, toggleToolStripItem does exactly the hidden→open, visible→focus/collapse logic. Let me verify: for "project": if projectOpen() then collapse, else show. Hmm — this collapses regardless of focus. The tile_shortcuts rule is: hidden→open+focus, visible and not focused→focus, focused→collapse. toggleToolStripItem's behavior: open→collapse (even if not focused?). Let me check showProjectPanel — it probably focuses. Hmm, for consistency with the digit behavior, the menu's "Focus" should focus. But toggleToolStripItem collapses when open, even if not focused. Actually wait, let me recheck: `case "project": if c.projectOpen() { c.collapseTerminal(projectPanelID) } else { c.showProjectPanel() }`. So clicking an open-but-unfocused project collapses it. This differs from the Space digit rule. For the menu, the task says toggle (Open/Focus/Hide) — meaning the label reflects what will happen. To keep it simple and consistent with the icon click behavior, I'll have the toggle action call toggleToolStripItem, and pick the label based on state:
+   - Hidden → "Open"
+   - Open and focused → "Hide"
+   - Open and not focused → "Focus"? But toggleToolStripItem would collapse it...
+
+Hmm. Let me use toggleTileByID-like logic for the toggle action: for items with an id, use `toggleTileByID(id, openFn)` which implements hidden→open, visible+focused→collapse, visible+unfocused→focus. This matches the label Open/Focus/Hide. But toggleToolStripItem has special logic for agent/db/commit. For component items, the open functions are: project→showProjectPanel, structure→showStructurePanel, commit→openCommit(""), git→openGitLog(""), problems→openProblems(), debug→showDebugPanel(true), db→dbOpenTile.
+
+Actually, I could just make the toggle action call `c.toggleToolStripItem(item)` — it already exists and is used by left-click. The label: if open and focused → "Hide", if open and not focused → ... toggleToolStripItem collapses. Hmm, that would mislabel "Focus."
+
+Wait, let me actually recheck toggleToolStripItem for e.g. structure: `if c.structureOpen() { c.collapseTerminal(...) } else { c.showStructurePanel() }`. Yes, collapses if open.
+
+Options: (a) change the label logic to match toggleToolStripItem: open→"Hide", hidden→"Open" (no "Focus" case). But the task explicitly lists Open/Focus/Hide. (b) use toggleTileByID for the toggle action, giving proper focus behavior.
+
+I'll go with (b): define a per-item open function and use toggleTileByID. For db: dbOpenTile exists. For agent: excluded (agent menu). Actually, the agent item could also be given a menu, but... the task says the agent keeps openAgentMenu. OK.
+
+Hmm wait, but then left-click uses toggleToolStripItem (collapse-when-open), while the menu toggle uses toggleTileByID (focus-when-unfocused)? Slight inconsistency, but each matches its own documented behavior. Actually, maybe better: the menu toggle calls toggleToolStripItem, but the label is computed to match: hidden→"Open", otherwise→"Hide"? But then the "Focus" case never appears... The task says "toggle (Open / Focus / Hide)" — the three labels cover the three states. I'll implement it with toggleTileByID semantics so all three labels are meaningful and correct.
+
+Actually, hold on, let me reconsider: maybe I should make the menu toggle action simply `c.toggleToolStripItem(item)` and pick the label from state:
+- !open → "Open"
+- open && focused → "Hide"
+- open && !focused → "Focus" — but the action collapses. No good.
+
+So (b) it is. For each item, define:
+
+```go
+func (c *Core) toolStripOpenFn(item toolStripItem) func() {
+	switch item.name {
+	case "project": return c.showProjectPanel
+	...
+	}
+}
+```
+
+Hmm, methods as func values — no problem.
+
+Actually, simpler: reuse the existing switch in toggleToolStripItem but restructure it... let me not over-engineer. I'll write a helper `toolStripItemOpen(item) func()` used by both the menu toggle and, optionally, left-click? No — I won't change left-click behavior (tests depend on it: clicking project twice collapses; with toggleTileByID, if showProjectPanel focuses, the second click would also collapse. Let me check: showProjectPanel → does it focus the panel? If it focuses, then toggleTileByID: click 1 → open+focus; click 2 → focused → collapse. Same result! And for problems: openProblems focuses? If so, same. For structure: showStructurePanel focuses? The test checks that structure opens on the left side, then a second click collapses. If showStructurePanel focuses, toggleTileByID gives the same behavior.
+
+But db: the test expects that clicking the db icon opens and focuses (`c.dbOpen() || c.dbFocused()` — actually `if !c.dbOpen() || !c.dbFocused()` fails, so it requires both open and focused). dbOpenTile probably opens+focuses.
+
+But there might be behavioral differences in edge cases (e.g., an open but unfocused tile: currently left-click collapses; with toggleTileByID it would focus). To be safe, I won't change left-click; I'll only use toggleTileByID for the menu toggle. Hmm, but then the menu's "Focus" and the icon's click diverge... well, that's fine, the menu is a richer interface.
+
+Hmm, actually wait. Let me reconsider using toggleToolStripItem for the menu and labeling it:
+- Hidden → "Open"
+- Visible (focused or not) → "Hide"
+
+That's only two labels. The task says three. I'll go with toggleTileByID.
+
+Dock side actions: for each of left/right/top/bottom: label "Dock Left" etc.? Task: "optional dock side actions (Left / Right / Bottom / Top)." Action: `c.setPanelKindSide(item.kind, side)` — this sets the side and moves any open tile. Should it also open the tile if hidden? `:tile project left` opens the tile if closed. For the menu, I think just setting the side is enough; but if the tile is hidden, setting the side alone is invisible feedback. Better: set the side, and if not open, open it (like tileCommand does). Hmm, tileCommand: setPanelKindSide, then if open → focus, else → open. I'll do the same: setPanelKindSide + open/focus. This makes "working dock actions" verifiable: right-click → Dock Right → the tile moves to the right and is focused.
+
+Which items get dock actions? All non-agent items have a panelKind. setPanelKindSide takes a panelKind. item.kind exists on toolStripItem. For agent (panelChat) — excluded. So all 7 component items get dock actions. What about the "test" panel? Not in the tool strip. OK.
+
+Now, where to put the menu code? A new file `internal/core/toolstrip.go` is fine, or a separate `toolstrip_menu.go`. I'll add it to toolstrip.go.
+
+New palette kind: add `paletteToolStrip` to the enum. Update the switch lists:
+- paletteActivate: add case.
+- paletteAcceptsQuery: add (no query).
+- paletteRect: add to the positioned-context list.
+- renderPalette: add to the " Actions " title list + cursor-hidden list.
+- paletteMouse: generic, no change needed.
+- paletteKey: handled by the acceptsQuery list.
+
+Wait, there's also `case 0, paletteContext, paletteAgents, ...` at palette.go:302 (that's probably paletteAcceptsQuery), :462, :490, :548. Let me look at those lines to catch all the switches. Lines 302, 462, 490, 548 — I've seen paletteAcceptsQuery (around line 300) and renderPalette (line 548). What are 462 and 490? Let me check. Actually, from what I read: paletteActivate is around line 330... the file I read showed the whole thing? I read lines 1-560ish; the read output ended at renderPalette's end (line 548 area was inside renderPalette). Let me grep the line numbers: 302 = paletteAcceptsQuery's case; 382 = `case paletteAgents:` inside paletteActivate; 462 = paletteRect's case; 490 = renderPalette's title case; 548 = renderPalette's cursor case. OK, all inside palette.go which I read in full.
+
+Wait, the read output — did I get the whole file? It ended with renderPalette returning a cursor. The file might be longer. Let me check the file length.
+
+Also need: `openToolStripMenu(x, y, item)` builds the palette:
+
+```go
+func (c *Core) openToolStripMenu(x, y int, item toolStripItem) {
+	c.palette = paletteState{kind: paletteToolStrip, title: " "+item.name+" ", x: x, y: y, width: 30}
+	if item.hotkey != 0 {
+		c.palette.detail = fmt.Sprintf("Space %c", item.hotkey)
+	}
+	open, focused := c.toolStripItemState(item)
+	label := "Open"
+	switch {
+	case open && focused:
+		label = "Hide"
+	case open:
+		label = "Focus"
+	}
+	c.palette.all = append(c.palette.all, paletteItem{label: label, action: toolStripMenuToggle, command: item.id})
+	for _, side := range []string{"left", "right", "bottom", "top"} {
+		c.palette.all = append(c.palette.all, paletteItem{label: "Dock " + side, command: side, action: toolStripMenuDock})
+	}
+	c.palette.items = append(c.palette.items, c.palette.all...)
+}
+```
+
+Hmm, the command field is used for the side string, and also for the item id for the toggle. On activate:
+
+```go
+func (c *Core) toolStripMenuActivate(item paletteItem) {
+	switch item.action {
+	case toolStripMenuToggle:
+		// find the toolStripItem by id? The agent item has an empty id...
+	}
+}
+```
+
+Problem: the agent item has id "". But the agent never opens this menu. Still, to be safe, store the item's name or index. paletteItem has a `path` field I could repurpose... better: store the tool strip item's index in `line`? Hacky. Alternative: look up by kind:
+
+```go
+for _, it := range toolStripItems {
+	if it.kind == itemKind { ... }
+}
+```
+
+But the agent's kind panelChat is unique among the items. Each item has a distinct kind: panelProject, panelStructure, panelCommit, panelGit, panelProblems, panelDebug, panelChat, panelDB. Yes, all distinct! So I can store kind in... paletteItem has no kind field. I could add a field to paletteItem, but that's a shared struct. Or store the item's name in `path`. Hmm.
+
+Cleanest: look up by kind on activate. Store kind... there's no kind field. Options: use `line` as the index into toolStripItems. A bit hacky but works, and the agent menu uses command for id. Actually, I could store the item's name in the `path` field — no. Let me just look up by kind on activate: for the toggle, I need the toolStripItem for open/focus logic; I can reconstruct the logic from kind:
+
+```go
+func (c *Core) toolStripMenuActivate(item paletteItem) {
+	switch item.action {
+	case toolStripMenuToggle:
+		c.toggleToolStripItemByKind? 
+```
+
+Hmm. Actually, simpler: add a helper that finds the tool strip item from a kind:
+
+Actually, the simplest and most robust approach: store the tool strip row index in `paletteItem.line`? No...
+
+OK, another thought: I control openToolStripMenu, so I can capture everything needed in the paletteItem fields:
+- Toggle item: `command` = item.id (for reopenCollapsed etc.), but the toggle logic needs kind.
+
+Let me just look up by kind on activate:
+
+```go
+func toolStripItemForKind(kind panelKind) (toolStripItem, bool) {
+	for _, it := range toolStripItems {
+		if it.kind == kind {
+			return it, true
+		}
+	}
+	return toolStripItem{}, false
+}
+```
+
+But the paletteItem doesn't carry kind. I'll add a lookup that stores kind in the item's `line` field... no.
+
+Decision: add a small field? paletteItem is used everywhere; adding a field is cheap (no allocation concerns — it's a struct value). But it might be cleaner to reuse `detail`? No, detail is rendered.
+
+Hmm, actually — what about storing the tool strip item's index in `paletteItem.line`? The line field is int. `line: rowIndex`. On activate: `item2 := toolStripItems[item.line]`. This works and avoids struct changes. A bit implicit but I'll comment it. Actually, I find adding a proper field clearer... but paletteItem is a big shared struct; adding a `toolRow int` field is explicit. Hmm, wait — actually there's an even simpler approach: the dock side action only needs `item.kind` for setPanelKindSide, and the toggle needs the open function. Both can be derived from kind. And kind can be derived from... the item's id? projectPanelID etc. are known constants. The agent has no id.
+
+I'll store the row index in `line`. Comment: "line holds the tool strip row index for this menu." Good enough, zero new fields.
+
+Hmm wait, actually let me reconsider — maybe I'm overcomplicating. What if the toggle/dock menu items directly carry the needed closures? paletteItem has no function field. OK, going with the line=index approach.
+
+Dock action activate:
+
+```go
+case toolStripMenuDock:
+	it := toolStripItems[item.line]
+	if err := c.setPanelKindSide(it.kind, item.command); err != nil {
+		c.fail(err.Error())
+		return
+	}
+	// open or focus like :tile <component> <side>
+	...
+```
+
+For open/focus after docking, reuse toggleToolStripItem? That would collapse if open... tileCommand does: if open → FocusTerminal, else → open. Let me write it:
+
+```go
+switch it.name {
+case "project": if c.projectOpen() { c.FocusTerminal(projectPanelID) } else { c.showProjectPanel() }
+...
+}
+```
+
+That duplicates the switch in toggleToolStripItem. Hmm. Alternatively, after setPanelKindSide, call the same open helper used by the toggle. Let me refactor: extract the per-item "open" function into a method:
+
+```go
+// toolStripOpen opens the tile for a tool strip item.
+func (c *Core) toolStripOpen(item toolStripItem) {
+	switch item.name {
+	case "project": c.showProjectPanel()
+	case "structure": c.showStructurePanel()
+	case "commit": c.openCommit("")
+	case "git": c.openGitLog("")
+	case "problems": c.openProblems()
+	case "debug": c.showDebugPanel(true)
+	case "db": c.dbOpenTile()
+	case "agent": ... // not used
+	}
+}
+```
+
+Then
+
+I have thought about this long enough; time to give my answer.
+
+agent: Now let me check the remaining spots: full palette.go line count, `TestRenderDoesNotAllocate`, and docs mentioning the strip.
+tool: bash wc -l internal/core/palette.go; grep -rn "TestRenderDoesNotAllocate" internal... [running]
+tool: bash completed (24ms)
+thinking: Alright, I've got everything I need now. Let me write out the plan to `.plan.md` first, then implement it.
+
+Plan:
+
+**Files to edit:**
+1. `internal/core/toolstrip.go` — width 4→3; remove the always-visible digit; while `tileLeader` is showing, draw the hotkey digit (the strip temporarily becomes 4 cells wide: indicator, icon, digit, divider line); right-click on non-agent items → `openToolStripMenu`.
+2. `internal/core/palette.go` — new `paletteToolStrip` kind (no query, positioned rect, " Actions " title, hidden cursor, activate → `toolStripMenuActivate`).
+3. `internal/core/toolstrip_test.go` — update width assertions (currently expecting the digit at x=2), add tests: idle width / no digits, leader hint show/clear, right-click menu toggle + dock actions.
+4. `docs/ARCHITECTURE.md` (section around line 275 + M11 line) and `docs/ide.md` (line 24) — update the docs.
+5. `docs/tasks/20-toolstrip-hints-and-tooltips.md` + `docs/tasks/README.md` — status/progress.
+
+Tests: `go test ./internal/core/...`, then `go test ./...`, `gofmt -l .`.
+
+Wait — one thing I should double-check: `TestToolStripIconsSingleWidthAndFocusedStyle` checks `rightPad := g.At(2, projY)` and expects the hotkey there. That test will need to be updated: idle → cell 2 should be the divider '│'... no wait, if width is 3, then the divider is at x=2 (w-1). So rightPad.Ch should be '│'. And the border check `g.At(3, projY)` needs to change.
+
+Also `TestToolStripClickTogglesTiles` checks `g.At(toolStripWidthCells-1, 0) == '│'` → with width 3, x=2 is the divider. That still works with the constant.
+
+Next, about the leader hint: when `c.tileLeader` is true, `toolStripWidth()` returns 4. In renderToolStrip, the divider loop uses w-1 → 3. The digit is drawn at toolStripIconX+1 = 2.
+
+But wait — there's a subtle point about the leader: tileLeader only becomes true when a tile is focused and Space is pressed. But the task says "while c.tileLeader is active (after pressing Space)". OK, that's exactly this flag.
+
+Also, should the leader hint only show when the strip is visible? Yes, it's inside renderToolStrip.
+
+One more consideration: `toolStripMouse` — if width is 4 during the leader, a click at x=3 hits the divider column; the row loop checks `y == m.Y` regardless of x within w, so a click at x=3 still toggles. No problem.
+
+Edge case: `c.w < 16` guard — no problem.
+
+Next, the context menu. Let me also double-check the `paletteRect` for the new kind: add it to the list of positioned context menus. Width: the agent menu uses 42. Our menu has short items ("Dock bottom"), so width 30 is fine. Title: set `c.palette.title = " " + item.name + " "`, detail = fmt.Sprintf("Space %c", hotkey)? Hmm, wait — renderPalette draws the detail row when `!paletteAcceptsQuery() && detail != ""`. Good.
+
+Hmm, but the acceptance criteria say the menu should show "the item name, its Space <n> hotkey". Title = name, detail = "Space n".
+
+Menu items:
+1. Toggle: label is Open/Focus/Hide based on state; action is toolStripMenuToggle; line = row index.
+2. Dock left/right/bottom/top: label is "Dock left" etc.; action is toolStripMenuDock; command = side; line = row index.
+
+Activation:
+
+```go
+func (c *Core) toolStripMenuActivate(item paletteItem) {
+	if item.line < 0 || item.line >= len(toolStripItems) {
+		return
+	}
+	strip := toolStripItems[item.line]
+	switch item.action {
+	case toolStripMenuToggle:
+		openFn := ... // need an open function per item
+		c.toggleTileByID(strip.id, openFn) // but agent has id ""
+	case toolStripMenuDock:
+		if err := c.setPanelKindSide(strip.kind, item.command); err != nil {
+			c.fail(err.Error())
+			return
+		}
+		// open or focus
+	}
+}
+```
+
+Wait, toggleTileByID(id, open) — for items with an id: project/structure/commit/git/problems/debug/db all have ids. Agent has no id, but agent doesn't use this menu. However, `toggleTileByID` with id="" would misbehave; guard: if strip.id == "" → fall back to toggleToolStripItem? The agent menu handles agent, so it's unreachable. Still, guard just in case.
+
+Open function per item — I need a mapping from toolStripItem to open function. Let me write it:
+
+```go
+// toolStripOpenFunc returns the function that opens a tool strip item's tile.
+func (c *Core) toolStripOpenFunc(item toolStripItem) func() {
+	switch item.name {
+	case "project":
+		return c.showProjectPanel
+	case "structure":
+		return c.showStructurePanel
+	case "commit":
+		return func() { c.openCommit("") }
+	case "git":
+		return func() { c.openGitLog("") }
+	case "problems":
+		return c.openProblems
+	case "debug":
+		return func() { c.showDebugPanel(true) }
+	case "db":
+		return c.dbOpenTile
+	}
+	return nil
+}
+```
+
+Hmm wait, showProjectPanel — is it `func (c *Core) showProjectPanel()`? Yes (used as c.showProjectPanel()). openProblems: `c.openProblems()` — signature is `func (c *Core) openProblems()`? Used as `c.openProblems()` in toggleToolStripItem, and in tile_shortcuts as `c.openProblems` passed directly to toggleTileByID — yes, `case "3": c.toggleTileByID(problemsPanelID, c.openProblems)`. Good.
+
+For the dock action, after setPanelKindSide, open or focus:
+
+```go
+if idx := c.terminalIndex(strip.id); idx >= 0 {
+	c.FocusTerminal(strip.id)
+} else if open := c.toolStripOpenFunc(strip); open != nil {
+	open()
+}
+```
+
+Hmm, but for agent (id ""), terminalIndex("")... agent isn't reachable. No problem.
+
+Actually wait — should the dock action also focus/open? Let me think about the test: "working toggle/dock actions". Right-click on problems → "Dock left" → problems tile should be on the left. If problems is already open at the bottom, setPanelKindSide moves it to the left. If hidden, opening gives feedback. Let's do this: setPanelKindSide, then if not open, open it (and it gets focused). If open, focus it. This mirrors the behavior of `:tile <component> <side>`.
+
+Hmm, one issue: `setPanelKindSide` for panelChat — unreachable. OK.
+
+Next, about the toggle label:
+
+```go
+open, focused := c.toolStripItemState(strip)
+label := "Open"
+switch {
+case open && focused:
+	label = "Hide"
+case open:
+	label = "Focus"
+}
+```
+
+And activation uses toggleTileByID, which implements exactly: hidden → open; focused → collapse; visible but unfocused → focus.
+
+Wait, but toggleTileByID checks `c.terminalIndex(id) < 0 → open()`. And toolStripItemState's "open" for items with an id checks terminals with p.id == item.id. Consistent. For agent (no id), the state logic is different, but unreachable.
+
+Next, toolStripMouse changes:
+
+```go
+if item.name == "agent" && m.Action == Context {
+	c.openAgentMenu(m.X, m.Y, "")
+} else if m.Action == Context {
+	c.openToolStripMenu(m.X, m.Y, item)
+} else if m.Action == Press {
+	c.toggleToolStripItem(item)
+}
+```
+
+Wait, the original code was: `if item.name == "agent" && m.Action == Context { openAgentMenu } else if m.Action == Press { toggle }`. New code: agent+Context → agent menu; other Context → tool strip menu; Press → toggle.
+
+Also, should right-click cancel tileLeader? A Press click cancels the prefix (g, Space, etc.) at the top of Mouse(). Context doesn't. Minor point; leave it.
+
+Hmm, one more: when the context menu (palette) is open and the user right-clicks somewhere else — paletteMouse handles outside clicks: Context outside → `c.palette.kind = 0; return false` (passes through). OK.
+
+Also — `openToolStripMenu` uses fmt.Sprintf; that's fine (not on the render path).
+
+Next, adding the palette kind. Add `paletteToolStrip` after `paletteTestList`. Update:
+- `paletteAcceptsQuery`: add paletteToolStrip.
+- `paletteActivate`: add `case paletteToolStrip: c.toolStripMenuActivate(item); return`.
+- `paletteRect`: add to the list of positioned context menus.
+- `renderPalette`: add to the title switch (`" Actions "`), and add to the hidden-cursor condition at line 548.
+
+Let me check the exact switch lists to edit:
+- Around line 302: `case 0, paletteContext, paletteAgents, paletteProject, paletteProjectDelete, paletteTest, paletteGitBranch, paletteGitDeleteBranch, paletteGitCommit, paletteCommitFile:` (paletteAcceptsQuery)
+- Around line 382: `case paletteAgents:` inside paletteActivate
+- Around line 462: `case paletteContext, paletteAgents, paletteProject, paletteProjectDelete, paletteTest, paletteGitBranch, paletteGitDeleteBranch, paletteGitCommit, paletteCommitFile:` (paletteRect)
+- Around line 490: `case paletteContext, paletteAgents, ...:` (renderPalette title " Actions ")
+- Around line 548: `if c.palette.kind == paletteContext || c.palette.kind == paletteAgents || ...` (hidden cursor)
+
+Next, the width change in toolstrip.go:
+
+```go
+const (
+	toolStripWidthCells = 3
+	...
+)
+
+func (c *Core) toolStripWidth() int {
+	if !c.cfg.ToolStrip || c.w < 16 {
+		return 0
+	}
+	if c.tileLeader {
+		return toolStripWidthCells + 1 // which-key hint column while Space is held
+	}
+	return toolStripWidthCells
+}
+```
+
+Hmm wait — "temporarily show each item's Space <n> digit in place on the tool strip". With the +1 approach, the strip widens to 4 and the digit is shown in place.
+
+renderToolStrip: remove the always-visible digit; add:
+
+```go
+if c.tileLeader && item.hotkey != 0 {
+	g.Set(toolStripIconX+1, y, item.hotkey, c.theme.StatusDim)
+}
+```
+
+The divider is at w-1, which is 3 when the leader is active. Good.
+
+But wait — there's a subtlety with the leader + editor: the editor area shifts by 1 column while the leader is active. The editor is re-rendered every frame, so no problem.
+
+Another subtlety: `TestRenderDoesNotAllocate` in core_test.go — let me check what it does. It probably renders without the tool strip. And `TestToolStripRenderDoesNotAllocate` renders with project+problems open. The leader hint adds a g.Set — no allocation. OK.
+
+Next, test updates in toolstrip_test.go:
+
+1. `TestToolStripClickTogglesTiles`: `ex != toolStripWidthCells` — still fine (leader is inactive). `g.At(toolStripWidthCells-1, 0)` = '│' at x=2 — fine.
+
+2. `TestToolStripIconsSingleWidthAndFocusedStyle`: currently expects the hotkey digit at x=2 and the border at x=3. Update: idle → x=2 is '│'; then set `c.tileLeader = true`, render, and expect the digit at x=2 and '│' at x=3. Also for the collapsed case.
+
+3. New tests:
+   - `TestToolStripLeaderHints`: idle → no digit at x=2 (it's '│'), width 3; set tileLeader=true (or press Space in a focused project tile) → digit shown, width 4; press a digit or Esc → leader clears, digit gone.
+   - `TestToolStripContextMenu`: right-click on project icon → palette kind is paletteToolStrip, detail contains "Space 1", items include toggle "Open" (project is hidden initially), dock actions; activate toggle → project opens; activate dock side → side changes. Right-click on agent → paletteAgents (already covered in agent_tabs_test).
+
+Let me check how tileLeader gets set via keys: focus a tile (e.g., open the project tile and focus it), then send " ". From core.go: `if c.terminal.id != "" && c.terminal.kind != panelTerminal { if c.tileLeader {...} switch c.terminal.kind { case panelProject, ...: if k == " " || k == "<Space>" { c.tileLeader = true; return } } }`. So the test: open the project panel (showProjectPanel probably focuses), then send key " ". Hmm, but how do keys get delivered — the `keys(c, "...")` helper used in tests. Is " " a valid key string? Let me check the key parsing... in tests, `c.Key(" ")`? Let me check the helper `keys` and how Space is represented. Let me grep for tileLeader tests.
+
+Also, I need to double-check that `showProjectPanel` focuses the panel. And check the `keys` helper in core_test.go.
+
+Let me also check `newCore` and the theme fields (StatusDim, etc.).
+
+One more thing: the task says "don't change the F1 quick reference, :help, and Find Action (Space a) shortcut listings" — no changes needed there.
+
+Optional hover tooltips — skip (not blocking).
+
+Docs updates:
+- ARCHITECTURE.md line 275: "Цифры показаны приглушённо в tool strip и в F1/:help/Find Action." → update: the tool strip is 3 cells wide (indicator, icon, divider), no permanent digits; digits are shown temporarily while Space (tileLeader) is active; right-click on an icon opens a context menu with name, hotkey, toggle, and dock side.
+- Also, there might be a tool strip section around line 255/590 (the M11 line mentions "кликабельная вертикальная полоса иконок"). The M11 table line doesn't mention digits, so probably fine. Let me search ARCHITECTURE.md for "tool strip" more specifically — lines 275, 279, 590, 591. Line 279 mentions the structure icon — fine. I'll update line 275 and add a sentence about task 20. Actually, per AGENTS.md: "when a decision changes, update the doc in the same change". Update line 275.
+- ide.md line 24: mentions Space 1..9 toggle; add a note about the tool strip hints + right-click menu. Let me read all of ide.md around the tool strip.
+
+- docs/tasks/20...md: status → done, progress log.
+- docs/tasks/README.md: update the tracker.
+
+Let me quickly check the task README and ide.md.
+agent: I have the full picture now. Let me check the task tracker and a few test helpers, then write the plan.
+tool: bash grep -n "20" docs/tasks/README.md | head; echo ===; sed -n 1,40p docs/tasks/R... [running]
+tool: bash completed (13ms)
+thinking: Let's check the `keys` helper and `newCore`, and see how the " " (space) key is being fed in. I'll take a look at lines 17-45 of core_test.go.
+tool: bash sed -n 1,60p internal/core/core_test.go; echo ===; grep -rn "tileLeader" inte... [running]
+tool: bash completed (13ms)
+thinking: Let me look at tile_shortcuts_test.go and check how the tests are sending the Space key and tileLeader.
+tool: read internal/core/tile_shortcuts_test.go [running]
+tool: read completed (1ms)
+thinking: Interesting — `keys(c, " "+digit)` works: vim.Keys(" 1") returns [" ", "1"]? And c.Key(" ")... but wait, tileLeader is only set when focus is on a tile of project/problems/debug/test/structure kind. In cycleTile, focus is on the editor when Space is pressed. So how does " " + digit work from the editor? Let me check the leader handling in core.Key for the editor: `c.leader`? Let me search for where Space in the editor sets tileLeader... Actually, in the Key flow of core.go: there's `c.leader` (Space) for the editor. Let me grep for where tileLeader gets set: core.go:380,385 (tile kind) — and maybe somewhere for the editor's Space leader too. Let me grep more broadly.
+tool: bash grep -n "tileLeader\|c.leader" internal/core/core.go | head -20; echo ===; se... [running]
+tool: bash completed (8ms)
+thinking: So `c.leader` is the Space leader for the editor. `leaderKey(k)` probably handles numbers 1–9 → toggleTileShortcut. tileLeader is exclusively for focused tiles. The task says "while `c.tileLeader` is active (after pressing `Space`), temporarily display the `Space <n>` number for each item."
+
+Hmm — but tileLeader is only set when focus is on a project/problems/debug/test/structure tile. The editor's Space leader (`c.leader`) is a different thing. The task explicitly says `c.tileLeader`. So the hint is displayed when tileLeader is true. That's the flag named in the task and the acceptance criteria: "pressing `Space` (`c.tileLeader == true`) displays the shortcut number for each icon."
+
+OK, so I'll implement it exactly based on `c.tileLeader`. In tests, I can either set `c.tileLeader = true` directly, or drive it via keys: open the project tile (focused), press " " → tileLeader becomes true.
+
+Let me check leaderKey to confirm the number handling:
+tool: bash grep -n "func (c \*Core) leaderKey" -A 30 internal/core/*.go | head -40; echo... [running]
+tool: bash completed (19ms)
+thinking: Everything is clear now. Time to write the plan in `.plan.md` and implement it.
+
+Implementation details:
+
+**1. `internal/core/toolstrip.go`:**
+- `toolStripWidthCells = 3`.
+- `toolStripWidth()`: if `c.tileLeader`, return `toolStripWidthCells + 1`.
+- `renderToolStrip`: remove the always-visible digit; when `c.tileLeader`, draw the digit at `toolStripIconX+1`.
+- `toolStripMouse`: Context on non-agent → `openToolStripMenu(m.X, m.Y, item)`.
+- Add `openToolStripMenu`, `toolStripMenuActivate`, `toolStripOpenFunc` (or reuse), and action constants `toolStripMenuToggle`/`toolStripMenuDock`.
+
+**2. `internal/core/palette.go`:**
+- Add `paletteToolStrip` kind.
+- Update the switches in `paletteAcceptsQuery`, `paletteActivate`, `paletteRect`, and `renderPalette` (title + hidden cursor).
+
+**3. Tests** (`internal/core/toolstrip_test.go`):
+- Update `TestToolStripIconsSingleWidthAndFocusedStyle` (idle: x=2 is '│'; leader: digit at x=2, '│' at x=3).
+- New `TestToolStripLeaderHints`: idle width 3, no digits; open project tile + Space → tileLeader, width 4, digit shown; Esc/digit clears it.
+- New `TestToolStripContextMenu`: right-click project → paletteToolStrip with title/detail, toggle item "Open" opens the tile; dock item moves the side; agent right-click → paletteAgents (already covered elsewhere, but assert that non-agent doesn't open paletteAgents).
+
+**4. Documentation:** ARCHITECTURE.md (the task 15 paragraph on line 275 + possibly the M11 line), ide.md (line 24).
+
+**5. Task file:** status in progress → done, progress log, README line.
+
+Wait — one more consideration about the leader hint and `TestToolStripRenderDoesNotAllocate`: no problem.
+
+Also `TestMultiSideIDEADefaults` — no assertion on strip width. OK.
+
+Furthermore, are there any client/server tests that assert the editor's x offset when the tool strip is on? Let me grep for toolStrip in other packages… The earlier grep showed no references to toolStrip outside internal/core. Good.
+
+One more check: `dockGeometry` uses `stripW: c.toolStripWidth()` — when the leader is active, the editor shifts right by 1 cell. And `editorArea()` — let me check if editorArea also uses toolStripWidth. The test TestToolStripClickTogglesTiles uses c.editorArea() and expects ex == toolStripWidthCells. editorArea is probably derived from dockGeometry. When the leader is inactive, no problem.
+
+Edge case: what if tileLeader is true but the strip is hidden (`!cfg.ToolStrip`)? toolStripWidth returns 0. No problem.
+
+Now, about drawing the digit in the indicator column when the item is collapsed… no, the digit is drawn at iconX+1 regardless of state. No problem.
+
+Also, should the digit be drawn even for items that are…? All items have hotkeys. No problem.
+
+Next, about `openToolStripMenu` — need `fmt` (already imported in toolstrip.go? No — toolstrip.go only imports ui). Add the fmt import.
+
+Menu width: items are "Dock bottom" (11 chars), "Open"/"Focus"/"Hide". Title " project " → name capitalized? The item names are lowercase ("project"). The task example is `Project (Space 1)`. Capitalize the first letter: strings.ToUpper(name[:1]) + name[1:]. Title: " Project ". Detail: "Space 1". Hmm, the task says the menu shows "item label + assigned shortcut (e.g., Project (Space 1))". Put the name in the title, and the hotkey in the detail: detail = fmt.Sprintf("Space %c", item.hotkey). Or detail = fmt.Sprintf("%s (Space %c)", label, hotkey)? The detail row is drawn under the title; the title already has the name. Let's do title = " Project ", detail = "Space 1 · toggle or dock". Hmm, keep it simple: detail = "Space 1".
+
+Actually wait — let me reconsider: maybe it's better to put everything in the first item, like the agent menu does (the first item is an action). The acceptance criteria say "show the item name, its Space <n> hotkey, and working toggle/dock actions". Title (name) + detail (hotkey) + items (toggle/dock) satisfies this.
+
+Palette width: 30 like paletteContext? "Dock bottom" + detail… width 30 is fine. Hmm, paletteRect for context kinds: `height = min(len(items)+2, c.h)`, x/y positioned. Good.
+
+Next, activation of the dock action — after setPanelKindSide, open/focus. Let me write toolStripMenuActivate:
+
+```go
+// toolStripMenuActivate runs one item of the tool-strip context menu.
+func (c *Core) toolStripMenuActivate(item paletteItem) {
+	if item.line < 0 || item.line >= len(toolStripItems) {
+		return
+	}
+	stripItem := toolStripItems[item.line]
+	switch item.action {
+	case toolStripMenuToggle:
+		if stripItem.id == "" {
+			c.toggleToolStripItem(stripItem)
+			return
+		}
+		c.toggleTileByID(stripItem.id, c.toolStripOpenFunc(stripItem))
+	case toolStripMenuDock:
+		if err := c.setPanelKindSide(stripItem.kind, item.command); err != nil {
+			c.fail(err.Error())
+			return
+		}
+		if c.terminalIndex(stripItem.id) >= 0 {
+			c.FocusTerminal(stripItem.id)
+			return
+		}
+		if open := c.toolStripOpenFunc(stripItem); open != nil {
+			open()
+		}
+	}
+}
+```
+
+Hmm wait, toggleTileByID(id, open) with open possibly nil — for agent, id is "" and open is nil; handled by the stripItem.id == "" branch → toggleToolStripItem (agent logic). OK, but actually the agent never reaches here. Still safe.
+
+toolStripOpenFunc:
+
+```go
+// toolStripOpenFunc returns the function that opens a tool strip item's tile.
+func (c *Core) toolStripOpenFunc(item toolStripItem) func() {
+	switch item.name {
+	case "project":
+		return c.showProjectPanel
+	case "structure":
+		return c.showStructurePanel
+	case "commit":
+		return func() { c.openCommit("") }
+	case "git":
+		return func() { c.openGitLog("") }
+	case "problems":
+		return c.openProblems
+	case "debug":
+		return func() { c.showDebugPanel(true) }
+	case "db":
+		return c.dbOpenTile
+	}
+	return nil
+}
+```
+
+Check signatures: showProjectPanel — `func (c *Core) showProjectPanel()`? It's called as c.showProjectPanel() in toggleToolStripItem, and in tile_shortcuts as `c.toggleTileByID(structurePanelID, c.showStructurePanel)`. So showStructurePanel and openProblems and dbOpenTile have method values with no args and no return. showProjectPanel — used in toggleToolStripItem as `c.showProjectPanel()`; probably `func()`. Let me verify quickly. Also, does the method value allocate? It's on the menu path, not the render path — no problem.
+
+Wait, one issue: the `line` field of paletteItem — check the struct: `line int`. Yes. But is `line` used elsewhere in a way that would conflict? Only for locations. No problem.
+
+Hmm, actually — instead of overloading `line`, should I store the row index in…? Let me reconsider adding a comment. OK, I'll add a comment in openToolStripMenu: "// line carries the tool strip row so activate can find the item."
+
+Next, changes to renderToolStrip:
+
+```go
+	accent := ...
+	c.toolStripY = c.toolStripRows()
+	for i, item := range toolStripItems {
+		y := c.toolStripY[i]
+		if y < 0 {
+			continue
+		}
+		open, focused := c.toolStripItemState(item)
+		switch { ... }  // unchanged
+		if c.tileLeader && item.hotkey != 0 {
+			g.Set(toolStripIconX+1, y, item.hotkey, c.theme.StatusDim)
+		}
+	}
+```
+
+And the divider: `g.Set(w-1, sy, '│', ...)` — when the leader is active, w=4 so the divider is at 3, and the digit is at 2.
+
+toolStripWidth:
+
+```go
+func (c *Core) toolStripWidth() int {
+	if !c.cfg.ToolStrip || c.w < 16 {
+		return 0
+	}
+	if c.tileLeader {
+		return toolStripWidthCells + 1 // which-key hint column while Space waits for a digit
+	}
+	return toolStripWidthCells
+}
+```
+
+toolStripMouse:
+
+```go
+	for i, y := range rows {
+		if y == m.Y {
+			item := toolStripItems[i]
+			switch {
+			case m.Action == Context && item.name == "agent":
+				c.openAgentMenu(m.X, m.Y, "")
+			case m.Action == Context:
+				c.openToolStripMenu(m.X, m.Y, item)
+			case m.Action == Press:
+				c.toggleToolStripItem(item)
+			}
+			return true
+		}
+	}
+```
+
+openToolStripMenu:
+
+```go
+const (
+	toolStripMenuToggle = iota + 1
+	toolStripMenuDock
+)
+
+// openToolStripMenu opens the right-click context menu for one tool strip
+// item: its name and Space hotkey plus toggle and dock-side actions.
+func (c *Core) openToolStripMenu(x, y int, item toolStripItem) {
+	row := -1
+	for i, candidate := range toolStripItems {
+		if candidate.name == item.name {
+			row = i
+			break
+		}
+	}
+	name := item.name
+	c.palette = paletteState{kind: paletteToolStrip, title: " " + strings.ToUpper(name[:1]) + name[1:] + " ", x: x, y: y, width: 30}
+	if item.hotkey != 0 {
+		c.palette.detail = fmt.Sprintf("Space %c", item.hotkey)
+	}
+	label := "Open"
+	open, focused := c.toolStripItemState(item)
+	switch {
+	case open && focused:
+		label = "Hide"
+	case open:
+		label = "Focus"
+	}
+	c.palette.all = append(c.palette.all, paletteItem{label: label, action: toolStripMenuToggle, line: row})
+	for _, side := range []string{"left", "right", "bottom", "top"} {
+		c.palette.all = append(c.palette.all, paletteItem{label: "Dock " + side, command: side, action: toolStripMenuDock, line: row})
+	}
+	c.palette.items = append(c.palette.items, c.palette.all...)
+}
+```
+
+Hmm, `strings` import needed. name[:1] — name is always non-empty.
+
+palette.go changes:
+1. const block: add `paletteToolStrip` after `paletteTestList`.
+2. paletteAcceptsQuery: add paletteToolStrip to the list.
+3. paletteActivate: add `case paletteToolStrip: c.toolStripMenuActivate(item); return` — place it near paletteAgents.
+4. paletteRect: add paletteToolStrip to the context list.
+5. renderPalette title: add paletteToolStrip to the " Actions " case.
+6. renderPalette hidden cursor: add `|| c.palette.kind == paletteToolStrip`.
+
+Tests to update in toolstrip_test.go:
+
+`TestToolStripIconsSingleWidthAndFocusedStyle` — rewrite the assertions:
+- focused: bar='▎', icon=icon, cell(2)='│' (idle, width 3), no cell 3? Actually with width 3, x=3 is the editor area — the grid cell might be ' ' (from the Fill in renderEditor). The test currently reads `g.At(3, projY)` expecting '│'. New: idle → '│' at x=2.
+- Then set c.tileLeader = true; render; expect digit at x=2, '│' at x=3.
+- collapsed: same as before but idle.
+
+Let me rewrite that test:
+
+```go
+	c, _ := newCore(t, "package main\n")
+	c.cfg.ToolStrip = true
+	c.Resize(80, 20)
+	c.showProjectPanel()
+	var g ui.Grid
+	c.Render(&g)
+
+	projY := c.toolStripY[0]
+	bar := g.At(toolStripIndicatorX, projY)
+	icon := g.At(toolStripIconX, projY)
+	border := g.At(toolStripWidthCells-1, projY)
+	if bar.Ch != '▎' || icon.Ch != toolStripItems[0].icon || border.Ch != '│' {
+		...
+	}
+	// no permanent digit
+	if cell := g.At(toolStripIconX+1, projY); cell.Ch == toolStripItems[0].hotkey {
+		t.Fatal("idle tool strip shows a permanent shortcut digit")
+	}
+	// leader reveals the digit in place
+	c.tileLeader = true
+	c.Render(&g)
+	hint := g.At(toolStripIconX+1, projY)
+	if hint.Ch != toolStripItems[0].hotkey { ... }
+	if cell := g.At(toolStripWidthCells, projY); cell.Ch != '│' { ... }
+	c.tileLeader = false
+
+	// Collapsing moves the dot indicator...
+	c.collapseTerminal(projectPanelID)
+	c.Render(&g)
+	dot := ...
+```
+
+New test for leader via keys:
+
+```go
+func TestToolStripLeaderHintsToggle(t *testing.T) {
+	c, _ := newCore(t, "package main\n")
+	c.cfg.ToolStrip = true
+	c.Resize(80, 20)
+	var g ui.Grid
+	c.Render(&g)
+	if c.toolStripWidth() != 3 { ... }  // hmm, toolStripWidthCells is 3; check == toolStripWidthCells
+	// idle: no digits anywhere on the strip
+	for i, item := range toolStripItems {
+		y := c.toolStripY[i]
+		if y < 0 { continue }
+		if item.hotkey != 0 && g.At(toolStripIconX+1, y).Ch == item.hotkey { fail }
+	}
+	// Space in a focused project tile arms the tile leader and shows hints.
+	keys(c, " ")  // wait — focus must be on the project tile
+```
+
+Hmm: tileLeader is only set when `c.terminal.id != "" && c.terminal.kind != panelTerminal` and kind is project/problems/debug/test (or structure when not filtering). So: `c.showProjectPanel()` (focuses project), then `keys(c, " ")` → tileLeader=true. Render → width 4, digit shown. Then `keys(c, "1")`? That would toggle the project tile (collapse). Or `keys(c, "<Esc>")` → tileLeader=false (Esc resets at the top of Key). Then render → width 3, no digits.
+
+But wait — after showProjectPanel, focus is on the project tile; keys(c, " ") — the Key path: `c.terminal.id != "" && c.terminal.kind != panelTerminal` → tileLeader branch… k==" " → tileLeader=true.
+
+Then render: check `c.toolStripWidth() == 4`, digit at x=2 for each item, '│' at x=3.
+
+Then keys(c, "<Esc>") → tileLeader=false. Render: width 3, no digits.
+
+Also test that pressing a digit completes the leader: e.g., re-arm, then keys(c, " 2")? Wait, tileLeader + digit → toggleTileShortcut("2") opens structure and clears the leader. Then width back to 3. Could include: after re-arming Space, keys(c, "2") → structure opens, tileLeader false.
+
+Context menu test:
+
+```go
+func TestToolStripContextMenu(t *testing.T) {
+	c, _ := newCore(t, "package main\n")
+	c.cfg.ToolStrip = true
+	c.Resize(80, 24)
+	var g ui.Grid
+	c.Render(&g)
+
+	projY := c.toolStripY[0]
+	c.Mouse(Mouse{X: 1, Y: projY, Action: Context})
+	if c.palette.kind != paletteToolStrip {
+		t.Fatalf("right-click project opened palette kind %v", c.palette.kind)
+	}
+	if c.palette.title != " Project " { ... }
+	if c.palette.detail != "Space 1" { ... }
+	// first item is the toggle: hidden tile → "Open"
+	if c.palette.items[0].label != "Open" { ... }
+	c.paletteActivate()  // selected defaults to 0
+	if !c.projectOpen() { t.Fatal("menu toggle did not open project tile") }
+
+	// reopen menu: now focused → "Hide"; dock actions move the side
+	c.Render(&g)  // not needed
+	c.Mouse(Mouse{X: 1, Y: projY, Action: Context})
+	if c.palette.items[0].label != "Hide" { ... }
+	for i, item := range c.palette.items {
+		if item.action == toolStripMenuDock && item.command == "right" {
+			c.palette.selected = i
+		}
+	}
+	c.paletteActivate()
+	if side := c.panelSide(c.terminals[c.terminalIndex(projectPanelID)]); side != "right" {
+		t.Fatalf("dock action: project side = %q, want right", side)
+	}
+	// right edge moved: project now starts after... hmm, right dock: editor on the left.
+```
+
+Wait — note: after paletteActivate for "Open", the palette closes (paletteActivate sets kind=0 at the start). Then Mouse Context on the project icon — but wait, paletteMouse? The palette is closed. toolStripMouse handles it. But note: `c.Mouse` with Context when the palette is open → paletteMouse first. It's closed, so no problem.
+
+Hmm, one issue: after opening project via the menu, the second right-click: state is open+focused → "Hide". Then activate the dock-right item: setPanelKindSide(panelProject, "right") moves the open tile to the right. Then panelSide == "right".
+
+Also test that agent keeps its menu:
+
+```go
+	c.ShowTerminal? — need an agent. Simpler: right-click the agent icon with no agents → paletteAgents (openAgentMenu works with no agents; it lists "Run agent").
+```
+
+agent_tabs_test already covers the agent context menu with agents. But the acceptance criteria say "right-clicking agent keeps openAgentMenu" — add a small assertion in my test: right-click the agent row → palette.kind == paletteAgents.
+
+Also — important: check `paletteRect` for paletteToolStrip: height = min(len(items)+2, c.h). items = 1 toggle + 4 dock = 5 → height 7. y positioned at m.Y. No problem.
+
+Also `paletteMouse` — outside click closes on Press. No problem.
+
+Now, one more thing to double-check: `paletteKey` for the new kind — paletteAcceptsQuery returns false → j/k/q/Esc/Enter work. Good.
+
+Also the "title" case in `renderPalette`: add paletteToolStrip to the list that sets title=" Actions " — but our palette.title overrides anyway. Still, for consistency add it to the list (and the hidden cursor list).
+
+Next, documentation:
+
+ARCHITECTURE.md line 275 (task 15 paragraph): change "Цифры показаны приглушённо в tool strip и в `F1`/`:help`/Find Action." to describe task 20: the tool strip is 3 cells wide (indicator, icon, divider) with no permanent digits; while the Space leader (`tileLeader`) is active, digits are temporarily shown next to the icons (the strip widens by one cell); right-clicking an icon opens a context menu (name, `Space <n>`, Open/Focus/Hide, dock sides), except for the agent icon which keeps the agent menu.
+
+Let me write it in Russian to match the doc style:
+
+"Цифры не показываются постоянно: полоса узкая (3 ячейки — индикатор, иконка, разделитель `│`), а подсказки появляются временно — при активном лидере `Space` (`tileLeader`) рядом с каждой иконкой показывается её цифра (полоса на это время расширяется на одну ячейку), а правый клик по иконке открывает контекстное меню с именем, хоткеем `Space <n>` и действиями Open/Focus/Hide плюс сторонами доки (task 20). Цифры по-прежнему перечислены в `F1`/`:help`/Find Action."
+
+Also the M11 table line (line 590) mentions "✅ кликабельная вертикальная полоса иконок tool windows" — could add a mention, but the table line is already long; the task 15 line ends with "(`Space 1..9` переключает тайлы в духе IDEA (task 15))". Could append "; ✅ task 20: узкая полоса без постоянных цифр, подсказки при `Space` и правый клик-меню". Let me add a short note.
+
+ide.md line 24: add a sentence about the tool strip: after "`Space 1..9` toggles tool windows (...)", add: "The tool strip shows only icons (no permanent digits); pressing `Space` temporarily reveals each icon's digit, and right-clicking an icon opens a menu with its name, hotkey, toggle and dock-side actions (the agent icon keeps the agent menu)."
+
+Let me check the exact text of ide.md around lines 20–30 to place it well.
+
+Task file update:
+- Status: todo → done (or in progress → done at the end).
+- Check the acceptance criteria checkboxes.
+- Progress log entry.
+- README.md line 63: `[ ]` → `[x]`, status `todo` → `done`. Also the Summary says Total 19, Done 0/19 — hmm, the board already has task 03 done ([x]) but the summary says Done 0/19 — inconsistent in the repo; task 20 isn't even in the list? The board section "Low priority"… line 63 shows task 20 in some table. Let me look at the whole README to update it correctly. Actually, the summary numbers are already stale (03 is done but Done: 0/19). I'll just update the task 20 line and leave the summary alone… hmm, "update both the task file and docs/tasks/README.md when a task is started, blocked, or completed". Update the line to [x]/done. Should I also fix the summary? It's already wrong about 03; not my task. Leave the summary alone to avoid noise. Hmm, but maybe the "Low priority: 7" list doesn't include 20 either. Let me look at the README more.
+
+Also — is there a task 15 file? "Related: 15-tile-shortcuts.md". Not needed.
+
+Now, another important check: other tests that might depend on width 4 or the digits. Let me grep for `At(2,` or width-4 assertions in client/server tests… The earlier grep showed toolStrip only in core tests. Also `internal/server` layout tests? The grep didn't find anything outside core. Good.
+
+Also check `TestMultiSideIDEADefaults` — uses c.toolStripWidth? No. It checks the project rect px==0 — wait, the project rect starts at x=0? "Project is on the left, full height: px != 0" — hmm, px==0 means the project tile starts at x=0?? But the tool strip is at x=0..2! Wait — in that test, cfg.ToolStrip is false (newCore sets ToolStrip=false). Right, newCore disables the tool strip. OK.
+
+And TestToolStripClickTogglesTiles sets ToolStrip=true and checks `px != toolStripWidthCells` → project starts after the strip. With width 3, px==3. Good.
+
+Now — `c.editorArea()`: let me confirm it accounts for the strip. The test uses it; no problem.
+
+One more: `Render` when tileLeader is true — the editor blit shifts. `TestRenderDoesNotAllocate` doesn't set tileLeader. No problem.
+
+Also — the client might have tests that inject keys and assert frames… the grep didn't find any.
+
+Wait, one more potential issue: `dockGeometry` is called in renderBase; when tileLeader toggles, `c.terminalLayoutDirty`? There's a `terminalLayoutDirty` flag for PTY resizes. Editor width change while a PTY tile is open: dockGeometry computes the terminal rect from stripW… if the leader widens the strip by 1 cell, the editor loses 1 column; the PTY rect is unchanged (side widths computed from c.w - stripW? Line 534: `c.sideWidth(terminalDirectionName(c.terminalDirection), max(c.w-c.toolStripWidth(), 1))` — that's ResizeTerminal. dockGeometry's stripW affects the mid column. The PTY's side width might also depend on stripW (mid = w - stripW - sides). So when the leader toggles, the PTY width changes by 1 cell → PTY resize? There's probably a mechanism that resizes PTYs when the rect changes outside the core loop… transient; the server might send a resize. Hmm, could this cause an infinite resize loop or test flakiness? tileLeader only becomes true via Space in a focused tile; transient. PTY resize on frame change — let me check how the server detects rect changes… Actually, `Render` is called by the server loop; the server probably compares TerminalSizes and resizes. A 1-cell change triggers a resize message to the PTY. That's OK but a bit noisy. Acceptable — the task explicitly asks for in-place hints.
+
+Hmm, wait. Actually, let me reconsider the alternative of drawing the digit over the divider to avoid layout shifts… The task says "temporarily show each item's Space <n> digit in place on the tool strip (or as a compact hint immediately next to the divider)". "Immediately next to the divider" — outside the strip (over the editor). Drawing over the editor requires drawing after the workspace blit in renderBase. That's also possible: in renderBase, after the blit, if geo.stripW > 0 && c.tileLeader, draw digits at x=stripW… but that overlaps the editor's first column (line numbers?) — the editor's x=0 is the start of the gutter. Overlapping content is worse than a layout shift? Hmm.
+
+The widening approach is cleaner and truer to "in place". The 1-cell PTY resize transient is minor (the server resizes PTYs when visible rects change — that's normal IDE behavior).
+
+Hmm, but wait: does the server resize PTYs every frame based on the rect? If tileLeader stays true (user pressed Space in a tile and is thinking), the PTY stays 1 cell narrower — no loop, just one resize. No problem.
+
+Let me also double-check that `editorArea` exists and uses the strip:
+
+Actually, the test TestToolStripClickTogglesTiles already uses c.editorArea() with the strip → ex == toolStripWidthCells. So editorArea accounts for the strip. Good.
+
+Edge case: `c.w < 16` → width 0 regardless of the leader. Good.
+
+Now let me write it all. First, .plan
+
+I have thought about this long enough; time to give my answer.
+
+agent: I have the full picture now. Writing the plan, then implementing.
+tool: write .plan.md [running]
+tool: write completed (1ms)
+thinking: Next, I'll implement the changes to toolstrip.go. First, let me verify the signatures of showProjectPanel, showStructurePanel, openProblems, dbOpenTile, openCommit, openGitLog, and showDebugPanel.
+tool: bash grep -n "func (c \*Core) showProjectPanel\|func (c \*Core) showStructurePanel... [running]
+tool: bash completed (52ms)
+thinking: All signatures have been confirmed. Next, I'll implement the changes to toolstrip.go.
+agent: Now the implementation — `toolstrip.go` first:
+tool: edit internal/core/toolstrip.go [running]
+tool: edit completed (8ms)
+thinking: Wait a moment — there's a problem with `toggleTileByID(stripItem.id, c.toolStripOpenFunc(stripItem))`: if openFunc is nil (in the case of an agent, but agents don't reach here because id=="" is handled separately). All items other than agents have a non-nil open function. However, toggleTileByID calls open() when hidden — if it's nil, that would be a panic. It's guarded by the id=="" branch. But what about the case where id != "" and open is nil? All items other than agents have open functions. OK.
+
+Next, palette.go: add the paletteToolStrip kind and incorporate it into the switch.
+agent: Now `palette.go`:
+tool: edit internal/core/palette.go [running]
+tool: edit completed (2ms)
+thinking: Wait — in paletteRect, I need to double-check whether the context list edit was applied to the correct location (paletteRect has `case paletteContext, paletteAgents, paletteProject, ...` with `height = min(len(c.palette.items)+2, c.h)`). The edit matched that. Good.
+
+Also, the detail row of renderPalette: `if !c.paletteAcceptsQuery() && c.palette.detail != ""` renders the detail. Since paletteToolStrip doesn't accept queries, the detail "Space 1" will be rendered. Good.
+
+Next, build and run the existing tests to see what breaks.
+tool: bash cd /Users/comanche_ak/.ezh/state/worktrees/bench-ezh-task20-winners/exp-ezh-t... [running]
+tool: bash completed (4.8s)
+thinking: As expected, only the tests that assert the old behavior are failing. Next, update the tests in toolstrip_test.go:
+
+1. Fix `TestToolStripIconsSingleWidthAndFocusedStyle`.
+2. Add `TestToolStripLeaderHints`.
+3. Add `TestToolStripContextMenu`.
+agent: Only the expected test fails. Now updating and adding tests:
+tool: edit internal/core/toolstrip_test.go [running]
+tool: edit completed (4ms)
+thinking: Wait — in `TestToolStripLeaderHintsShowAndClear`, after `keys(c, " ")` inside the project tile, tileLeader becomes true. Then `keys(c, "2")` → toggleTileShortcut("2") → toggleTileByID(structurePanelID, showStructurePanel) → structure opens. Good.
+
+But note: after `keys(c, "<Esc>")` — Esc inside a focused project tile: at the top of Key, `k == "<Esc>"` resets tileLeader etc., then... falls through to componentKey("<Esc>")? For the project tile, Esc might collapse the project tile? Hmm. In cycleTile, after Esc it's noted that "git/commit/db handle Esc by closing the tile; just return focus" — for project/problems/debug/test, Esc clears the leader and... let me check what componentKey does with Esc in the project tile. Actually, in the first part of my test: showProjectPanel (focus on project), keys(c, " ") → tileLeader. keys(c, "<Esc>") → resets tileLeader; then componentKey("<Esc>")... might collapse the project tile or return focus to the editor. Either way, tileLeader is false. My assertion only checks tileLeader and the strip's rendering. No problem.
+
+Next, `keys(c, " ")` again — wait! After Esc, focus might have returned to the editor (if componentKey's Esc focuses the editor) or the project tile might have been collapsed. If focus is on the editor, " " sets c.leader (the editor's leader), not tileLeader! Then `keys(c, "2")` → leaderKey("2") → toggleTileShortcut("2") → structure opens, but tileLeader was never true. My assertion `if !c.tileLeader` after the second " " would fail.
+
+Hmm. Let me check what componentKey does with Esc in the project tile. Let me look at componentKey.
+tool: bash grep -n "func (c \*Core) componentKey" -A 40 internal/core/*.go | head -60 [running]
+tool: bash completed (20ms)
+thinking: Let me check what projectKey does with "<Esc>" — does it collapse the project tile, or does it return focus to the editor? Let me check projectKey.
+tool: bash grep -n "func (c \*Core) projectKey" -A 25 internal/core/project.go | head -35 [running]
+tool: bash completed (5ms)
+thinking: In the project tile, Esc → FocusEditor (the tile remains displayed, and focus returns to the editor). Therefore, after `keys(c, "<Esc>")`, the focus is on the editor, and the project tile remains displayed. Next, `keys(c, " ")` in the editor → c.leader = true (editor leader), NOT tileLeader! Then `keys(c, "2")` → leaderKey → toggleTileShortcut("2") → structure opens. tileLeader stays false → my assertion `if !c.tileLeader` fails.
+
+Fix the test: after Esc, re-focus the project tile before pressing Space. For example, `c.FocusTerminal(projectPanelID)`, then keys(c, " "). This makes tileLeader become true again.
+
+Let's update that part of the test.
+agent: Esc returns focus to the editor, so I need to re-focus the tile before re-arming the leader in the test:
+tool: edit internal/core/toolstrip_test.go [running]
+tool: edit completed (1ms)
+thinking: Wait a sec — after Esc, focus returns to the editor, but the project tile is still open. `c.FocusTerminal(projectPanelID)` re-focuses it. Then `keys(c, " ")` → tileLeader = true. After that `keys(c, "2")` → toggleTileShortcut("2") → toggleTileByID(structurePanelID, ...) → structure opens (since it's hidden). tileLeader = false. Good.
+
+Hmm, but wait: after `keys(c, "2")` completes the leader, `c.tileLeader` is set to false at the beginning of that branch (core.go:368). Good.
+
+Alright, let's add the context menu test. Append it after TestToolStripLeaderHintsShowAndClear in toolstrip_test.go.
+agent: Now add the context-menu test:
+tool: edit internal/core/toolstrip_test.go [running]
+tool: edit completed (1ms)
+thinking: Wait a sec, there's a problem with the dock action test: after the menu's "Open" opens the project tile (focused), the palette closes. Next, right-click the project icon again → the menu displays "Hide". Then select the dock "right" item → setPanelKindSide(panelProject, "right") → the tile moves to the right. After that, panelSide == "right". Good.
+
+But wait: after the first paletteActivate (Open), `c.projectOpen()` — showProjectPanel opens it. Is it focused? toggleTileByID: hidden → open(). showProjectPanel probably focuses it. In any case, the "Hide" label requires open && focused. Let me verify that showProjectPanel focuses the panel. I'll check project.go:171.
+tool: bash sed -n 171,200p internal/core/project.go; go test ./internal/core/ -run 'Test... [running]
+tool: bash completed (1.4s)
+thinking: All toolstrip tests passed. Next, I'll run the full test suite.
+agent: All tool-strip tests pass. Running the full suite:
+tool: bash go test ./... 2>&1 | grep -v "^ok\|no test files" | head -20; echo "EXIT: $?" [running]
+tool: bash completed (10.5s)
+thinking: There's a failing test: `TestSessionMouse` in client_test.go expects "1:5" to be displayed on the screen — probably the digit of the tool strip that was always visible (x=2). The client test is asserting that the screen shows "1:5" — hmm, "1:5" is strange. Let me take a look at the test.
+tool: bash sed -n 250,310p internal/client/client_test.go [running]
+tool: bash completed (3ms)
+thinking: The test `TestSessionMouse` clicks at x=12 (4+4+4): "tool strip (4) + gutter (4) + the 't' of two". Previously the tool strip was 4 cells wide, so the editor started at x=4, the gutter was 4 wide, and the text started at x=8; clicking at x=12 hit the 't' of "two" (o-n-e space t-w-o: "one " = 4 chars, so 't' is at editor-local x=4, screen x=8+4=12). The selection "two" gets deleted → "one three".
+
+Now the tool strip is 3 cells wide (idle state), so the editor starts at x=3, and the click at x=12 hits editor-local x=9, i.e., "thr" of "three"... wait, "one two three": positions are 0-2 "one", 3 space, 4-6 "two", 7 space, 8-12 "three". Editor-local x=12-3-4(gutter)=5 → inside "two"? Hmm wait, let me recompute: screen x=12, strip=3 → editor x = 12-3 = 9. Gutter width 4 → text column = 9-4 = 5 → 't'? "one two three": col 0='o', 1='n', 2='e', 3=' ', 4='t', 5='w'. So col 5 = 'w' of "two". Hmm, that's still inside "two". Then why did the test fail?
+
+Wait, the failure message says "screen never showed '1:5'". The status bar shows the cursor position "1:5" (line:col). After clicking, the cursor should be at line 1, col 5. If the click hit col 5 ('w'), the cursor is at 1:6? Hmm, the status shows col... previously with strip=4: editor x=9, text col = 9-4-... wait, previously: strip=4, editor local x = 12-4 = 8, text col = 8-4 = 4 → 't' of "two", cursor at 1:5 (1-based col 5). The test waits for "1:5" in the status line.
+
+Now strip=3: editor local x = 12-3 = 9, text col = 9-4 = 5 → 'w', cursor 1:6. The status shows "1:6", not "1:5".
+
+Also, the dw command: the cursor is on 'w' of "two", dw deletes "wo" leaving "one t"? Hmm wait, actually the click selects the position; then `dw` deletes from the cursor to the end of the word. If the cursor is on 'w' (col 5), dw deletes "wo " → "one three"? No wait: "one two three" with cursor on 'w' of "two": dw deletes "wo" and... word motion: dw deletes from cursor to end of word + one space? 'w' is the start of a word... dw from 'w' deletes "wo" (rest of the word) plus trailing space? Actually dw deletes to the end of the word; if the cursor is at the start of the word, it deletes the whole word plus trailing whitespace? In vim, dw from a word start deletes the word and trailing space... hmm, actually it deletes the word and trailing whitespace only if the cursor is on whitespace... no: dw deletes from the cursor to the end of the word, and if the cursor is at the start of the word, it also deletes trailing whitespace? Let me think: vim's dw behavior: "delete 'word'" — dw deletes the word the cursor is on plus trailing whitespace? No — `dw` deletes from the cursor to the start of the next word (exclusive), so it deletes "wo " (the rest of "two" + space)? Hmm.
+
+The original test: click on 't' (word start), dw → deletes "two " → "one three". For that to work, the cursor must be on 't'.
+
+So the fix: update the click x in the test: strip (3) + gutter (4) + 't' of "two" = 3+4+4 = 11. The comment says "tool strip (4) + gutter (4)". Update to 3+4+4=11, and the comment to "tool strip (3) + gutter (4) + the 't' of two".
+
+This is a client test that depends on the strip width — the task said to update toolstrip_test.go and agent_tabs_test.go "if icon rows/widths are asserted", but this client test also asserts the width indirectly. Updating it is the right call.
+
+Let me also check whether there are other client tests with hardcoded strip width assumptions... I'll grep for InjectMouse in the client tests.
+agent: This client test hardcodes the old 4-cell strip width. Let me check for other width-dependent mouse tests:
+tool: bash grep -rn "InjectMouse\|4+4+4\|tool strip" internal/client/*_test.go internal/... [running]
+tool: bash completed (9ms)
+thinking: Let's check how playX is calculated on line 656, and px on line 800 — they might be calculated from the gutter width and might not depend on the strip. But does the test session enable the tool strip? The `start` helper — does it set tool_strip? In the output of the failed test, icons are displayed (like ≡ etc.), so the tool strip is enabled in the client session (probably config's default is true). Let's check how playX/px are calculated.
+tool: bash sed -n 630,680p internal/client/client_test.go; sed -n 780,812p internal/clie... [running]
+tool: bash completed (7ms)
+thinking: The other tests find cells dynamically, so the only one with a hardcoded offset is `TestSessionMouse`. I'll fix that: strip(3) + gutter(4) + "t" of two (4) = 11.
+agent: Only `TestSessionMouse` hardcodes the offset. Fixing it:
+tool: edit internal/client/client_test.go [running]
+tool: edit completed (2ms)
+thinking: Wait — but hold on a sec. Is the tool strip enabled in that client session? In the dump of the failed test, icons (≡, ≣, ✔...) were showing up on the screen, so yes, it's enabled. But note: in the dump, the icon is at x=0? "│  1 one two three" — hmm, the dump shows `≡│~` — icon at x=0, separator at x=1?? That's weird. Wait, looking more carefully:
+
+```
+         ≡│~
+```
+
+Hmm, this looks like the icon is at column 1 and the separator is at column 2? No wait — the dump has a leading space (the editor's starting position?). Hmm, actually, the dump of the failure shows the entire screen; the first line "│  1 one two three" — the cursor position indicator "1:5"... no wait, "1:5" is in the status bar. Hmm, the first displayed line is `         │  1 one two three`? No...
+
+The actual output is:
+```
+    client_test.go:291: screen never showed "1:5":
+          │  1 one two three                                                            
+```
+Hmm, is this the status bar? No — "one two three" is the text of the buffer. The status bar is at the bottom. This dump is probably the first line of the screen... it's confusing because of the trimming. Whatever — the icon row shows `≡│~`, meaning icon at x=1?? Hmm wait, if the strip is at x=0: indicator column x=0 (blank if the item is not open), icon x=1, separator x=2. So the row shows " ≡│" — blank, icon, separator. The dump shows `≡│~` starting from some column — consistent with icon@1, separator@2, then editor at x=3.
+
+Hmm wait, but the first line of the dump: `│  1 one two three` — hmm, this looks like... whatever, the leading `│` might be the separator at x=2 after trimming? No, trimming doesn't remove leading spaces like that... actually, the dump might be showing the line with leading spaces trimmed in a different way. Not important.
+
+The important question is: with strip width 3, does clicking at x=11 land on the 't' of "two"? Editor's x = 11-3 = 8. Gutter = 4 (line numbers are on by default? cfg.LineNumbers — the gutter width with line numbers is max(digit count,3)+1 = 4 for a single line). Text column = 8-4 = 4 → 't' of "two". Cursor is at 1:5.
+
+But wait — is the gutter 4? In the original test, strip(4)+gutter(4)+4 → clicking at x=12 lands on editor-local 8, text column 4 = 't'. So gutter=4 is confirmed. New: 3+4+4=11 → editor-local 8 → same. Good.
+
+Also, the status bar displays "1:5" — with the cursor on 't', column 5 (1-indexed). Good.
+
+Alright, let's re-run the client tests.
+tool: bash go test ./internal/client/ 2>&1 | tail -3 [running]
+tool: bash completed (3.1s)
+thinking: Client tests passed. Next, update the docs. First, line 275 of ARCHITECTURE.md and the M11 line (590). Let me read the exact text around line 275.
+agent: Now the docs. Let me view the exact ARCHITECTURE.md passages:
+tool: bash sed -n 273,277p docs/ARCHITECTURE.md; echo ===; sed -n 20,26p docs/ide.md [running]
+tool: bash completed (8ms)
+thinking: Update the following:
+
+1. ARCHITECTURE.md line 275: Replace the last sentence "Цифры показаны приглушённо в tool strip и в `F1`/`:help`/Find Action." with a description of task 20. Also, should I add a new paragraph for task 20 after the task 15 paragraph? The document's convention seems to be to add a paragraph per task. Append the task 20 sentence to the task 15 paragraph, and also mention the M11 line.
+
+New text for the last sentence of the task 15 paragraph:
+"Цифры перечислены в `F1`/`:help`/Find Action и временно показываются в tool strip: полоса узкая — 3 ячейки (индикатор `▎`/`·`, иконка, разделитель `│`) без постоянных цифр, а при активном лидере `Space` (`tileLeader`) рядом с каждой иконкой появляется её цифра (полоса на это время расширяется на одну ячейку) и исчезает после следующего нажатия; ПКМ по иконке открывает контекстное меню с именем, хоткеем `Space <n>` и действиями Open/Focus/Hide плюс сторонами доки (task 20), а иконка agent по-прежнему открывает меню агентов."
+
+Hmm, long. Let me restructure: keep the task 15 paragraph as-is, except for the last sentence, and add a new paragraph for task 20 after it.
+
+New paragraph:
+
+"**Tool strip: узкая полоса, подсказки `Space` и ПКМ-меню (task 20).** Полоса иконок слева сужена до 3 ячеек (индикатор `▎`/`·`, иконка, разделитель `│`) и не показывает цифры постоянно. Подсказки появляются по требованию: при активном лидере `Space` (`tileLeader`) каждая иконка временно показывает свою цифру `Space <n>` в дополнительном столбце (полоса расширяется до 4 ячеек), пока следующая клавиша не завершит или не отменит лидер; правый клик по любой иконке (кроме agent) открывает контекстное меню (`paletteToolStrip`) с именем, хоткеем, переключателем Open/Focus/Hide и сторонами доки left/right/bottom/top; правый клик по иконке agent по-прежнему открывает меню агентов. Отрисовка полосы остаётся без аллокаций."
+
+2. M11 table row (line 590): Add "; ✅ task 20: ..." — this row ends with "`Space 1..9` переключает тайлы в духе IDEA (task 15) | Докнутые tool windows в духе IDEA |". Append before " | Докнутые": "; ✅ узкая полоса (3 ячейки) без постоянных цифр, подсказки при `Space` и ПКМ-меню с действиями доки (task 20)".
+
+3. ide.md line 24: After the sentence about Space 1..9, add a sentence about the tool strip. Insert into that paragraph: "The vertical tool strip shows icons only: pressing `Space` temporarily reveals each icon's `Space <n>` digit, and right-clicking an icon opens a menu with its name, hotkey, toggle (Open/Focus/Hide) and dock sides (the agent icon opens the agent menu)."
+
+Next, update the task file and README. Let me make the edits.
+tool: edit docs/ARCHITECTURE.md [running]
+tool: edit docs/ide.md [running]
+tool: edit completed (3ms)
+tool: edit completed (3ms)
+thinking: Next, I'll update the task file and README. Task file: status todo → done, check the acceptance criteria, add a progress log. Line 63 of the README: [ ] → [x], todo → done.
+agent: Now update the task tracker files:
+tool: edit docs/tasks/20-toolstrip-hints-and-tooltips.md [running]
+tool: edit docs/tasks/README.md [running]
+tool: edit completed (1ms)
+tool: edit completed (2ms)
+thinking: Update .plan.md to reflect the progress, then run the full test suite and gofmt, and then commit.
+tool: edit .plan.md [running]
+tool: bash gofmt -l . && go vet ./internal/core ./internal/client && go test ./... 2>&1 ... [running]
+tool: edit completed (1ms)
+tool: bash completed (2.4s)
+thinking: All tests passed, and gofmt is clean too (no output before vet). AGENTS.md also says that `make check` runs vet and both the CGO and pure Go test matrices. The task instructions say to run `go test ./...` — done. Should I also run `make check`? AGENTS.md says "Before finishing: `make check` and `gofmt -l .` must be clean." Just to be safe, let me run make check. It might take a while, but I'll give it a try.
+agent: All green. AGENTS.md requires `make check` before finishing — running it:
+tool: bash make check 2>&1 | tail -15 [running]
+tool: bash completed (11.0s)
+thinking: "make check" passed completely (both the CGO and pure Go matrices, plus vet). Next, I'll delete .plan.md and commit on the worktree branch. First, let me check git status and the diff summary.
+agent: `make check` passes (vet + both test matrices). Removing `.plan.md` and committing:
+tool: bash rm .plan.md && git status --short && git diff --stat [running]
+tool: bash completed (25ms)
+thinking: The user repeated the task instructions. The work is essentially complete: implementation done, tests pass, .plan.md has been deleted. All that's left is to commit on the worktree branch. The user says "delete .plan.md and commit the changes on this worktree branch when done (never commit or push to main or master)."
+
+AGENTS.md says "always confirm with the user whether to commit and push changes after each task is completed." But the user has explicitly instructed to commit when done. The instructions say commit — the user has explicitly requested a commit, so I should commit. Push? The user says "commit the changes on this worktree branch when done (never commit or push to main or master)." They say commit, not push. The branch is `exp/ezh-task20-winners/strata-128k-low-pi-rpc__20-toolstrip-hints-and-tooltips` — not main/master. Commit (don't push, since push isn't explicitly requested… "never commit or push to main or master" — this prohibits pushing to main/master, but doesn't necessarily require pushing to the worktree branch. The user said "commit the changes on this worktree branch" — commit only).
+
+Confirm that .plan.md has been deleted, that git status is clean with no .plan.md, and then commit with an appropriate message following the repo's conventions. Let me check the style of recent commit messages.
+agent: The implementation is complete and verified; `.plan.md` is already removed. Let me confirm state and commit on the worktree branch.
+tool: bash ls -la .plan.md 2>&1; git branch --show-current; git status --short; echo ===... [running]
+tool: bash completed (27ms)
+thinking: Everything is ready. The branch is the experimental worktree branch (not main/master). I'll commit the 8 modified files. Commit message style: `feat(...)`, `fix(...)`, `docs(...)` — Conventional Commits format. Example: "fix(structure): preserve LSP full range...". For this task: probably "feat(core): slim tool strip to 3 cells with Space hints and right-click menu" — let me check what style was used for task implementations. Let me take a quick look at the log for task commit styles... `ab95d03 fix(structure): ...`. I'll go with the "feat(toolstrip): ..." style. Let me check git log a bit more for feat examples.
+tool: bash git log --oneline -20 | grep -i "feat\|task" | head -8 [running]
+tool: bash completed (13ms)
+thinking: Style confirmed: `feat(core): ... (task NN)`. Committing with `feat(core): tool-strip clean icons, Space hints and right-click menu (task 20)`.
+
+Committing all 8 files.
+tool: bash git add docs/ARCHITECTURE.md docs/ide.md docs/tasks/20-toolstrip-hints-and-to... [running]
+tool: bash completed (53ms)
+thinking: Committed cleanly on the worktree branch `exp/ezh-task20-winners/strata-128k-low-pi-rpc__20-toolstrip-hints-and-tooltips` (not main/master). Working tree is clean, .plan.md has been deleted and not committed.
+
+Task complete. Summarizing. The user's instructions said "commit the changes to this worktree branch when done (never commit or push to main or master)" — commit is done, push was not requested (and I shouldn't push without confirmation either. AGENTS.md says to confirm about commit/push after each task, but here the user has explicitly instructed to commit, and push was not requested). Done.
+agent: Task 20 is complete and committed as `ba3e897` on the worktree branch `exp/ezh-task20-winners/strata-128k-low-pi-rpc__20-toolstrip-hints-and-tooltips` (not main/master). `.plan.md` was removed before committing.
+
+**What changed:**
+
+- **`internal/core/toolstrip.go`**
+  - `toolStripWidthCells` 4 → 3 (indicator `▎`/`·`, icon, divider `│`); removed the always-on shortcut digit from `renderToolStrip`.
+  - While `c.tileLeader` is active, `toolStripWidth()` returns 4 and each icon shows its `Space <n>` digit in place until the next key completes/cancels the leader.
+  - Right-click (`Context`) on any non-agent icon opens a new context menu via `openToolStripMenu`/`toolStripMenuActivate`: title ` Name `, detail `Space <n>`, toggle labelled Open/Focus/Hide (`toggleTileByID` + per-item open func), and Dock left/right/bottom/top (`setPanelKindSide` + open/focus). Agent icon still opens `openAgentMenu`. Render path stays allocation-free.
+- **`internal/core/palette.go`** — new `paletteToolStrip` kind wired into `paletteAcceptsQuery`, `paletteActivate`, `paletteRect`, and `renderPalette` (title + hidden cursor).
+- **Tests** — updated `TestToolStripIconsSingleWidthAndFocusedStyle` for the 3-cell idle strip; added `TestToolStripLeaderHintsShowAndClear` (idle width/no digits, Space arms hints, Esc and digit clear them) and `TestToolStripContextMenu` (name, hotkey, toggle opens, dock-right moves side, agent keeps its menu); fixed the hardcoded strip offset in `internal/client` `TestSessionMouse`. `TestToolStripRenderDoesNotAllocate` stays green.
+- **Docs** — `docs/ARCHITECTURE.md` (new task-20 paragraph, M11 row), `docs/ide.md`, plus task file status/progress log and `docs/tasks/README.md`.
+
+**Verification:** `go test ./...`, `gofmt -l .`, and `make check` (vet + CGO/pure-Go matrices) all pass.
+
+Per repo convention I haven't pushed — let me know if you'd like me to push the branch or open a PR.
+— end_turn

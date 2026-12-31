@@ -29,7 +29,7 @@ usage() {
   ./configs/llm-ctl.sh status [PORT]
 
 Targets:
-  qwen4 | qwen4-low | qwen4-low-preserve | qwen4-nothink | qwen4-thinkingless | muse-q6 | muse-q4 | gemma4-26b-mtp | gemma4-31b-mtp | gpt-oss-20b   (ARG = CTX, default: 65536)
+  qwen4 | qwen4-budget | qwen4-low | qwen4-low-preserve | qwen4-nothink | qwen4-thinkingless | muse-q6 | muse-q4 | gemma4-26b-mtp | gemma4-31b-mtp | gpt-oss-20b | occ-4b | nemotron-cascade-3 | nemotron-cascade-3-budget   (ARG = CTX, default: 65536)
   strata | strata-gyro-s                               (ARG = CONFIG_JSON)
   mlx                                                  (ARG = CACHE_SIZE, default: 2)
 
@@ -65,7 +65,7 @@ build_cmd() {
   local port="$2"
   local arg="${3:-}"
   case "$target" in
-    qwen4|qwen4-low|qwen4-low-preserve|qwen4-nothink|qwen4-thinkingless|muse-q6|muse-q4|gemma4-26b-mtp|gemma4-31b-mtp|gpt-oss-20b)
+    qwen4|qwen4-budget|qwen4-low|qwen4-low-preserve|qwen4-nothink|qwen4-thinkingless|muse-q6|muse-q4|gemma4-26b-mtp|gemma4-31b-mtp|gpt-oss-20b|occ-4b|nemotron-cascade-3|nemotron-cascade-3-budget)
       local ctx="${arg:-65536}"
       echo "$SCRIPT_DIR/serve-llama-preset.sh" "$target" "$port" "$ctx"
       ;;

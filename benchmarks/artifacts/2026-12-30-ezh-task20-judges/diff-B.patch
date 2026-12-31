@@ -1,0 +1,654 @@
+diff --git a/docs/ARCHITECTURE.md b/docs/ARCHITECTURE.md
+index 689d32b..26517ac 100644
+--- a/docs/ARCHITECTURE.md
++++ b/docs/ARCHITECTURE.md
+@@ -272,7 +272,9 @@ debug = true                            # логировать входящие
+ 
+ **Ограничения.** Render-путь остаётся без аллокаций; содержимое (git, LSP-диагностика, чат, debug) по-прежнему готовится вне core-горутины. Merge-вид и review-диф остаются полноэкранными (отдельно).
+ 
+-**Хоткеи `Space 1..9` (task 15).** Фиксированная раскладка в духе IDEA: `1` project, `2` structure, `3` problems, `4` git, `5` commit, `6` debug, `7` tests, `8` db, `9` agent/chat. Скрытый тайл открывается и фокусируется, видимый нефокусированный — фокусируется, сфокусированный — сворачивается (`internal/core/tile_shortcuts.go`, существующие show/collapse-хелперы); в сфокусированных project/problems/debug/test `Space` + цифра работает и из тайла. Цифры показаны приглушённо в tool strip и в `F1`/`:help`/Find Action.
++**Хоткеи `Space 1..9` (task 15).** Фиксированная раскладка в духе IDEA: `1` project, `2` structure, `3` problems, `4` git, `5` commit, `6` debug, `7` tests, `8` db, `9` agent/chat. Скрытый тайл открывается и фокусируется, видимый нефокусированный — фокусируется, сфокусированный — сворачивается (`internal/core/tile_shortcuts.go`, существующие show/collapse-хелперы); в сфокусированных project/problems/debug/test `Space` + цифра работает и из тайла. Цифры показаны в `F1`/`:help`/Find Action и временно в tool strip, пока активен лидер `Space` (task 20).
++
++**Чистые иконки tool strip, подсказки `Space` и ПКМ-меню (task 20).** Вертикальная полоса иконок слева сужена до 3 ячеек (`▎`, иконка, `│`): постоянно видимые цифры горячих клавиш убраны, чтобы полоса оставалась узкой. Цифры `Space <n>` появляются только пока активен лидер тайла (`c.tileLeader` — `Space` в сфокусированном нетекстовом тайле): цифра занимает колонку разделителя рядом с иконкой (в духе which-key) и исчезает, когда лидер завершится цифрой, отменится `Esc` или кликом, либо фокус уйдёт с тайла. ПКМ по любой иконке открывает компактное контекстное меню на базе палитры (`core.Context`/`paletteState`, без отдельного состояния попапа): заголовок с именем тайла и его хоткеем (`Project (Space 1)`), переключатель по состоянию (`Open` для скрытого, `Focus` для видимого нефокусированного, `Hide` для сфокусированного — те же show/collapse-хелперы, что и у клика по иконке) и действия докинга `Dock Left/Right/Bottom/Top` (`setPanelKindSide` плюс открытие или фокус, как `:tile <kind> <side>`). ПКМ по `✦` по-прежнему открывает меню агентов (`openAgentMenu`). Отрисовка полосы остаётся без аллокаций; `F1`, `:help` и Find Action не изменились.
+ 
+ **Порядок внедрения.** Реализованы все компоненты: `project`, `structure`, `debug`, `git`, `chat`, `problems`, `commit` и `test` открываются как тайлы (`Space e`/`Space 2`/`Space b`/`Space g l`/`Space g c`/`Space p`, `:tile project|structure|debug|git|chat|problems|commit|test [left|right|top|bottom]`). Дерево проекта окрашивает новые, изменённые, неотслеживаемые и игнорируемые файлы по `git status --ignored=matching`; ПКМ открывает меню создания файла/папки (в том числе по пустой области — в корне проекта), переименования, удаления с подтверждением и копирования пути относительно корня проекта (`Copy Relative Path`, через `ui.clipboard` + регистр `+`).
+ 
+diff --git a/docs/ide.md b/docs/ide.md
+index fd10d1c..908e2b2 100644
+--- a/docs/ide.md
++++ b/docs/ide.md
+@@ -23,6 +23,8 @@ The command line accepts one initial file; open more inside the session:
+ 
+ `Space 1..9` toggles tool windows (1 project, 2 structure, 3 problems, 4 git, 5 commit, 6 debug, 7 tests, 8 database, 9 agent), `Space e` toggles the project tree, `Space Space` opens Search Everywhere, and `Space a` opens Find Action. `Ctrl-w h/l/w/c` switches or closes editor splits. Tabs, the tree, palettes and split borders also work with the mouse; right-click opens a context menu. `F1` or `Space ?` opens a filterable quick reference, and `:help [topic]` opens the full manual in a scratch tab (`:q` closes it).
+ 
++The left tool strip shows only icons (`▎`, icon, `│`) — no permanent shortcut digits. After `Space` arms the tile leader in a focused tool tile, each icon temporarily shows its `Space <n>` digit in place of the divider until the next key completes or cancels the leader. Right-clicking a tool-strip icon opens a menu with the tile name and its hotkey (`Project (Space 1)`), a state-aware toggle (`Open`/`Focus`/`Hide`) and dock-side actions (`Dock Left/Right/Bottom/Top`); right-clicking `✦` still opens the agent menu.
++
+ ## Structure tile & breadcrumbs
+ 
+ `:tile structure [left|right|top|bottom]` (or `Space 2`, or the `≣` tool-strip icon) docks an outline of the active file's LSP symbols. Inside the tile: `j`/`k` select, `Enter` or click jumps to the symbol (focus stays in the tile), `l`/`Tab` collapses or expands a container, `h` moves to the parent or collapses it, `/` filters by name, `r` refreshes and `q` hides the tile. The symbol under the editor cursor is highlighted automatically. The default dock side is `[editor.tiles] structure` (`left`).
+diff --git a/docs/tasks/20-toolstrip-hints-and-tooltips.md b/docs/tasks/20-toolstrip-hints-and-tooltips.md
+index 9dd3758..bc55ea1 100644
+--- a/docs/tasks/20-toolstrip-hints-and-tooltips.md
++++ b/docs/tasks/20-toolstrip-hints-and-tooltips.md
+@@ -1,6 +1,6 @@
+ # 20 — Tool-Strip Clean Icons, `Space` Hints & Right-Click Menu
+ 
+-- **Status:** todo
++- **Status:** done
+ - **Priority:** low
+ - **Area:** UX / Layout
+ - **Related:** `15-tile-shortcuts.md`
+@@ -29,12 +29,15 @@ Remove the permanently visible shortcut digits next to tool-strip icons so the l
+ 
+ ## Acceptance Criteria
+ 
+-- [ ] Tool strip renders at `3` cells wide with no permanent shortcut digits when idle.
+-- [ ] Pressing `Space` (`c.tileLeader == true`) reveals each icon's shortcut digit until the next key completes or cancels the leader.
+-- [ ] Right-clicking any non-agent tool-strip icon opens a context menu showing the item name, its `Space <n>` hotkey, and working toggle/dock actions; right-clicking `agent` keeps `openAgentMenu`.
+-- [ ] `renderToolStrip` stays zero-alloc (`TestRenderDoesNotAllocate`).
+-- [ ] Focused tests cover idle width, leader hint display/clear, and right-click menu actions; `go test ./...` and `gofmt -l .` pass.
++- [x] Tool strip renders at `3` cells wide with no permanent shortcut digits when idle.
++- [x] Pressing `Space` (`c.tileLeader == true`) reveals each icon's shortcut digit until the next key completes or cancels the leader.
++- [x] Right-clicking any non-agent tool-strip icon opens a context menu showing the item name, its `Space <n>` hotkey, and working toggle/dock actions; right-clicking `agent` keeps `openAgentMenu`.
++- [x] `renderToolStrip` stays zero-alloc (`TestRenderDoesNotAllocate`).
++- [x] Focused tests cover idle width, leader hint display/clear, and right-click menu actions; `go test ./...` and `gofmt -l .` pass.
+ 
+ ## Progress Log
+ 
+-- _Not started._
++- Slimmed `toolStripWidthCells` to 3 (`▎`, icon, `│`), removed the always-on digits in `renderToolStrip`; the `Space <n>` digit now replaces the divider cell only while `c.tileLeader` is active (which-key style, `theme.Status`). The leader is also cancelled by a mouse click (`Core.Mouse` Press) and by `FocusEditor`, so hints never linger after focus leaves a tile.
++- Right-click on every non-agent icon opens a new `paletteToolStrip` menu (reuses `paletteState`/`core.Context`, no parallel popup state): title `Project (Space 1)`, state-aware toggle (`Open`/`Focus`/`Hide` via the existing show/collapse helpers) and `Dock Left/Right/Bottom/Top` via `setPanelKindSide` + open/focus. `agent` keeps `openAgentMenu`. `toggleToolStripItem` open branches now share the new `openToolStripTile` helper.
++- Tests: `TestToolStripIconsSingleWidthAndFocusedStyle` updated for the 3-cell geometry; new `TestToolStripLeaderHints` (idle clean, digits while leader active, cleared by Esc and by a completing digit), `TestToolStripContextMenu` (Open/Hide/Focus, Dock Right, menu closes on activate), `TestToolStripContextMenuDBLabel`; `client.TestSessionMouse` inject x adjusted to the 3-cell strip. `go test ./...` and `gofmt -l .` pass.
++- Optional follow-up (bare-pointer hover tooltips via `tcell.MouseMotionEvents`) intentionally not implemented — non-blocking per the task scope.
+diff --git a/docs/tasks/README.md b/docs/tasks/README.md
+index 830ecd1..c178786 100644
+--- a/docs/tasks/README.md
++++ b/docs/tasks/README.md
+@@ -8,12 +8,12 @@ Master index for planned post-M12 features and improvements. Each task has its o
+ 
+ ## Summary
+ 
+-- **Total tasks:** 19
+-- **Done:** 0 / 19
++- **Total tasks:** 22
++- **Done:** 4 / 22 (`03`, `15`, `16`, `20`)
+ - **In progress:** 0
+ - **High priority:** 4 (`01`, `02`, `03`, `09`)
+-- **Medium priority:** 8 (`04`, `05`, `06`, `07`, `11`, `12`, `16`, `19`)
+-- **Low priority:** 7 (`08`, `10`, `13`, `14`, `15`, `17`, `18`)
++- **Medium priority:** 10 (`04`, `05`, `06`, `07`, `11`, `12`, `16`, `19`, `21`, `22`)
++- **Low priority:** 8 (`08`, `10`, `13`, `14`, `15`, `17`, `18`, `20`)
+ 
+ ## Task Board
+ 
+@@ -60,7 +60,7 @@ Master index for planned post-M12 features and improvements. Each task has its o
+ | [x] | 16 | [General Diff View (Files & Branches)](16-general-diff-view.md) | medium | UX / Git / Editor | `done` | related `11` |
+ | [ ] | 17 | [Settings UI & Config Quick Toggles](17-settings-ui.md) | low | UX / Config | `todo` | related `02`, `08` |
+ | [ ] | 18 | [Crash Recovery UI](18-crash-recovery.md) | low | UX / Server / Buffer | `todo` | related `05`, `16` |
+-| [ ] | 20 | [Tool-Strip Clean Icons, `Space` Hints & Right-Click Menu](20-toolstrip-hints-and-tooltips.md) | low | UX / Layout | `todo` | related `15` |
++| [x] | 20 | [Tool-Strip Clean Icons, `Space` Hints & Right-Click Menu](20-toolstrip-hints-and-tooltips.md) | low | UX / Layout | `done` | related `15` |
+ | [ ] | 21 | [ACP Permission Prompt: `Allow Always` / `Reject Always`](21-acp-permission-allow-always.md) | medium | Agents / ACP / UX | `todo` | related `09`, `19` |
+ | [ ] | 22 | [ACP Follow-Up Queue & Steer (`cancel` + Re-Prompt)](22-acp-queue-and-steer.md) | medium | Agents / ACP / UX | `todo` | related `19`, `21` |
+ 
+diff --git a/internal/client/client_test.go b/internal/client/client_test.go
+index ca3f548..b3f1727 100644
+--- a/internal/client/client_test.go
++++ b/internal/client/client_test.go
+@@ -286,8 +286,8 @@ func TestSessionReloadsExternalChange(t *testing.T) {
+ 
+ func TestSessionMouse(t *testing.T) {
+ 	s := start(t, "one two three\n")
+-	s.scr.InjectMouse(4+4+4, 0, tcell.Button1, 0) // tool strip (4) + gutter (4) + "t" of two
+-	s.scr.InjectMouse(4+4+4, 0, tcell.ButtonNone, 0)
++	s.scr.InjectMouse(3+4+4, 0, tcell.Button1, 0) // tool strip (3) + gutter (4) + "t" of two
++	s.scr.InjectMouse(3+4+4, 0, tcell.ButtonNone, 0)
+ 	s.waitFor("1:5")
+ 	s.typeKeys("dw:wq<CR>")
+ 	s.wait()
+diff --git a/internal/core/mouse.go b/internal/core/mouse.go
+index c4c1d31..42aa5ad 100644
+--- a/internal/core/mouse.go
++++ b/internal/core/mouse.go
+@@ -65,6 +65,7 @@ func (c *Core) Mouse(m Mouse) {
+ 		c.gPrefix = false
+ 		c.windowPrefix = false
+ 		c.leader = false
++		c.tileLeader = false
+ 		c.gitPrefix = false
+ 		c.bracketDir = 0
+ 		c.detachPrefix = false
+diff --git a/internal/core/palette.go b/internal/core/palette.go
+index 3e5fe1d..9f777c9 100644
+--- a/internal/core/palette.go
++++ b/internal/core/palette.go
+@@ -32,6 +32,7 @@ const (
+ 	paletteProjectDelete
+ 	paletteTest
+ 	paletteTestList
++	paletteToolStrip
+ )
+ 
+ // paletteActionMerge marks a conflicted file in the git status palette.
+@@ -299,7 +300,7 @@ func (c *Core) paletteKey(key string) {
+ 
+ func (c *Core) paletteAcceptsQuery() bool {
+ 	switch c.palette.kind {
+-	case 0, paletteContext, paletteAgents, paletteProject, paletteProjectDelete, paletteTest, paletteGitBranch, paletteGitDeleteBranch, paletteGitCommit, paletteCommitFile:
++	case 0, paletteContext, paletteAgents, paletteToolStrip, paletteProject, paletteProjectDelete, paletteTest, paletteGitBranch, paletteGitDeleteBranch, paletteGitCommit, paletteCommitFile:
+ 		return false
+ 	}
+ 	return true
+@@ -382,6 +383,9 @@ func (c *Core) paletteActivate() {
+ 	case paletteAgents:
+ 		c.agentMenuActivate(item)
+ 		return
++	case paletteToolStrip:
++		c.toolStripContextAction(item)
++		return
+ 	case paletteProject:
+ 		c.projectContextAction(item)
+ 		return
+@@ -459,7 +463,7 @@ func (c *Core) paletteRect() (int, int, int, int) {
+ 	height := min(11, c.h)
+ 	x, y := (c.w-width)/2, 1
+ 	switch c.palette.kind {
+-	case paletteContext, paletteAgents, paletteProject, paletteProjectDelete, paletteTest, paletteGitBranch, paletteGitDeleteBranch, paletteGitCommit, paletteCommitFile:
++	case paletteContext, paletteAgents, paletteToolStrip, paletteProject, paletteProjectDelete, paletteTest, paletteGitBranch, paletteGitDeleteBranch, paletteGitCommit, paletteCommitFile:
+ 		height = min(len(c.palette.items)+2, c.h)
+ 		if c.palette.x > 0 || c.palette.y > 0 {
+ 			x = min(c.palette.x, max(c.w-width, 0))
+@@ -487,7 +491,7 @@ func (c *Core) renderPalette(g *ui.Grid, cur ui.Cursor) ui.Cursor {
+ 	switch c.palette.kind {
+ 	case paletteActions:
+ 		title = " Find Action "
+-	case paletteContext, paletteAgents, paletteProject, paletteProjectDelete, paletteTest, paletteGitBranch, paletteGitDeleteBranch, paletteGitCommit, paletteCommitFile:
++	case paletteContext, paletteAgents, paletteToolStrip, paletteProject, paletteProjectDelete, paletteTest, paletteGitBranch, paletteGitDeleteBranch, paletteGitCommit, paletteCommitFile:
+ 		title = " Actions "
+ 		prompt = ""
+ 	case paletteTestList:
+@@ -545,7 +549,7 @@ func (c *Core) renderPalette(g *ui.Grid, cur ui.Cursor) ui.Cursor {
+ 	if c.palette.kind == paletteGitStatus {
+ 		g.Text(x+1, y+height-1, x+width-1, "Enter opens the file (conflicts open the merge view) · Space g s/r stages or reverts a hunk", th.StatusDim)
+ 	}
+-	if c.palette.kind == paletteContext || c.palette.kind == paletteAgents || c.palette.kind == paletteTest || c.palette.kind == paletteProject || c.palette.kind == paletteProjectDelete || c.palette.kind == paletteGitBranch || c.palette.kind == paletteGitDeleteBranch || c.palette.kind == paletteGitCommit || c.palette.kind == paletteCommitFile {
++	if c.palette.kind == paletteContext || c.palette.kind == paletteAgents || c.palette.kind == paletteToolStrip || c.palette.kind == paletteTest || c.palette.kind == paletteProject || c.palette.kind == paletteProjectDelete || c.palette.kind == paletteGitBranch || c.palette.kind == paletteGitDeleteBranch || c.palette.kind == paletteGitCommit || c.palette.kind == paletteCommitFile {
+ 		return ui.Cursor{Shape: ui.CursorHidden}
+ 	}
+ 	return ui.Cursor{X: min(qx, x+width-1), Y: y + 1, Shape: ui.CursorBar}
+diff --git a/internal/core/terminal.go b/internal/core/terminal.go
+index f1c7592..60c5ba1 100644
+--- a/internal/core/terminal.go
++++ b/internal/core/terminal.go
+@@ -301,6 +301,8 @@ func (c *Core) FocusEditor() {
+ 		c.terminalLayoutDirty = true
+ 	}
+ 	c.detachPrefix = false
++	// The Space tile leader only lives while a component tile is focused.
++	c.tileLeader = false
+ }
+ 
+ // FocusTerminal focuses a visible panel without changing its screen.
+diff --git a/internal/core/toolstrip.go b/internal/core/toolstrip.go
+index 4b65683..bdcde99 100644
+--- a/internal/core/toolstrip.go
++++ b/internal/core/toolstrip.go
+@@ -1,14 +1,30 @@
+ package core
+ 
+-import "github.com/DmitriiTrifonov/ezh/internal/ui"
++import (
++	"strings"
++
++	"github.com/DmitriiTrifonov/ezh/internal/ui"
++)
+ 
+ const (
+-	toolStripWidthCells = 4
++	// toolStripWidthCells is the narrow stripe: indicator, icon and divider.
++	// Shortcut digits are not permanent (task 20); they appear only while
++	// the Space tile leader is active.
++	toolStripWidthCells = 3
+ 	toolStripIndicatorX = 0
+ 	toolStripIconX      = 1
+ 	toolStripCount      = 8
+ )
+ 
++// toolStripAction identifies a right-click menu entry for one strip item.
++const (
++	toolStripActionToggle = iota + 1
++	toolStripActionDockLeft
++	toolStripActionDockRight
++	toolStripActionDockBottom
++	toolStripActionDockTop
++)
++
+ type toolStripItem struct {
+ 	name   string
+ 	icon   rune
+@@ -89,10 +105,125 @@ func (c *Core) renderToolStrip(g *ui.Grid) {
+ 		default:
+ 			g.Set(toolStripIconX, y, item.icon, c.theme.StatusDim)
+ 		}
+-		if item.hotkey != 0 {
+-			g.Set(toolStripIconX+1, y, item.hotkey, c.theme.StatusDim)
++		// Which-key style hints: the Space <n> digit replaces the divider
++		// only while the tile leader is active (task 20).
++		if c.tileLeader && item.hotkey != 0 {
++			g.Set(toolStripIconX+1, y, item.hotkey, c.theme.Status)
++		}
++	}
++}
++
++// toolStripItemIndex returns the index of the strip item with the name.
++func toolStripItemIndex(name string) int {
++	for i, item := range toolStripItems {
++		if item.name == name {
++			return i
+ 		}
+ 	}
++	return -1
++}
++
++// toolStripTileLabel capitalizes an item name for the context menu title.
++func toolStripTileLabel(name string) string {
++	if name == "db" {
++		return "DB"
++	}
++	if name == "" {
++		return name
++	}
++	return strings.ToUpper(name[:1]) + name[1:]
++}
++
++// openToolStripContext opens the right-click menu for one non-agent strip
++// item: its label and hotkey, a state-aware toggle and the dock-side
++// actions. It reuses the palette mechanism instead of new popup state.
++func (c *Core) openToolStripContext(item toolStripItem, x, y int) {
++	label := toolStripTileLabel(item.name)
++	title := " " + label + " "
++	if item.hotkey != 0 {
++		title = " " + label + " (Space " + string(item.hotkey) + ") "
++	}
++	width := min(max(len(title)+2, 26), 44)
++	c.palette = paletteState{kind: paletteToolStrip, title: title, x: x, y: y, width: width}
++	open, focused := c.toolStripItemState(item)
++	toggle := "Open"
++	switch {
++	case open && focused:
++		toggle = "Hide"
++	case open:
++		toggle = "Focus"
++	}
++	c.palette.all = append(c.palette.all, paletteItem{label: toggle, command: item.name, action: toolStripActionToggle})
++	c.palette.all = append(c.palette.all,
++		paletteItem{label: "Dock Left", command: item.name, action: toolStripActionDockLeft},
++		paletteItem{label: "Dock Right", command: item.name, action: toolStripActionDockRight},
++		paletteItem{label: "Dock Bottom", command: item.name, action: toolStripActionDockBottom},
++		paletteItem{label: "Dock Top", command: item.name, action: toolStripActionDockTop},
++	)
++	c.palette.items = append(c.palette.items, c.palette.all...)
++}
++
++// toolStripContextAction applies one right-click menu entry.
++func (c *Core) toolStripContextAction(item paletteItem) {
++	index := toolStripItemIndex(item.command)
++	if index < 0 {
++		return
++	}
++	tool := toolStripItems[index]
++	switch item.action {
++	case toolStripActionToggle:
++		open, focused := c.toolStripItemState(tool)
++		switch {
++		case !open:
++			c.openToolStripTile(tool)
++		case focused:
++			c.collapseTerminal(tool.id)
++		default:
++			c.FocusTerminal(tool.id)
++		}
++	case toolStripActionDockLeft, toolStripActionDockRight, toolStripActionDockBottom, toolStripActionDockTop:
++		side := ""
++		switch item.action {
++		case toolStripActionDockLeft:
++			side = "left"
++		case toolStripActionDockRight:
++			side = "right"
++		case toolStripActionDockBottom:
++			side = "bottom"
++		case toolStripActionDockTop:
++			side = "top"
++		}
++		if err := c.setPanelKindSide(tool.kind, side); err != nil {
++			c.fail(err.Error())
++			return
++		}
++		if open, _ := c.toolStripItemState(tool); open {
++			c.FocusTerminal(tool.id)
++		} else {
++			c.openToolStripTile(tool)
++		}
++	}
++}
++
++// openToolStripTile opens and focuses one component tile, mirroring the
++// open branches of toggleToolStripItem.
++func (c *Core) openToolStripTile(item toolStripItem) {
++	switch item.name {
++	case "project":
++		c.showProjectPanel()
++	case "structure":
++		c.showStructurePanel()
++	case "commit":
++		c.openCommit("")
++	case "git":
++		c.openGitLog("")
++	case "problems":
++		c.openProblems()
++	case "debug":
++		c.showDebugPanel(true)
++	case "db":
++		c.dbOpenTile()
++	}
+ }
+ 
+ func (c *Core) toolStripItemState(item toolStripItem) (open, focused bool) {
+@@ -152,10 +283,15 @@ func (c *Core) toolStripMouse(m Mouse) bool {
+ 	for i, y := range rows {
+ 		if y == m.Y {
+ 			item := toolStripItems[i]
+-			if item.name == "agent" && m.Action == Context {
+-				c.openAgentMenu(m.X, m.Y, "")
+-			} else if m.Action == Press {
++			switch m.Action {
++			case Press:
+ 				c.toggleToolStripItem(item)
++			case Context:
++				if item.name == "agent" {
++					c.openAgentMenu(m.X, m.Y, "")
++				} else {
++					c.openToolStripContext(item, m.X, m.Y)
++				}
+ 			}
+ 			return true
+ 		}
+@@ -169,43 +305,43 @@ func (c *Core) toggleToolStripItem(item toolStripItem) {
+ 		if c.projectOpen() {
+ 			c.collapseTerminal(projectPanelID)
+ 		} else {
+-			c.showProjectPanel()
++			c.openToolStripTile(item)
+ 		}
+ 	case "structure":
+ 		if c.structureOpen() {
+ 			c.collapseTerminal(structurePanelID)
+ 		} else {
+-			c.showStructurePanel()
++			c.openToolStripTile(item)
+ 		}
+ 	case "commit":
+ 		if c.commitOpen() {
+ 			c.collapseTerminal(commitPanelID)
+ 		} else {
+-			c.openCommit("")
++			c.openToolStripTile(item)
+ 		}
+ 	case "git":
+ 		if c.gitOpen() {
+ 			c.collapseTerminal(gitPanelID)
+ 		} else {
+-			c.openGitLog("")
++			c.openToolStripTile(item)
+ 		}
+ 	case "problems":
+ 		if c.problemsOpen() {
+ 			c.collapseTerminal(problemsPanelID)
+ 		} else {
+-			c.openProblems()
++			c.openToolStripTile(item)
+ 		}
+ 	case "debug":
+ 		if c.debugOpen() {
+ 			c.collapseTerminal(debugPanelID)
+ 		} else {
+-			c.showDebugPanel(true)
++			c.openToolStripTile(item)
+ 		}
+ 	case "db":
+ 		if c.dbOpen() {
+ 			c.collapseTerminal(dbPanelID)
+ 		} else {
+-			c.dbOpenTile()
++			c.openToolStripTile(item)
+ 		}
+ 	case "agent":
+ 		if c.chat.id != "" {
+diff --git a/internal/core/toolstrip_test.go b/internal/core/toolstrip_test.go
+index 5b80990..1e2fe7e 100644
+--- a/internal/core/toolstrip_test.go
++++ b/internal/core/toolstrip_test.go
+@@ -1,6 +1,7 @@
+ package core
+ 
+ import (
++	"strings"
+ 	"testing"
+ 
+ 	"github.com/mattn/go-runewidth"
+@@ -174,16 +175,17 @@ func TestToolStripIconsSingleWidthAndFocusedStyle(t *testing.T) {
+ 	var g ui.Grid
+ 	c.Render(&g)
+ 
++	// The strip is three cells: indicator, icon and divider. Shortcut
++	// digits are not permanent (task 20), so the divider column stays '│'.
+ 	projY := c.toolStripY[0]
+ 	bar := g.At(toolStripIndicatorX, projY)
+ 	icon := g.At(toolStripIconX, projY)
+-	rightPad := g.At(2, projY)
+-	border := g.At(3, projY)
+-	if bar.Ch != '▎' || icon.Ch != toolStripItems[0].icon || rightPad.Ch != toolStripItems[0].hotkey || border.Ch != '│' {
+-		t.Fatalf("focused tool strip cells = %q %q %q %q, want '▎' %q %q '│'", bar.Ch, icon.Ch, rightPad.Ch, border.Ch, toolStripItems[0].icon, toolStripItems[0].hotkey)
++	border := g.At(toolStripWidthCells-1, projY)
++	if bar.Ch != '▎' || icon.Ch != toolStripItems[0].icon || border.Ch != '│' {
++		t.Fatalf("focused tool strip cells = %q %q %q, want '▎' %q '│'", bar.Ch, icon.Ch, border.Ch, toolStripItems[0].icon)
+ 	}
+-	if bar.Style.Bg != c.theme.Status.Bg || icon.Style.Bg != c.theme.Status.Bg || rightPad.Style.Bg != c.theme.Status.Bg {
+-		t.Fatalf("focused tool strip bg = (%v, %v, %v), want strip bg %v", bar.Style.Bg, icon.Style.Bg, rightPad.Style.Bg, c.theme.Status.Bg)
++	if bar.Style.Bg != c.theme.Status.Bg || icon.Style.Bg != c.theme.Status.Bg || border.Style.Bg != c.theme.Status.Bg {
++		t.Fatalf("focused tool strip bg = (%v, %v, %v), want strip bg %v", bar.Style.Bg, icon.Style.Bg, border.Style.Bg, c.theme.Status.Bg)
+ 	}
+ 	if bar.Style.Fg != c.theme.ModeNormal.Bg || icon.Style.Fg != c.theme.ModeNormal.Bg {
+ 		t.Fatalf("focused tool strip fg = (%v, %v), want accent %v", bar.Style.Fg, icon.Style.Fg, c.theme.ModeNormal.Bg)
+@@ -194,9 +196,189 @@ func TestToolStripIconsSingleWidthAndFocusedStyle(t *testing.T) {
+ 	c.Render(&g)
+ 	dot := g.At(toolStripIndicatorX, projY)
+ 	icon = g.At(toolStripIconX, projY)
+-	rightPad = g.At(2, projY)
+-	if dot.Ch != '·' || icon.Ch != toolStripItems[0].icon || rightPad.Ch != toolStripItems[0].hotkey {
+-		t.Fatalf("collapsed tool strip cells = %q %q %q, want '·' %q %q", dot.Ch, icon.Ch, rightPad.Ch, toolStripItems[0].icon, toolStripItems[0].hotkey)
++	border = g.At(toolStripWidthCells-1, projY)
++	if dot.Ch != '·' || icon.Ch != toolStripItems[0].icon || border.Ch != '│' {
++		t.Fatalf("collapsed tool strip cells = %q %q %q, want '·' %q '│'", dot.Ch, icon.Ch, border.Ch, toolStripItems[0].icon)
++	}
++}
++
++// TestToolStripLeaderHints checks that the Space <n> digits appear only
++// while the tile leader is active and disappear when it completes or
++// cancels (task 20).
++func TestToolStripLeaderHints(t *testing.T) {
++	c, _ := newCore(t, "package main\n")
++	c.cfg.ToolStrip = true
++	c.Resize(80, 20)
++
++	// Idle: no shortcut digit next to any icon, only the divider.
++	var g ui.Grid
++	c.Render(&g)
++	for i, item := range toolStripItems {
++		if item.hotkey == 0 {
++			continue
++		}
++		if y := c.toolStripY[i]; y >= 0 && g.At(toolStripIconX+1, y).Ch != '│' {
++			t.Fatalf("idle %s row shows %q next to the icon, want divider '│'", item.name, g.At(toolStripIconX+1, y).Ch)
++		}
++	}
++
++	// Open and focus the project tile so Space arms the tile leader.
++	keys(c, " 1")
++	if c.terminal.id != projectPanelID {
++		t.Fatalf("Space 1 focused %q, want the project tile", c.terminal.id)
++	}
++	keys(c, " ")
++	if !c.tileLeader {
++		t.Fatal("Space in the focused project tile did not arm the tile leader")
++	}
++
++	// While the leader is active every icon shows its digit in place of
++	// the divider.
++	c.Render(&g)
++	for i, item := range toolStripItems {
++		if item.hotkey == 0 {
++			continue
++		}
++		if y := c.toolStripY[i]; y >= 0 && g.At(toolStripIconX+1, y).Ch != item.hotkey {
++			t.Fatalf("leader hint for %s = %q, want %q", item.name, g.At(toolStripIconX+1, y).Ch, item.hotkey)
++		}
++	}
++
++	// Any other key cancels the leader and the digits disappear.
++	keys(c, "<Esc>")
++	if c.tileLeader {
++		t.Fatal("Esc did not cancel the tile leader")
++	}
++	c.Render(&g)
++	if y := c.toolStripY[0]; g.At(toolStripIconX+1, y).Ch != '│' {
++		t.Fatalf("cancelled leader still shows %q, want divider '│'", g.At(toolStripIconX+1, y).Ch)
++	}
++
++	// A digit completes the leader, toggles the tile and clears the hints.
++	// Esc returned focus to the editor, so focus the tile again first.
++	c.FocusTerminal(projectPanelID)
++	keys(c, " ")
++	if !c.tileLeader {
++		t.Fatal("second Space did not arm the tile leader")
++	}
++	keys(c, "1")
++	if c.tileLeader {
++		t.Fatal("digit did not complete the tile leader")
++	}
++	if c.terminalIndex(projectPanelID) >= 0 {
++		t.Fatal("Space 1 from the focused project tile did not hide it")
++	}
++	c.Render(&g)
++	for i, item := range toolStripItems {
++		if item.hotkey == 0 {
++			continue
++		}
++		if y := c.toolStripY[i]; y >= 0 && g.At(toolStripIconX+1, y).Ch != '│' {
++			t.Fatalf("after the leader %s row shows %q, want divider '│'", item.name, g.At(toolStripIconX+1, y).Ch)
++		}
++	}
++}
++
++// TestToolStripContextMenu checks the right-click menu on tool-strip icons
++// (task 20): the item name with its hotkey, a state-aware toggle and the
++// dock-side actions. The agent icon keeps the agent menu (agent_tabs_test).
++func TestToolStripContextMenu(t *testing.T) {
++	c, _ := newCore(t, "package main\n")
++	c.cfg.ToolStrip = true
++	c.Resize(80, 20)
++	var g ui.Grid
++	c.Render(&g)
++
++	menuItem := func(action int) int {
++		for i, item := range c.palette.items {
++			if item.action == action {
++				return i
++			}
++		}
++		t.Fatalf("menu item %d missing from %+v", action, c.palette.items)
++		return -1
++	}
++	activate := func(action int) {
++		c.palette.selected = menuItem(action)
++		c.paletteActivate()
++	}
++
++	// Right-click the hidden project icon: menu shows the name and hotkey,
++	// the toggle offers Open, and activating it opens and focuses the tile.
++	projY := c.toolStripY[0]
++	c.Mouse(Mouse{X: toolStripIconX, Y: projY, Action: Context})
++	if c.palette.kind != paletteToolStrip {
++		t.Fatalf("project icon right-click opened palette kind %v", c.palette.kind)
++	}
++	if !strings.Contains(c.palette.title, "Project") || !strings.Contains(c.palette.title, "Space 1") {
++		t.Fatalf("menu title = %q, want it to contain Project and Space 1", c.palette.title)
++	}
++	if label := c.palette.items[menuItem(toolStripActionToggle)].label; label != "Open" {
++		t.Fatalf("hidden tile toggle = %q, want Open", label)
++	}
++	for _, action := range []int{toolStripActionDockLeft, toolStripActionDockRight, toolStripActionDockBottom, toolStripActionDockTop} {
++		if menuItem(action) < 0 {
++			t.Fatalf("menu is missing dock action %d", action)
++		}
++	}
++	activate(toolStripActionToggle)
++	if c.palette.kind != 0 {
++		t.Fatal("activating a menu item did not close the menu")
++	}
++	if !c.projectOpen() || c.terminal.id != projectPanelID {
++		t.Fatalf("menu Open: project open=%v focused=%q", c.projectOpen(), c.terminal.id)
++	}
++
++	// Right-click the focused tile: the toggle now offers Hide.
++	c.Render(&g)
++	c.Mouse(Mouse{X: toolStripIconX, Y: projY, Action: Context})
++	if label := c.palette.items[menuItem(toolStripActionToggle)].label; label != "Hide" {
++		t.Fatalf("focused tile toggle = %q, want Hide", label)
++	}
++	activate(toolStripActionToggle)
++	if c.terminalIndex(projectPanelID) >= 0 {
++		t.Fatal("menu Hide did not collapse the project tile")
++	}
++
++	// Dock actions move an open tile and open a hidden one on the side.
++	structY := c.toolStripY[toolStripRowOf("structure")]
++	c.Mouse(Mouse{X: toolStripIconX, Y: structY, Action: Context})
++	activate(toolStripActionDockRight)
++	index := c.terminalIndex(structurePanelID)
++	if index < 0 {
++		t.Fatal("menu Dock Right did not open the structure tile")
++	}
++	if side := c.panelSide(c.terminals[index]); side != "right" {
++		t.Fatalf("structure side after Dock Right = %q, want right", side)
++	}
++
++	// The visible but unfocused tile offers Focus.
++	c.collapseTerminal(structurePanelID)
++	c.showStructurePanel()
++	c.FocusEditor()
++	c.Render(&g)
++	c.Mouse(Mouse{X: toolStripIconX, Y: structY, Action: Context})
++	if label := c.palette.items[menuItem(toolStripActionToggle)].label; label != "Focus" {
++		t.Fatalf("unfocused visible tile toggle = %q, want Focus", label)
++	}
++	activate(toolStripActionToggle)
++	if c.terminal.id != structurePanelID {
++		t.Fatalf("menu Focus left focus on %q", c.terminal.id)
++	}
++}
++
++// TestToolStripContextMenuDBLabel checks the capitalized DB label and the
++// Space 8 hotkey in the db icon menu title.
++func TestToolStripContextMenuDBLabel(t *testing.T) {
++	c, _ := newCore(t, "package main\n")
++	c.cfg.ToolStrip = true
++	c.Resize(80, 20)
++	c.Mouse(Mouse{X: toolStripIconX, Y: c.toolStripRows()[toolStripRowOf("db")], Action: Context})
++	if c.palette.kind != paletteToolStrip {
++		t.Fatalf("db icon right-click opened palette kind %v", c.palette.kind)
++	}
++	if !strings.Contains(c.palette.title, "DB (Space 8)") {
++		t.Fatalf("db menu title = %q, want it to contain DB (Space 8)", c.palette.title)
+ 	}
+ }
+ 

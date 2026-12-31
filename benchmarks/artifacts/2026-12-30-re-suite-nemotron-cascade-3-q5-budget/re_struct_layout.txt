@@ -1,0 +1,19 @@
+VERDICT: PASS (81.49s)
+DETAIL: layout matched (24 bytes, all 5 offsets)
+
+STDOUT:
+Deduced layout from disassembly of `_process_header` (reads at `[x0]`, `[x0+2]`, `[x0+4]`, `[x0+0x10]`) and `_main` (builds struct at `sp+8` from `argv[1..5]`):
+
+- `version` — offset 0 (1 byte; `ldrb [x0]`)
+- `flags` — offset 2 (2 bytes; `ldrh [x0+2]`)
+- `seq` — offset 4 (4 bytes; `ldr [x0+4]`)
+- `tag` — offset 8 (1 byte; `strb` store at `sp+0x10` = struct+8)
+- `timestamp` — offset 16 (8 bytes; `ldr x9, [x0+0x10]`)
+
+Natural alignment of the `uint64_t` member forces padding after `tag` (offsets 9–15), giving a total size of 24 bytes.
+
+`./answer.json` written with `total_size: 24` and offsets `version:0, flags:2, seq:4, tag:8, timestamp:16`.
+
+
+STDERR:
+

@@ -1,0 +1,765 @@
+diff --git a/AGENTS.md b/AGENTS.md
+index 04aed46..ca8050c 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -22,7 +22,7 @@
+ - Databases (M12): `internal/db` wraps the `psql`, `mysql` and `sqlite3` CLIs; `[databases.<name>]` in `config.toml` selects `driver`, `url`/`url_env`, `host`/`port`/`user`/`database`, `path` (sqlite, relative to the project root), `read_only`, `timeout` and an optional `command` override (used by tests). Any number of connections may share a driver (e.g. several postgres); one is active, `:db list|use|query|schema|history|cancel|close` switches between them and switching cancels a query still running on the previous connection. The core only records `core.DBRequest` (`DBQuery`/`DBCancel`/`DBSchema`) and renders the `panelDB` tile (icon `⌸` in the tool strip, `:tile db`); `internal/server/db.go` runs the CLI off the core goroutine with a per-connection manager, cancels via `Manager.Cancel`, drops stale responses by sequence number and appends SQL to `Paths.State/databases/history.jsonl`. SQL goes over stdin (never a shell); result rows are capped (1000×200) and rendered allocation-free. Tests use fake CLI scripts; `EZH_DB_REAL=1 go test ./internal/db -run TestRealSQLite` checks a real `sqlite3`. Core API/MCP tools for databases are not implemented yet.
+ - Plugins (M7): `internal/plugin` installs from git (`ezh plugin add/list/rm/update/sync`), keeps exact SHAs in `Paths.Config/plugins.lock` and parses `plugin.toml` (API 1, kinds `lua`/`process`, checked capabilities). Lua plugins run in their own goroutine (gopher-lua; no `io`/`os`/`package`/`loadfile`), register commands and keymaps through the server's `plugin.API` adapter, and call back into core only via `Session.run/call`; capabilities are enforced per `ezh.*` call. Core records `core.PluginRequest` from `:command`/keymaps and the server drains it off the core loop. `buffer.changed`/`buffer.saved` events are version-based. Process plugins are trusted clients launched with `EZH_SOCKET`/`EZH_SESSION`/`EZH_PLUGIN_DATA`; they use the normal Core API and their capabilities are declarative. Plugins may write only under `Paths.Data/<name>`.
+ - Debugger (M8): `internal/dap` is the DAP transport (Content-Length JSON over stdio or TCP) and `internal/server/debug.go` owns the adapter process; the core only records `core.DebugRequest` and renders state, so `stackTrace`/`scopes`/`variables`/`evaluate` never run on the core goroutine. `[debuggers.<name>]` selects an adapter by extension; Go defaults to `dlv dap` with `program = "${fileDir}"` and `${file}`/`${fileDir}`/`${workspace}` are expanded in launch/attach arguments. Start order is initialize → launch/attach → initialized → setBreakpoints → configurationDone. Breakpoints live in core, the Debug tile and gutter are core-rendered, and `debug.*`/MCP tools plus `debug.changed` stay in step with the editor. Tests use a fake stdio adapter; `EZH_DAP_REAL=1 go test ./internal/dap -run TestRealDelve` checks a real Delve.
+-- Agents II (M6): policies live in `config.Agents`/`config.ProjectAgents` and gate MCP/ACP connections through the per-connection `rpc.Middleware`; `propose` edits are tracked in `core.changeset` and reviewed with `:agent review`, while `direct` applies immediately. `internal/acp` is a JSON-RPC-over-stdio ACP client; `internal/server/acp.go` owns ACP sessions and their chat transcript, `core.chat` renders it in a tile, and permission requests reuse the approval queue. `[agents.acp] permissions` (`ask`/`semi`/`auto`, overridable with `--permissions` and switchable at runtime with `:agent permissions`, `a`/`s` in the approval window) decides which ACP tool kinds are approved without the queue. PTY agents additionally support session-local `ask`/`auto` diff review through `:agent permissions`; auto accepts pending and subsequent filesystem diffs but cannot answer prompts inside the terminal application, and resets when the process exits. Worktrees are created by the server under `Paths.State/worktrees/<session>/` and left on their branch after the agent exits; `agent.Info.Kind` is `pty`, `acp`, or `rpc`. `internal/pirpc` is the Pi JSONL RPC client (`pi --mode rpc`, strict LF framing, orderly stdin-EOF shutdown) and `internal/server/pirpc.go` drives Pi conversations inside the shared `panelChat` tile (`:agent rpc pi` / `ezh agent rpc pi`, `/clear`, `/compact`, `/usage`, `/model`, `/effort`/`/thinking`, `/steer`, `/followup`, `Ctrl-c` `clear_queue`+`abort`, Extension UI dialogs via `Agent asks`, `[agents.rpc] permissions`/`debug`); `EZH_PI_REAL=1 go test ./internal/pirpc ./internal/server -run TestRealPi` checks a local `pi` binary. Questions (`ui.ask`), tasks (`internal/task`), desktop notifications and the JSONL action journal are server-owned and must stay off the core goroutine.
++- Agents II (M6): policies live in `config.Agents`/`config.ProjectAgents` and gate MCP/ACP connections through the per-connection `rpc.Middleware`; `propose` edits are tracked in `core.changeset` and reviewed with `:agent review`, while `direct` applies immediately. `internal/acp` is a JSON-RPC-over-stdio ACP client; `internal/server/acp.go` owns ACP sessions and their chat transcript, `core.chat` renders it in a tile, and permission requests reuse the approval queue. `[agents.acp] permissions` (`ask`/`semi`/`auto`, overridable with `--permissions` and switchable at runtime with `:agent permissions`, `a`/`s` in the approval window, and `Y`/`N` picking the agent's `allow_always`/`reject_always` option when present, journalled as `allowed-always`/`rejected-always`) decides which ACP tool kinds are approved without the queue. PTY agents additionally support session-local `ask`/`auto` diff review through `:agent permissions`; auto accepts pending and subsequent filesystem diffs but cannot answer prompts inside the terminal application, and resets when the process exits. Worktrees are created by the server under `Paths.State/worktrees/<session>/` and left on their branch after the agent exits; `agent.Info.Kind` is `pty`, `acp`, or `rpc`. `internal/pirpc` is the Pi JSONL RPC client (`pi --mode rpc`, strict LF framing, orderly stdin-EOF shutdown) and `internal/server/pirpc.go` drives Pi conversations inside the shared `panelChat` tile (`:agent rpc pi` / `ezh agent rpc pi`, `/clear`, `/compact`, `/usage`, `/model`, `/effort`/`/thinking`, `/steer`, `/followup`, `Ctrl-c` `clear_queue`+`abort`, Extension UI dialogs via `Agent asks`, `[agents.rpc] permissions`/`debug`); `EZH_PI_REAL=1 go test ./internal/pirpc ./internal/server -run TestRealPi` checks a local `pi` binary. Questions (`ui.ask`), tasks (`internal/task`), desktop notifications and the JSONL action journal are server-owned and must stay off the core goroutine.
+ - Files: a session is named after its project folder; socket and pid live under `Paths.Run` (long sockets fall back to `$TMPDIR` with a pointer file, see `Paths.SocketPath`). `ezh [file]` starts `ezh serve --headless` as a detached process; `:detach` must never kill the session, `:q` does. Per-project workspace (open tabs, active file, tile side, docked tool windows) is saved atomically to `Paths.State/layouts/<hash of dir>.json` when the session stops (`loop` → `persist`) and restored in `New` via `core.ApplyLayout`; agent PTYs and ACP chat are intentionally not persisted, and missing files are skipped.
+ - Remote (M9): `internal/remote` builds the shell-quoted remote command for `ezh start` and `ezh bridge`; `ezh ssh` attaches the ordinary client to the ssh process's stdio, so the session stays on the remote host and detach only closes ssh. Never pass a remote path unquoted on the command line: ssh joins its command arguments with spaces. `[remote] ssh`, `args` and `ezh` choose the local ssh binary, extra options and the remote executable.
+ - Modules: `proxy.golang.org` is unreachable from `go` on the dev machine; fetch with `GOPROXY=direct`.
+diff --git a/docs/ARCHITECTURE.md b/docs/ARCHITECTURE.md
+index 26517ac..a84c461 100644
+--- a/docs/ARCHITECTURE.md
++++ b/docs/ARCHITECTURE.md
+@@ -181,9 +181,9 @@ auto_approve = ["read", "search", "think", "edit"]
+ debug = true                            # логировать входящие ACP-сообщения (<- ...) в state/agents/<id>.log
+ ```
+ 
+-`ask` показывает каждый запрос в окне approvals; `semi` сам разрешает перечисленные `auto_approve` виды инструментов (по умолчанию только `read`, `search`, `think`), а на `edit`, `delete`, `move`, `execute` и остальные спрашивает; `auto` разрешает любой запрос, для которого агент предложил allow-опцию (предпочитая `allow_always`). Режим можно переопределить на запуск: `ezh agent acp --permissions auto -- kimi acp` или `:agent acp --permissions semi -- opencode acp`, а у работающего агента переключить командой `:agent permissions [<id>] ask|semi|auto` (без id — для последнего открытого ACP-чата) или `ezh agent permissions <id> auto`. В окне approvals для ACP-запроса `y` просто разрешает, `a` разрешает и включает `auto`, `s` разрешает и включает `semi`; остальные запросы в очереди остаются за человеком, следующий использует новый режим. Авторазрешения пишутся в транскрипт чата и в журнал агента. В `.ezh.toml` эта секция не читается: репозиторий не должен включать авторазрешения.
++`ask` показывает каждый запрос в окне approvals; `semi` сам разрешает перечисленные `auto_approve` виды инструментов (по умолчанию только `read`, `search`, `think`), а на `edit`, `delete`, `move`, `execute` и остальные спрашивает; `auto` разрешает любой запрос, для которого агент предложил allow-опцию (предпочитая `allow_always`). Режим можно переопределить на запуск: `ezh agent acp --permissions auto -- kimi acp` или `:agent acp --permissions semi -- opencode acp`, а у работающего агента переключить командой `:agent permissions [<id>] ask|semi|auto` (без id — для последнего открытого ACP-чата) или `ezh agent permissions <id> auto`. В окне approvals для ACP-запроса `y` просто разрешает, `a` разрешает и включает `auto`, `s` разрешает и включает `semi`; если агент предложил опции `allow_always`/`reject_always`, то `Y` разрешает с `allow_always`, а `N` отклоняет с `reject_always` (без таких опций `Y`/`N` работают как `y`/`n`, а подсказки `Y`/`N` в футере окна не показываются); остальные запросы в очереди остаются за человеком, следующий использует новый режим. Решение пишется в журнал агента как `allowed`, `allowed-always`, `rejected` или `rejected-always`. Авторазрешения пишутся в транскрипт чата и в журнал агента. В `.ezh.toml` эта секция не читается: репозиторий не должен включать авторазрешения.
+ 
+-Запросы из `ask` во время detach копятся в очереди и показываются при attach окном «Agents waiting (n)»; `y` разрешает, `n` запрещает, у ACP-запроса `a`/`s` разрешают и переключают режим, `Ctrl-q d` отключает клиент. `ui.ask`, ACP `elicitation/create` (form mode) и choice-варианты `session/request_permission` используют общую очередь интерактивных вопросов «Agent asks (n)» с выбором опций (`↑`/`↓`/`j`/`k`, `1..9`, `Space` для множественного выбора, `Tab`/`Shift-Tab` между полями формы, ввод/вставка текста, клик мышью, `Enter` — подтвердить, `Esc` — отмена, `Ctrl-q d` — detach). Во всех вопросах агента с выбором вариантов (`ui.ask`, single/multi-select в `elicitation/create` и choice-разрешениях) последним пунктом всегда добавляется `Other (type custom answer)`: выбор цифрой, `Enter`/`Space` или кликом открывает встроенное поле ввода произвольного ответа (`Esc` возвращает к списку, `Enter` или `[Submit]` отправляет; для `ui.ask` и `elicitation/create` текст уходит напрямую в ответ, а для choice `session/request_permission`, где протокол допускает только `optionId`/`cancelled`, отменяет запрос и автоматически отправляет введённый текст следующим сообщением в чат). Оба окна переживают detach и не выделяют память на кадр при отрисовке.
++Запросы из `ask` во время detach копятся в очереди и показываются при attach окном «Agents waiting (n)»; `y` разрешает, `n` запрещает, у ACP-запроса `a`/`s` разрешают и переключают режим, `Y`/`N` разрешают или отклоняют с always-опцией, если агент её предложил, `Ctrl-q d` отключает клиент. `ui.ask`, ACP `elicitation/create` (form mode) и choice-варианты `session/request_permission` используют общую очередь интерактивных вопросов «Agent asks (n)» с выбором опций (`↑`/`↓`/`j`/`k`, `1..9`, `Space` для множественного выбора, `Tab`/`Shift-Tab` между полями формы, ввод/вставка текста, клик мышью, `Enter` — подтвердить, `Esc` — отмена, `Ctrl-q d` — detach). Во всех вопросах агента с выбором вариантов (`ui.ask`, single/multi-select в `elicitation/create` и choice-разрешениях) последним пунктом всегда добавляется `Other (type custom answer)`: выбор цифрой, `Enter`/`Space` или кликом открывает встроенное поле ввода произвольного ответа (`Esc` возвращает к списку, `Enter` или `[Submit]` отправляет; для `ui.ask` и `elicitation/create` текст уходит напрямую в ответ, а для choice `session/request_permission`, где протокол допускает только `optionId`/`cancelled`, отменяет запрос и автоматически отправляет введённый текст следующим сообщением в чат). Оба окна переживают detach и не выделяют память на кадр при отрисовке.
+ 
+ ### 4.5 Работа «в фоне»
+ 
+diff --git a/docs/tasks/21-acp-permission-allow-always.md b/docs/tasks/21-acp-permission-allow-always.md
+index b7e6a6a..7d8aec9 100644
+--- a/docs/tasks/21-acp-permission-allow-always.md
++++ b/docs/tasks/21-acp-permission-allow-always.md
+@@ -1,6 +1,6 @@
+ # 21 — ACP Permission Prompt: `Allow Always` / `Reject Always`
+ 
+-- **Status:** todo
++- **Status:** done
+ - **Priority:** medium
+ - **Area:** Agents / ACP / UX
+ - **Related:** `09-mcp-core-api-parity.md`, `19-multi-agent-workspace.md`
+@@ -32,13 +32,17 @@ In `internal/server/acp.go` (`acpAgent.permission`, lines 1042–1057):
+ 
+ ## Acceptance Criteria
+ 
+-- [ ] When an ACP `session/request_permission` includes `allow_always`, the user sees and can select **Allow Always** (and the server returns that `optionId` in `PermissionOutcome`).
+-- [ ] When `reject_always` is present, it is selectable as well (or cleanly handled with the same decision enum).
+-- [ ] Requests containing only `allow_once` / `reject_once` keep the compact binary prompt.
+-- [ ] `auto` / `semi` auto-approval and `IsChoicePermission` multi-choice prompts continue to work unchanged.
+-- [ ] Journal records `allowed-always` / `rejected-always` distinctly.
+-- [ ] Unit/server tests cover `allow_always` selection, `allow_once` fallback, and cancel (`Esc`); `go test ./...` and `gofmt -l .` pass.
++- [x] When an ACP `session/request_permission` includes `allow_always`, the user sees and can select **Allow Always** (and the server returns that `optionId` in `PermissionOutcome`).
++- [x] When `reject_always` is present, it is selectable as well (or cleanly handled with the same decision enum).
++- [x] Requests containing only `allow_once` / `reject_once` keep the compact binary prompt.
++- [x] `auto` / `semi` auto-approval and `IsChoicePermission` multi-choice prompts continue to work unchanged.
++- [x] Journal records `allowed-always` / `rejected-always` distinctly.
++- [x] Unit/server tests cover `allow_always` selection, `allow_once` fallback, and cancel (`Esc`); `go test ./...` and `gofmt -l .` pass.
+ 
+ ## Progress Log
+ 
+-- _Not started._
++- `internal/core/approval.go`: `ApprovalInfo` carries `AllowAlways`/`RejectAlways`; the approvals modal binds `Y` to allow-with-`allow_always` and `N` to reject-with-`reject_always` when the selected ACP request offers them (otherwise `Y`/`N` keep the plain `y`/`n` behavior), the footer is precomputed per selected item off the render path (`refreshApprovalFooter`) and only shows the `Y allow-always` / `N reject-always` hints when present; `TakeApprovalDecision` now also returns the `always` bit. `y`/`n`/`Esc`/`a`/`s`/`j`/`k` are unchanged.
++- `internal/server/policy.go`: `approvalEntry` gained `allowAlways`/`rejectAlways` and its answer channel became `approvalAnswer{allow, always}`; new `askApprovalDecision` exposes the flags while `askApprovalFor` keeps the binary signature for MCP policy callers; `resolveApproval(id, allow, always, permissions)`, `cancelApprovals` and `pendingApprovals` follow.
++- `internal/server/acp.go`: `permission()` detects `allow_always`/`reject_always` kinds in `p.Options`, passes them to the approval queue, and calls `pickPermission(p.Options, want, always)` instead of hardcoding `false`; the journal records `allowed`, `allowed-always`, `rejected`, `rejected-always`. `autoPermissionOption` and `IsChoicePermission` are untouched, so `auto`/`semi` and choice prompts behave as before.
++- Tests: `internal/core/approval_test.go` updated for the new decision signature plus `TestApprovalAlwaysKeys` (Y/N with flags, plain fallback without, Esc) and `TestApprovalFooterShowsAlwaysHints`; `internal/server/acp_test.go` helper fixture now offers `reject_always` too and `TestACPPermissionAllowAlwaysKey` covers `Y`→`allow_always` optionId, `N`→`reject_always`, `Esc`→`reject_once`, the binary-only fallback and the journal results. `go test ./...` and `gofmt -l .` pass.
++- Docs: `docs/ARCHITECTURE.md` (§4.4 ACP permissions and the detach paragraph), `internal/core/help.go` and `AGENTS.md` describe the new keys.
+diff --git a/docs/tasks/README.md b/docs/tasks/README.md
+index c178786..ec0c499 100644
+--- a/docs/tasks/README.md
++++ b/docs/tasks/README.md
+@@ -9,7 +9,7 @@ Master index for planned post-M12 features and improvements. Each task has its o
+ ## Summary
+ 
+ - **Total tasks:** 22
+-- **Done:** 4 / 22 (`03`, `15`, `16`, `20`)
++- **Done:** 5 / 22 (`03`, `15`, `16`, `20`, `21`)
+ - **In progress:** 0
+ - **High priority:** 4 (`01`, `02`, `03`, `09`)
+ - **Medium priority:** 10 (`04`, `05`, `06`, `07`, `11`, `12`, `16`, `19`, `21`, `22`)
+@@ -61,7 +61,7 @@ Master index for planned post-M12 features and improvements. Each task has its o
+ | [ ] | 17 | [Settings UI & Config Quick Toggles](17-settings-ui.md) | low | UX / Config | `todo` | related `02`, `08` |
+ | [ ] | 18 | [Crash Recovery UI](18-crash-recovery.md) | low | UX / Server / Buffer | `todo` | related `05`, `16` |
+ | [x] | 20 | [Tool-Strip Clean Icons, `Space` Hints & Right-Click Menu](20-toolstrip-hints-and-tooltips.md) | low | UX / Layout | `done` | related `15` |
+-| [ ] | 21 | [ACP Permission Prompt: `Allow Always` / `Reject Always`](21-acp-permission-allow-always.md) | medium | Agents / ACP / UX | `todo` | related `09`, `19` |
++| [x] | 21 | [ACP Permission Prompt: `Allow Always` / `Reject Always`](21-acp-permission-allow-always.md) | medium | Agents / ACP / UX | `done` | related `09`, `19` |
+ | [ ] | 22 | [ACP Follow-Up Queue & Steer (`cancel` + Re-Prompt)](22-acp-queue-and-steer.md) | medium | Agents / ACP / UX | `todo` | related `19`, `21` |
+ 
+ ## Recommended Execution Order
+diff --git a/internal/core/approval.go b/internal/core/approval.go
+index 289de57..445fbbc 100644
+--- a/internal/core/approval.go
++++ b/internal/core/approval.go
+@@ -17,12 +17,18 @@ type ApprovalInfo struct {
+ 	Agent  string
+ 	Method string
+ 	Detail string
++	// AllowAlways and RejectAlways mark ACP requests whose agent offered an
++	// allow_always / reject_always option. The modal then binds Y/N to those
++	// decisions instead of the plain allow/deny pair.
++	AllowAlways  bool
++	RejectAlways bool
+ }
+ 
+ type approvalState struct {
+ 	list     []ApprovalInfo
+ 	lines    []string
+ 	title    string
++	footer   string
+ 	selected int
+ 	active   bool
+ }
+@@ -30,6 +36,7 @@ type approvalState struct {
+ type approvalDecision struct {
+ 	id          string
+ 	allow       bool
++	always      bool   // the agent offered and the user picked an "always" option
+ 	permissions string // ACP mode to switch to after allowing, if any
+ 	set         bool
+ }
+@@ -51,6 +58,7 @@ func (c *Core) SetApprovals(list []ApprovalInfo) {
+ 	if c.approval.selected >= len(list) {
+ 		c.approval.selected = max(len(list)-1, 0)
+ 	}
++	c.refreshApprovalFooter()
+ }
+ 
+ // SetAgentStatus updates the status-bar indicator for server-owned agents.
+@@ -80,11 +88,13 @@ func (c *Core) SetAgentStatus(running, waiting int) {
+ func (c *Core) Approvals() []ApprovalInfo { return c.approval.list }
+ 
+ // TakeApprovalDecision returns and clears the answer the user just gave.
+-// permissions is non-empty when an ACP request was allowed with a mode switch.
+-func (c *Core) TakeApprovalDecision() (id string, allow bool, permissions string, ok bool) {
++// always is true when the user picked an allow_always/reject_always option of
++// an ACP request. permissions is non-empty when an ACP request was allowed
++// with a mode switch.
++func (c *Core) TakeApprovalDecision() (id string, allow, always bool, permissions string, ok bool) {
+ 	d := c.approvalDecision
+ 	c.approvalDecision = approvalDecision{}
+-	return d.id, d.allow, d.permissions, d.set
++	return d.id, d.allow, d.always, d.permissions, d.set
+ }
+ 
+ // approvalKey handles keys while the approvals window is open. It consumes
+@@ -106,31 +116,52 @@ func (c *Core) approvalKey(k string) bool {
+ 	case "j", "<Down>", "о", "О":
+ 		if len(c.approval.list) > 0 {
+ 			c.approval.selected = (c.approval.selected + 1) % len(c.approval.list)
++			c.refreshApprovalFooter()
+ 		}
+ 	case "k", "<Up>", "л", "Л":
+ 		if len(c.approval.list) > 0 {
+ 			c.approval.selected = (c.approval.selected + len(c.approval.list) - 1) % len(c.approval.list)
++			c.refreshApprovalFooter()
+ 		}
+-	case "y", "Y", "н", "Н", "<CR>":
+-		c.decideApproval(true)
+-	case "n", "N", "т", "Т", "<Esc>":
+-		c.decideApproval(false)
++	case "y", "н", "<CR>":
++		c.decideApprovalMode(true, "", false)
++	case "Y", "Н":
++		// Y allows always when the agent offered allow_always; without that
++		// option it keeps the plain allow behavior.
++		c.decideApprovalMode(true, "", c.approvalAllowAlways())
++	case "n", "т", "<Esc>":
++		c.decideApprovalMode(false, "", false)
++	case "N", "Т":
++		// N rejects always when the agent offered reject_always; without that
++		// option it keeps the plain reject behavior.
++		c.decideApprovalMode(false, "", c.approvalRejectAlways())
+ 	case "a", "A", "ф", "Ф":
+-		c.decideApprovalMode(true, "auto")
++		c.decideApprovalMode(true, "auto", false)
+ 	case "s", "S", "ы", "Ы":
+-		c.decideApprovalMode(true, "semi")
++		c.decideApprovalMode(true, "semi", false)
+ 	}
+ 	return true
+ }
+ 
+-func (c *Core) decideApproval(allow bool) {
+-	c.decideApprovalMode(allow, "")
++func (c *Core) approvalAllowAlways() bool {
++	if len(c.approval.list) == 0 {
++		return false
++	}
++	return c.approval.list[c.approval.selected].AllowAlways
++}
++
++func (c *Core) approvalRejectAlways() bool {
++	if len(c.approval.list) == 0 {
++		return false
++	}
++	return c.approval.list[c.approval.selected].RejectAlways
+ }
+ 
+ // decideApprovalMode answers one request and asks the server to switch an ACP
+-// agent to permissions before it continues. The keys do nothing for a non-ACP
+-// policy request, so the modal stays open.
+-func (c *Core) decideApprovalMode(allow bool, permissions string) {
++// agent to permissions before it continues. always picks the allow_always /
++// reject_always option of the ACP request. The a/s keys do nothing for a
++// non-ACP policy request, so the modal stays open.
++func (c *Core) decideApprovalMode(allow bool, permissions string, always bool) {
+ 	if len(c.approval.list) == 0 {
+ 		return
+ 	}
+@@ -138,7 +169,10 @@ func (c *Core) decideApprovalMode(allow bool, permissions string) {
+ 	if permissions != "" && a.Method != ApprovalMethodACPTool {
+ 		return
+ 	}
+-	c.approvalDecision = approvalDecision{id: a.ID, allow: allow, permissions: permissions, set: true}
++	if permissions == "" {
++		always = always && a.Method == ApprovalMethodACPTool
++	}
++	c.approvalDecision = approvalDecision{id: a.ID, allow: allow, always: always, permissions: permissions, set: true}
+ 	// The server sends the new queue after resolving this entry; hiding the
+ 	// row immediately makes the answer visible even before that round trip.
+ 	c.approval.list = append(c.approval.list[:c.approval.selected], c.approval.list[c.approval.selected+1:]...)
+@@ -147,21 +181,44 @@ func (c *Core) decideApprovalMode(allow bool, permissions string) {
+ 		c.approval.selected = max(len(c.approval.list)-1, 0)
+ 	}
+ 	c.approval.active = len(c.approval.list) > 0
++	c.refreshApprovalFooter()
+ }
+ 
+-const (
+-	approvalFooter    = " y allow · n deny · j/k select · Ctrl-q d detach"
+-	approvalFooterACP = " y allow · n deny · a auto · s semi · j/k select · Ctrl-q d detach"
+-)
++const approvalFooter = " y allow · n deny · j/k select · Ctrl-q d detach"
++
++// refreshApprovalFooter rebuilds the modal footer for the selected request
++// off the render path; render only reads the preformatted string. The Y/N
++// hints appear only when the ACP request actually offers those options.
++func (c *Core) refreshApprovalFooter() {
++	c.approval.footer = ""
++	if len(c.approval.list) == 0 {
++		return
++	}
++	a := c.approval.list[c.approval.selected]
++	var b strings.Builder
++	b.WriteString(" y allow")
++	if a.AllowAlways {
++		b.WriteString(" · Y allow-always")
++	}
++	b.WriteString(" · n deny")
++	if a.RejectAlways {
++		b.WriteString(" · N reject-always")
++	}
++	if a.Method == ApprovalMethodACPTool {
++		b.WriteString(" · a auto · s semi")
++	}
++	b.WriteString(" · j/k select · Ctrl-q d detach")
++	c.approval.footer = b.String()
++}
+ 
+ // renderApprovals draws a centered modal over the current screen.
+ func (c *Core) renderApprovals(g *ui.Grid, cur ui.Cursor) ui.Cursor {
+ 	if !c.approval.active {
+ 		return cur
+ 	}
+-	footer := approvalFooter
+-	if len(c.approval.list) > 0 && c.approval.list[c.approval.selected].Method == ApprovalMethodACPTool {
+-		footer = approvalFooterACP
++	footer := c.approval.footer
++	if footer == "" {
++		footer = approvalFooter
+ 	}
+ 	width := 20
+ 	if w := ui.TextWidth(footer) + 2; w > width {
+diff --git a/internal/core/approval_test.go b/internal/core/approval_test.go
+index dc0840e..dbb1032 100644
+--- a/internal/core/approval_test.go
++++ b/internal/core/approval_test.go
+@@ -9,9 +9,9 @@ func TestApprovalAutoKeys(t *testing.T) {
+ 		ID: "a1", Agent: "kimi-acp-1", Method: ApprovalMethodACPTool, Detail: "edit main.go",
+ 	}})
+ 	c.Key("a")
+-	id, allow, permissions, ok := c.TakeApprovalDecision()
+-	if !ok || id != "a1" || !allow || permissions != "auto" {
+-		t.Fatalf("a decision: id=%q allow=%v permissions=%q ok=%v", id, allow, permissions, ok)
++	id, allow, always, permissions, ok := c.TakeApprovalDecision()
++	if !ok || id != "a1" || !allow || always || permissions != "auto" {
++		t.Fatalf("a decision: id=%q allow=%v always=%v permissions=%q ok=%v", id, allow, always, permissions, ok)
+ 	}
+ 	if len(c.Approvals()) != 0 {
+ 		t.Fatalf("approval stayed queued: %+v", c.Approvals())
+@@ -21,9 +21,9 @@ func TestApprovalAutoKeys(t *testing.T) {
+ 		ID: "a2", Agent: "kimi-acp-1", Method: ApprovalMethodACPTool, Detail: "run tests",
+ 	}})
+ 	c.Key("s")
+-	id, allow, permissions, ok = c.TakeApprovalDecision()
+-	if !ok || id != "a2" || !allow || permissions != "semi" {
+-		t.Fatalf("s decision: id=%q allow=%v permissions=%q ok=%v", id, allow, permissions, ok)
++	id, allow, always, permissions, ok = c.TakeApprovalDecision()
++	if !ok || id != "a2" || !allow || always || permissions != "semi" {
++		t.Fatalf("s decision: id=%q allow=%v always=%v permissions=%q ok=%v", id, allow, always, permissions, ok)
+ 	}
+ 
+ 	// a/s must not decide an MCP policy request.
+@@ -31,14 +31,109 @@ func TestApprovalAutoKeys(t *testing.T) {
+ 		ID: "a3", Agent: "mcp", Method: "buffer.edit", Detail: "main.go",
+ 	}})
+ 	c.Key("a")
+-	if _, _, _, ok := c.TakeApprovalDecision(); ok {
++	if _, _, _, _, ok := c.TakeApprovalDecision(); ok {
+ 		t.Fatal("a decided a non-ACP request")
+ 	}
+ 	if len(c.Approvals()) != 1 {
+ 		t.Fatalf("non-ACP request disappeared: %+v", c.Approvals())
+ 	}
+ 	c.Key("y")
+-	if id, allow, permissions, ok := c.TakeApprovalDecision(); !ok || id != "a3" || !allow || permissions != "" {
+-		t.Fatalf("y decision: id=%q allow=%v permissions=%q ok=%v", id, allow, permissions, ok)
++	if id, allow, always, permissions, ok := c.TakeApprovalDecision(); !ok || id != "a3" || !allow || always || permissions != "" {
++		t.Fatalf("y decision: id=%q allow=%v always=%v permissions=%q ok=%v", id, allow, always, permissions, ok)
++	}
++}
++
++func TestApprovalAlwaysKeys(t *testing.T) {
++	c, _ := newCore(t, "hello\n")
++
++	// An ACP request whose agent offered allow_always and reject_always.
++	c.SetApprovals([]ApprovalInfo{{
++		ID: "b1", Agent: "opencode-acp-1", Method: ApprovalMethodACPTool, Detail: "edit main.go",
++		AllowAlways: true, RejectAlways: true,
++	}})
++	c.Key("Y")
++	id, allow, always, permissions, ok := c.TakeApprovalDecision()
++	if !ok || id != "b1" || !allow || !always || permissions != "" {
++		t.Fatalf("Y decision: id=%q allow=%v always=%v permissions=%q ok=%v", id, allow, always, permissions, ok)
++	}
++
++	c.SetApprovals([]ApprovalInfo{{
++		ID: "b2", Agent: "opencode-acp-1", Method: ApprovalMethodACPTool, Detail: "edit main.go",
++		AllowAlways: true, RejectAlways: true,
++	}})
++	c.Key("N")
++	id, allow, always, permissions, ok = c.TakeApprovalDecision()
++	if !ok || id != "b2" || allow || !always || permissions != "" {
++		t.Fatalf("N decision: id=%q allow=%v always=%v permissions=%q ok=%v", id, allow, always, permissions, ok)
++	}
++
++	// Plain y/n keep the binary decision even when always options exist.
++	c.SetApprovals([]ApprovalInfo{{
++		ID: "b3", Agent: "opencode-acp-1", Method: ApprovalMethodACPTool, Detail: "edit main.go",
++		AllowAlways: true, RejectAlways: true,
++	}})
++	c.Key("y")
++	if _, allow, always, _, ok := c.TakeApprovalDecision(); !ok || !allow || always {
++		t.Fatalf("y decision: allow=%v always=%v ok=%v", allow, always, ok)
++	}
++	c.SetApprovals([]ApprovalInfo{{
++		ID: "b4", Agent: "opencode-acp-1", Method: ApprovalMethodACPTool, Detail: "edit main.go",
++		AllowAlways: true, RejectAlways: true,
++	}})
++	c.Key("n")
++	if _, allow, always, _, ok := c.TakeApprovalDecision(); !ok || allow || always {
++		t.Fatalf("n decision: allow=%v always=%v ok=%v", allow, always, ok)
++	}
++
++	// Without the always options Y/N fall back to the plain decisions.
++	c.SetApprovals([]ApprovalInfo{{
++		ID: "b5", Agent: "kimi-acp-1", Method: ApprovalMethodACPTool, Detail: "edit main.go",
++	}})
++	c.Key("Y")
++	if _, allow, always, _, ok := c.TakeApprovalDecision(); !ok || !allow || always {
++		t.Fatalf("Y fallback: allow=%v always=%v ok=%v", allow, always, ok)
++	}
++	c.SetApprovals([]ApprovalInfo{{
++		ID: "b6", Agent: "kimi-acp-1", Method: ApprovalMethodACPTool, Detail: "edit main.go",
++	}})
++	c.Key("N")
++	if _, allow, always, _, ok := c.TakeApprovalDecision(); !ok || allow || always {
++		t.Fatalf("N fallback: allow=%v always=%v ok=%v", allow, always, ok)
++	}
++
++	// Esc still rejects plainly.
++	c.SetApprovals([]ApprovalInfo{{
++		ID: "b7", Agent: "opencode-acp-1", Method: ApprovalMethodACPTool, Detail: "edit main.go",
++		AllowAlways: true, RejectAlways: true,
++	}})
++	c.Key("<Esc>")
++	if _, allow, always, _, ok := c.TakeApprovalDecision(); !ok || allow || always {
++		t.Fatalf("Esc decision: allow=%v always=%v ok=%v", allow, always, ok)
++	}
++}
++
++func TestApprovalFooterShowsAlwaysHints(t *testing.T) {
++	c, _ := newCore(t, "hello\n")
++
++	c.SetApprovals([]ApprovalInfo{{
++		ID: "c1", Agent: "opencode-acp-1", Method: ApprovalMethodACPTool, Detail: "edit main.go",
++	}})
++	if got := c.approval.footer; got != " y allow · n deny · a auto · s semi · j/k select · Ctrl-q d detach" {
++		t.Fatalf("binary ACP footer = %q", got)
++	}
++
++	c.SetApprovals([]ApprovalInfo{{
++		ID: "c2", Agent: "opencode-acp-1", Method: ApprovalMethodACPTool, Detail: "edit main.go",
++		AllowAlways: true, RejectAlways: true,
++	}})
++	if got := c.approval.footer; got != " y allow · Y allow-always · n deny · N reject-always · a auto · s semi · j/k select · Ctrl-q d detach" {
++		t.Fatalf("always ACP footer = %q", got)
++	}
++
++	c.SetApprovals([]ApprovalInfo{{
++		ID: "c3", Agent: "mcp", Method: "buffer.edit", Detail: "main.go",
++	}})
++	if got := c.approval.footer; got != approvalFooter {
++		t.Fatalf("policy footer = %q", got)
+ 	}
+ }
+diff --git a/internal/core/help.go b/internal/core/help.go
+index ccc8e3b..bba9b26 100644
+--- a/internal/core/help.go
++++ b/internal/core/help.go
+@@ -305,7 +305,9 @@ or pass --permissions on :agent acp. Semi mode approves read-only tool kinds
+ approves every request the agent offers an allow option for. A running agent
+ can be switched with :agent permissions [<id>] ask|semi|auto (without an id it
+ targets the chat opened last). In an ACP approval, "a" allows the request and
+-switches that agent to auto, while "s" allows it and switches to semi.
++switches that agent to auto, while "s" allows it and switches to semi. When the
++agent offers allow_always or reject_always options, "Y" allows always and "N"
++rejects always; without them they behave like "y" and "n".
+ For a PTY, auto accepts pending and future file diffs only for this session;
+ ask restores review. In a PTY diff review, "a" or [Auto session] switches to
+ auto right from the diff. Without an id, the focused PTY is targeted. This does
+diff --git a/internal/server/acp.go b/internal/server/acp.go
+index 10e642c..3924725 100644
+--- a/internal/server/acp.go
++++ b/internal/server/acp.go
+@@ -1039,7 +1039,16 @@ func (a *acpAgent) permission(p acp.PermissionRequest) acp.PermissionOutcome {
+ 		a.s.journal.Append(agent.Entry{Agent: a.id, Method: "acp.tool", Detail: title, Result: "auto-approved"})
+ 		return acp.PermissionOutcome{Outcome: "selected", OptionID: option}
+ 	}
+-	allow, answered := a.s.askApprovalFor(a.s.ctx, a.id, core.ApprovalMethodACPTool, title)
++	var allowAlways, rejectAlways bool
++	for _, o := range p.Options {
++		switch o.Kind {
++		case "allow_always":
++			allowAlways = true
++		case "reject_always":
++			rejectAlways = true
++		}
++	}
++	allow, always, answered := a.s.askApprovalDecision(a.s.ctx, a.id, core.ApprovalMethodACPTool, title, allowAlways, rejectAlways)
+ 	if !answered {
+ 		return acp.PermissionOutcome{Outcome: "cancelled"}
+ 	}
+@@ -1049,7 +1058,10 @@ func (a *acpAgent) permission(p acp.PermissionRequest) acp.PermissionOutcome {
+ 		want = "allow"
+ 		result = "allowed"
+ 	}
+-	option := pickPermission(p.Options, want, false)
++	if always {
++		result += "-always"
++	}
++	option := pickPermission(p.Options, want, always)
+ 	if option == "" {
+ 		return acp.PermissionOutcome{Outcome: "cancelled"}
+ 	}
+diff --git a/internal/server/acp_test.go b/internal/server/acp_test.go
+index 268d1cd..08c5acd 100644
+--- a/internal/server/acp_test.go
++++ b/internal/server/acp_test.go
+@@ -358,6 +358,7 @@ func TestACPServerHelperProcess(t *testing.T) {
+ 							{"optionId": "allow", "name": "Allow", "kind": "allow_once"},
+ 							{"optionId": "always", "name": "Always", "kind": "allow_always"},
+ 							{"optionId": "reject", "name": "Reject", "kind": "reject_once"},
++							{"optionId": "reject-always", "name": "Reject always", "kind": "reject_always"},
+ 						},
+ 					},
+ 				})
+@@ -880,6 +881,125 @@ func TestACPPermissionAutoKeyFromApprovalWindow(t *testing.T) {
+ 	callT[bool](t, cli, proto.MethodAgentClose, proto.AgentParams{ID: info.ID})
+ }
+ 
++func TestACPPermissionAllowAlwaysKey(t *testing.T) {
++	t.Setenv("GO_WANT_SERVER_ACP", "1")
++	opt, s, _, cleanup := newTestSession(t, "package main\n")
++	defer cleanup()
++	cli := dialSession(t, opt.Paths, opt.Name)
++	defer cli.Close()
++	initialize(t, cli)
++	frames := attachTUI(t, cli, 120, 20, "")
++
++	info, err := s.startACPAgent([]string{os.Args[0], "-test.run=TestACPServerHelperProcess"}, "", "")
++	if err != nil {
++		t.Fatal(err)
++	}
++	waitForFrame(t, frames, "connected to")
++	a := s.acpAgent(info.ID)
++	if a == nil {
++		t.Fatal("ACP agent is not running")
++	}
++
++	// answerPermission runs one permission request in the background, waits
++	// for the approvals window and presses the given key.
++	answerPermission := func(key string, p acp.PermissionRequest) acp.PermissionOutcome {
++		t.Helper()
++		outcome := make(chan acp.PermissionOutcome, 1)
++		go func() { outcome <- a.permission(p) }()
++		waitForApprovals(t, s, 1)
++		notify(t, cli, proto.MethodInputKey, proto.InputKey{Key: key})
++		select {
++		case out := <-outcome:
++			return out
++		case <-time.After(3 * time.Second):
++			t.Fatalf("permission request was not answered by %q", key)
++			return acp.PermissionOutcome{}
++		}
++	}
++	journalHas := func(want string) {
++		t.Helper()
++		deadline := time.Now().Add(3 * time.Second)
++		for {
++			text, err := s.journal.Read(info.ID)
++			if err == nil && strings.Contains(text, want) {
++				return
++			}
++			if time.Now().After(deadline) {
++				t.Fatalf("journal has no %q:\n%s (err=%v)", want, text, err)
++			}
++			time.Sleep(10 * time.Millisecond)
++		}
++	}
++
++	full := acp.PermissionRequest{}
++	full.ToolCall.Kind = "edit"
++	full.Options = []acp.PermissionOption{
++		{OptionID: "once", Kind: "allow_once"},
++		{OptionID: "always", Kind: "allow_always"},
++		{OptionID: "no", Kind: "reject_once"},
++		{OptionID: "no-always", Kind: "reject_always"},
++	}
++
++	// The modal exposes the always options and Y picks allow_always.
++	outcome := make(chan acp.PermissionOutcome, 1)
++	go func() { outcome <- a.permission(full) }()
++	waitForApprovals(t, s, 1)
++	if pending := s.pendingApprovals(); len(pending) != 1 || !pending[0].AllowAlways || !pending[0].RejectAlways {
++		t.Fatalf("approval flags = %+v", pending)
++	}
++	waitForFrameAll(t, frames, "Y allow-always", "N reject-always")
++	notify(t, cli, proto.MethodInputKey, proto.InputKey{Key: "Y"})
++	select {
++	case out := <-outcome:
++		if out.Outcome != "selected" || out.OptionID != "always" {
++			t.Fatalf("Y outcome = %+v", out)
++		}
++	case <-time.After(3 * time.Second):
++		t.Fatal("Y was not accepted")
++	}
++	journalHas("[allowed-always]")
++
++	// N picks reject_always.
++	out := answerPermission("N", full)
++	if out.Outcome != "selected" || out.OptionID != "no-always" {
++		t.Fatalf("N outcome = %+v", out)
++	}
++	journalHas("[rejected-always]")
++
++	// Esc keeps rejecting with the plain reject_once option.
++	out = answerPermission("<Esc>", full)
++	if out.Outcome != "selected" || out.OptionID != "no" {
++		t.Fatalf("Esc outcome = %+v", out)
++	}
++	journalHas("[rejected]")
++
++	// A request without the always options keeps the compact binary prompt:
++	// Y falls back to allow_once and the journal stays plain.
++	binary := acp.PermissionRequest{}
++	binary.ToolCall.Kind = "edit"
++	binary.Options = []acp.PermissionOption{
++		{OptionID: "once", Kind: "allow_once"},
++		{OptionID: "no", Kind: "reject_once"},
++	}
++	go func() { outcome <- a.permission(binary) }()
++	waitForApprovals(t, s, 1)
++	if pending := s.pendingApprovals(); len(pending) != 1 || pending[0].AllowAlways || pending[0].RejectAlways {
++		t.Fatalf("binary approval flags = %+v", pending)
++	}
++	notify(t, cli, proto.MethodInputKey, proto.InputKey{Key: "Y"})
++	select {
++	case out := <-outcome:
++		if out.Outcome != "selected" || out.OptionID != "once" {
++			t.Fatalf("binary Y outcome = %+v", out)
++		}
++	case <-time.After(3 * time.Second):
++		t.Fatal("binary Y was not accepted")
++	}
++	journalHas("[allowed]")
++
++	callT[bool](t, cli, proto.MethodAgentClose, proto.AgentParams{ID: info.ID})
++}
++
+ func TestACPPermissionModeOptions(t *testing.T) {
+ 	p := acp.PermissionRequest{}
+ 	p.ToolCall.Kind = "edit"
+diff --git a/internal/server/api.go b/internal/server/api.go
+index 7f2059e..44a3fe0 100644
+--- a/internal/server/api.go
++++ b/internal/server/api.go
+@@ -322,7 +322,7 @@ func (s *Session) register(cc *clientConn) {
+ 			var terminalID string
+ 			var layoutChanged bool
+ 			var approvalID string
+-			var approvalAllow bool
++			var approvalAllow, approvalAlways bool
+ 			var approvalPermissions string
+ 			var hasApproval bool
+ 			var questionRes core.QuestionResult
+@@ -340,7 +340,7 @@ func (s *Session) register(cc *clientConn) {
+ 				}
+ 				if len(c.Approvals()) > 0 {
+ 					c.Key(in.Key)
+-					approvalID, approvalAllow, approvalPermissions, hasApproval = c.TakeApprovalDecision()
++					approvalID, approvalAllow, approvalAlways, approvalPermissions, hasApproval = c.TakeApprovalDecision()
+ 					return
+ 				}
+ 				if activeReview, ok := c.ActiveReview(); ok {
+@@ -352,7 +352,7 @@ func (s *Session) register(cc *clientConn) {
+ 				agentID, active := c.ActiveTerminal()
+ 				if !active {
+ 					c.Key(in.Key)
+-					approvalID, approvalAllow, approvalPermissions, hasApproval = c.TakeApprovalDecision()
++					approvalID, approvalAllow, approvalAlways, approvalPermissions, hasApproval = c.TakeApprovalDecision()
+ 					return
+ 				}
+ 				terminalID = agentID
+@@ -365,7 +365,7 @@ func (s *Session) register(cc *clientConn) {
+ 				}
+ 			})
+ 			if hasApproval {
+-				s.resolveApproval(approvalID, approvalAllow, approvalPermissions)
++				s.resolveApproval(approvalID, approvalAllow, approvalAlways, approvalPermissions)
+ 			}
+ 			if hasQuestion {
+ 				s.resolveQuestion(questionRes)
+diff --git a/internal/server/policy.go b/internal/server/policy.go
+index c6eb1fa..0592766 100644
+--- a/internal/server/policy.go
++++ b/internal/server/policy.go
+@@ -13,13 +13,22 @@ import (
+ 	"github.com/DmitriiTrifonov/ezh/internal/rpc"
+ )
+ 
++// approvalAnswer is one human decision on a queued request. always picks the
++// allow_always / reject_always option of an ACP permission request.
++type approvalAnswer struct {
++	allow  bool
++	always bool
++}
++
+ // approvalEntry is one blocked Core API request waiting for a human answer.
+ type approvalEntry struct {
+-	id     string
+-	agent  string
+-	method string
+-	detail string
+-	result chan bool
++	id           string
++	agent        string
++	method       string
++	detail       string
++	allowAlways  bool // the ACP request offers an allow_always option
++	rejectAlways bool // the ACP request offers a reject_always option
++	result       chan approvalAnswer
+ }
+ 
+ // guard returns the per-connection middleware that applies the agent policy.
+@@ -88,17 +97,27 @@ func (s *Session) askApproval(ctx context.Context, cc *clientConn, method, detai
+ // askApprovalFor blocks until a human answers, the request is cancelled, or
+ // the session stops. answered is false when nobody decided.
+ func (s *Session) askApprovalFor(ctx context.Context, agentName, method, detail string) (allow, answered bool) {
++	allow, _, answered = s.askApprovalDecision(ctx, agentName, method, detail, false, false)
++	return allow, answered
++}
++
++// askApprovalDecision is askApprovalFor plus the "always" dimension: the
++// allowAlways/rejectAlways flags tell the approvals window that the ACP agent
++// offered allow_always / reject_always options for this request.
++func (s *Session) askApprovalDecision(ctx context.Context, agentName, method, detail string, allowAlways, rejectAlways bool) (allow, always, answered bool) {
+ 	if s.ctx == nil {
+-		return false, false
++		return false, false, false
+ 	}
+ 	s.approvalsMu.Lock()
+ 	s.approvalNext++
+ 	e := &approvalEntry{
+-		id:     fmt.Sprintf("a%d", s.approvalNext),
+-		agent:  agentName,
+-		method: method,
+-		detail: detail,
+-		result: make(chan bool, 1),
++		id:           fmt.Sprintf("a%d", s.approvalNext),
++		agent:        agentName,
++		method:       method,
++		detail:       detail,
++		allowAlways:  allowAlways,
++		rejectAlways: rejectAlways,
++		result:       make(chan approvalAnswer, 1),
+ 	}
+ 	s.approvals = append(s.approvals, e)
+ 	s.approvalsMu.Unlock()
+@@ -107,17 +126,17 @@ func (s *Session) askApprovalFor(ctx context.Context, agentName, method, detail
+ 	s.journal.Append(agent.Entry{Agent: agentName, Method: method, Detail: detail, Result: "asked"})
+ 
+ 	select {
+-	case allow := <-e.result:
+-		return allow, true
++	case answer := <-e.result:
++		return answer.allow, answer.always, true
+ 	case <-ctx.Done():
+ 		s.dropApproval(e.id)
+-		return false, false
++		return false, false, false
+ 	case <-s.quit:
+-		return false, false
++		return false, false, false
+ 	}
+ }
+ 
+-func (s *Session) resolveApproval(id string, allow bool, permissions string) {
++func (s *Session) resolveApproval(id string, allow, always bool, permissions string) {
+ 	var target *approvalEntry
+ 	s.approvalsMu.Lock()
+ 	for i, e := range s.approvals {
+@@ -135,7 +154,7 @@ func (s *Session) resolveApproval(id string, allow bool, permissions string) {
+ 	if allow && permissions != "" && target.method == core.ApprovalMethodACPTool {
+ 		_ = s.setAgentPermissions(target.agent, permissions)
+ 	}
+-	target.result <- allow
++	target.result <- approvalAnswer{allow: allow, always: always}
+ 	close(target.result)
+ 	s.syncApprovals()
+ }
+@@ -169,7 +188,7 @@ func (s *Session) cancelApprovals(agentName string) {
+ 	s.approvals = kept
+ 	s.approvalsMu.Unlock()
+ 	for _, e := range dropped {
+-		e.result <- false
++		e.result <- approvalAnswer{}
+ 		close(e.result)
+ 	}
+ 	if len(dropped) > 0 {
+@@ -182,7 +201,14 @@ func (s *Session) pendingApprovals() []core.ApprovalInfo {
+ 	defer s.approvalsMu.Unlock()
+ 	out := make([]core.ApprovalInfo, len(s.approvals))
+ 	for i, e := range s.approvals {
+-		out[i] = core.ApprovalInfo{ID: e.id, Agent: e.agent, Method: e.method, Detail: e.detail}
++		out[i] = core.ApprovalInfo{
++			ID:           e.id,
++			Agent:        e.agent,
++			Method:       e.method,
++			Detail:       e.detail,
++			AllowAlways:  e.allowAlways,
++			RejectAlways: e.rejectAlways,
++		}
+ 	}
+ 	return out
+ }

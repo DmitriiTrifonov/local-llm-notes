@@ -1,0 +1,898 @@
+connected to pi --mode rpc --no-session --offline --provider local --model qwen4-35b-a3b-128k
+model: Qwen4 35B A3B 128K (local) (local/qwen4-35b-a3b-128k) · effort: high
+worktree: /Users/comanche_ak/.ezh/state/worktrees/bench-ezh-task03-winners/exp-ezh-task03-winners-qwen4-ud35-128k-pi-rpc__03-structure-breadcrumbs (branch exp/ezh-task03-winners/qwen4-ud35-128k-pi-rpc__03-structure-breadcrumbs)
+permissions: auto
+you: Read docs/tasks/03-structure-breadcrumbs.md and AGENTS.md. First write a concise checklist (5-15 lines: files to edit, exact change, tests) to .plan.md in the worktree root (do not commit .plan.md) and update it as you go. Implement task 03 inside this worktree following existing repo conventions, add focused tests, and run `go test ./...`. Remove .plan.md and commit your changes on this worktree branch when done (never commit or push to `main` or `master`).
+thinking: Let's start by reading the task file and the related documentation.
+tool: read docs/tasks/03-structure-breadcrumbs.md [running]
+tool: bash pwd && git status && git branch --show-current [running]
+tool: read completed (3ms)
+tool: bash completed (27ms)
+thinking: Let me explore the repository structure to understand the codebase, particularly the tiles, LSP symbols, and rendering.
+tool: bash ls internal/core/ internal/server/ && ls internal/lsp/ && ls docs/ [running]
+tool: bash grep -rn "panelGit\|panelProblems" internal/core/*.go | head -50 [running]
+tool: bash completed (12ms)
+tool: bash completed (19ms)
+thinking: Let's check the key files: terminal.go (tile state, panel types), problems_ui.go (as a simple panel example), git_ui.go, layout_state.go, toolstrip.go, lsp.go inside core, and the rendering path. Also, let's check the parseSymbols in internal/server/lsp.go.
+tool: read internal/core/problems_ui.go [running]
+tool: read internal/core/layout_state.go [running]
+tool: read completed (1ms)
+tool: read completed (1ms)
+thinking: Alright, let me check terminal.go (panel types, tile handling), lsp.go within core (LSP requests, parseSymbols, palette items), toolstrip.go, and how LSPDocumentSymbols is used. Also I'll check the `:tile` command parsing. Let me try reading several files.
+tool: read internal/core/terminal.go [running]
+tool: read completed (1ms)
+thinking: Let's check the LSP core file (internal/core/lsp.go) and parseSymbols in the server's lsp.go, plus the palette items, toolstrip, and how the problems list is set up (openProblems). Also the rendering path for breadcrumbs. Let me read through lsp.go inside core.
+tool: read internal/core/lsp.go [running]
+tool: read completed (1ms)
+thinking: Next, let's look at the server side: `internal/server/lsp.go` (parseSymbols, LSPDocumentSymbols handling), `internal/core/toolstrip.go`, `internal/config` (Tiles, editor settings), and the rendering path in `internal/core/render.go` (for breadcrumbs). Also, the test UI and existing tests for tiles. Let's try reading these.
+tool: read internal/server/lsp.go [running]
+tool: read completed (1ms)
+thinking: Alright, let's check `parseSymbols` — the task says to reuse `parseSymbols`. Let me search for it.
+tool: bash grep -rn "parseSymbols" --include="*.go" | head; grep -rn "DocumentSymbols" i... [running]
+tool: read internal/core/toolstrip.go [running]
+tool: read completed (1ms)
+tool: bash completed (22ms)
+thinking: The toolstrip has 7 items and `toolStripCount = 7`. Adding a new toolstrip icon would require increasing the count, but that might have a big impact. The task says "toolstrip icon" — it's an acceptance criterion. Let me check how the toolstrip rows are laid out (toolStripRows for different heights) and whether there's a test that pins the count at 7. Adding an 8th item requires changes to toolStripRows. Let me check toolstrip_test.go and the core struct, the config Tiles struct, the rendering pass, and how `:set` works for options like breadcrumbs. Also let me look at core.go to understand the Core struct fields, and render.go for the layout.
+
+Additionally, I need to check how `parseSymbols` in lsp/requests.go works, and the Symbol type (is Container a string?). Let me read the relevant parts of internal/lsp/requests.go.
+tool: bash sed -n 230,360p internal/lsp/requests.go [running]
+tool: read internal/core/core.go [running]
+tool: read completed (1ms)
+tool: bash completed (5ms)
+thinking: Next, let's check the config for Tiles, Editor settings (for `breadcrumbs`), the rendering pass (render.go) to see where the status line is, and how `:set` works. Also, let's check `docs/ARCHITECTURE.md` sections 7 and 14, and `docs/ide.md` for updating documentation. Additionally, let's check `test_ui.go` to understand how tests drive the core.
+
+First, let's write a plan, then continue exploring.
+
+Plan checklist:
+1. `internal/config`: Add `Structure` tile side to `Tiles` + `DefaultTiles`, and add `Breadcrumbs` bool to `Editor`.
+2. `internal/core/structure.go` (new): structureState (flattened rows, collapsed set, filter, active symbol tracking), tree-sitter fallback? The task says "consider tree-sitter fallback" — since it's optional, maybe just LSP + a simple regex fallback? To keep the scope manageable, maybe implement LSP only and skip the fallback (the "consider" wording is soft). Actually, acceptance criteria: ":tile structure opens a docked outline tile with expand/collapse and jump-to-symbol" — data source: reuse LSPDocumentSymbols via bgReqs. Tree-sitter fallback: "consider" — skip to keep scope tight? But breadcrumbs need symbol hierarchy... hmm.
+
+Let's check what kind of syntax info is available in core: `syntax.Document` with spans. A tree-sitter fallback would be a large undertaking. The task says "consider tree-sitter fallback for files without a running LSP". Let's skip it and note it in the progress log. Or maybe a simple regex-based fallback? Let's look at what's in the syntax package — maybe there's a way to get node types. Let's check internal/syntax.
+
+Actually, let's first check the render path and how `:set` options are handled, then decide.
+tool: bash grep -n "InlayHints\|ToolStrip\|type Tiles\|DefaultTiles\|type Editor struct"... [running]
+tool: bash grep -n "setCommand\|func (c \*Core) set\b\|\"inlayhints\"\|case \"wrap\"" in... [running]
+tool: bash completed (27ms)
+tool: bash completed (45ms)
+thinking: Interesting point: `docs/tasks/17-settings-ui.md` already lists `breadcrumbs` as a boolean setting. Let me check the set command around line 1057 of core.go, the config Editor/Tiles structs, and the rendering path (render.go) to figure out where to add the breadcrumb bar. Also, I'll check the structure of `test_ui.go` and the tests for tiles.
+tool: bash sed -n 220,310p internal/config/config.go [running]
+tool: read internal/core/core.go [running]
+tool: read completed (1ms)
+tool: bash completed (4ms)
+thinking: Now I have a good grasp of the overall picture. Let me check the remaining few items:
+
+1. The render path in render.go — where the editor is rendered, where the status line is, and where to add the breadcrumb bar.
+2. test_ui.go — how the tests drive the core.
+3. Check `RevealPath` and `offsetScreenPos`.
+4. Check how `ShowSymbols` works, and how the server handles the `LSPDocumentSymbols` request — I need to add a new request kind for structure updates, e.g. `LSPStructureSymbols`, and have the server return hierarchical data. Currently `parseSymbols` flattens into `[]Symbol` with a `Container` name. For a tree, I need the hierarchy. Options:
+   - Add a new field to core.SymbolChoice? No — better to add a new core type `StructureSymbol` with a Parent pointer or depth.
+   - The server's `handleLSPRequest` handles LSPDocumentSymbols → ShowSymbols (palette). For the structure tile, I could add a new LSPRequestKind `LSPStructure` that the server handles by calling `s.lsp.DocumentSymbols` and returning hierarchical symbols via a new core method `ShowStructure(...)`.
+
+But wait — `parseSymbols` flattens and loses the hierarchy (it keeps the Container name). To build a tree with expand/collapse, I need the parent-child relationships. I could add a function to internal/lsp that returns the hierarchy. Let me check the lsp.Symbol type and see whether I can extend parseSymbols to also produce parent links. The easiest: add `Depth int` or `Parent int` to the flattened list. parseSymbols walks depth-first, so I can track a stack of indices. Let me design it:
+
+```go
+type Symbol struct {
+    Name string
+    Kind int
+    Path string
+    Range Position-range
+    Container string
+    Parent int  // index of parent in the flattened list, -1 for top-level
+    Depth int
+}
+```
+
+Hmm, but parseSymbols walks in DFS order; the parent index is available via a stack. Let me check the Symbol struct in internal/lsp.
+
+Actually, the task says "reuse the existing LSP LSPDocumentSymbols hierarchical data (parseSymbols) when available." So extending parseSymbols with parent/depth is in line with the policy.
+
+5. Tree-sitter fallback: "consider" — I'll skip the actual tree-sitter fallback and note it in the progress log. Actually wait — the acceptance criteria don't require the fallback. I'll skip it, but the breadcrumb bar needs symbols; without LSP the breadcrumb can just show the file path. That's fine.
+
+Hmm, but let me reconsider: maybe I can implement a cheap fallback using the regex/syntax package? Let me check what syntax.Document provides — maybe there's a way to query nodes. Let me take a quick peek at internal/syntax.
+
+6. Tool strip: adding an 8th item requires changes to toolStripCount and toolStripRows. That's doable: add `{name: "structure", icon: '⊞'...}`. Which icon to use? Existing ones: ≡ ✔ ⇅ ⊗ ► ✦ ⌸. For structure/outline maybe '⌗' or '𝄜'... let me pick a BMP rune: '⊞' (squared plus) or '☰'? '≡' is already used for project. '⌗' (viewdata square) might be nice. Hmm, let me check which runes are safe. '⊞' U+229E is BMP and unambiguous width 1. Let me use '⊞'.
+
+Hotkey: existing hotkeys are 1,5,4,3,6,9,8. Free: 2 and 7. Use '2' for structure? Wait — I need to check whether hotkey '2' is used elsewhere (Space 2). Let me grep for "Space" digit handling / tileLeader.
+
+Also, rows in toolStripRows: currently 7 rows per height tier; adding an 8th item needs a new row layout. This changes the layout of all tiers. Let me look at toolstrip_test.go to see what's being tested.
+
+7. Breadcrumbs: config `Breadcrumbs bool` (`toml:"breadcrumbs"`), default? Task 17 lists it as a boolean setting. Default false or true? The task says "optional single-line breadcrumb bar." Default false seems safer (don't change existing UI), but "breadcrumb display" is an acceptance criterion; toggleable with `:set breadcrumbs`. Hmm, default true would show it right away. ARCHITECTURE section 7 might have a picture. Let me check docs/ARCHITECTURE.md for the structure/breadcrumb description.
+
+Let me also check where `:set` persists — does `:set` write to config? It just mutates c.cfg. OK.
+
+8. Layout persistence: add panelStructure to the layout_state.go lists (Layout panelKind list, panelKindName, tileKindKey, tileKindFromKey, ApplyLayout tile name "structure").
+
+9. Server side: handle the new request kind. Where does the server drain LSP requests? `handleLSPRequest` in lsp.go. Add a case `core.LSPStructure` (name?) → query document symbols → convert to hierarchical choices → `s.run(c.ShowStructure(...))`.
+
+Wait, but the task says "update symbols outside the core goroutine via the coalescing background LSP queue (lsp.bgReqs), discarding stale buffer versions." So when the structure tile is open and the buffer changes (version change), the core queues a background LSPDocumentSymbols request; the response is stored with path+version; stale ones are discarded.
+
+Design:
+- New LSPRequestKind: `LSPDocumentSymbols` already exists but is routed to ShowSymbols (palette) with a "Symbols" title. I can reuse the same kind and let the server decide... no, the server doesn't know whether the tile is open. Better: add a new kind `LSPStructureSymbols` that the server handles by calling DocumentSymbols and returning a hierarchical list to a new core method `ShowStructure(path, version, symbols)`.
+
+Hmm wait, actually simpler: the server case for LSPDocumentSymbols calls `c.ShowSymbols`. For structure I need the hierarchy. `parseSymbols` currently flattens with Container. Let me extend `lsp.Symbol` with `Depth int` and `Parent int` fields, and have parseSymbols fill them in. Then core.SymbolChoice also needs depth/parent... but SymbolChoice is used for palette display. I can add fields `Depth, Parent int` to SymbolChoice — harmless for the palette.
+
+Then the server: add a new request kind LSPStructure that returns `[]core.SymbolChoice` via `c.ShowStructure(path string, version uint64, symbols []SymbolChoice)`.
+
+Core structure state:
+```go
+type structureState struct {
+    path string
+    version uint64
+    symbols []SymbolChoice  // flattened DFS order with Parent/Depth
+    collapsed map[string]bool? // or per-node bool keyed by symbol index... but symbols get updated; key by name+line?
+    rows []structureRow  // precomputed visible rows
+    selected, top int
+    filter string
+    filtering bool
+    activeSymbol int // index of symbol containing cursor
+}
+```
+
+Expand/collapse state: keyed by symbol identity. Since symbols are refetched on buffer change, the simplest and most robust key is (name, kind, line)? Lines shift with edits. Use name+depth+container path? Keep it simple: collapsed map[string]bool keyed by `name` at that depth? Hmm. Common approach: key by symbol's full path (container chain + name). Let me key by "Depth:Name:Container". Collapsing a container hides its subtree.
+
+Visible row computation (rebuildStructure): iterate symbols in order; for each symbol, compute its ancestors' collapsed state; if any ancestor is collapsed, skip (and its subtree — since DFS order, children follow the parent; skip the entire subtree by depth). If filter is set, include only symbols whose name matches (case-insensitive substring) — when filtering, force-expand everything (or show matches with ancestors?). Simple: filter shows matching symbols flat (with depth indent).
+
+Cursor tracking: given the cursor offset (byte), find the innermost symbol whose Range contains it. But SymbolChoice has Line/Col (1-based line, byte column), not a range. For cursor tracking I need the symbol's range end. Hmm. SymbolChoice has Line, Col only. For "highlight the symbol containing the current editor cursor," I need the range. Options: extend SymbolChoice with EndLine/EndCol? parseSymbols has the full Range. Let me add `EndLine, EndCol int` to core.SymbolChoice (server converts: line = Range.End.Line+1, col = ...). Actually positionLineCol only converts the start. For the end I can similarly compute line and byte column from the file text.
+
+Alternative: store the byte offset range. The server already reads the file; it can compute start and end byte offsets. But SymbolChoice.Line/Col is used by RevealPath (1-based line, byte column). Let me add `EndLine, EndCol int` (1-based) computed similarly.
+
+Cursor tracking algorithm: find the symbol with the largest start where start <= cursor offset and end >= cursor offset. Convert cursor offset → (line, col)? Simpler: convert symbol ranges to byte offsets? The core has the text; positionOffset(s, line-1, col-1)... SymbolChoice.Line is 1-based, Col is 1-based byte column. positionOffset takes 0-based line and UTF-16 column... hmm, positionOffset(s, line, char) — used for diagnostics with 0-based line. And col is counted in runes (w=1 or 2 for runes >0xFFFF... counts display width? counts `w=1; if r > 0xFFFF {w=2}` — that's UTF-16 units). Server's Col is rune count+1 (positionLineCol uses utf8.RuneCount). Slight mismatch for astral characters but acceptable; existing code has the same issue.
+
+Simpler: track the cursor by line number. The active symbol = the deepest symbol whose start line <= cursor line and whose end line >= cursor line. Compute per row rebuild? "Active symbol tracks the cursor without lagging typing" — the cursor moves on every keystroke; recomputing rows on every keystroke is O(n) per keystroke, but n is small (number of symbols). But "precompute flattened visible rows on symbol/fold/buffer updates so render stays zero-alloc" — rows are precomputed; cursor tracking only updates the `activeSymbol` index and the row highlight, without rebuilding rows. Computing activeSymbol on cursor move: iterate symbols (small) to find the innermost containing the cursor line. That's fine.
+
+Where does the core learn about cursor moves? There's a `follow()` called after edits. Let me check `follow`. Also the Key handler. Let me grep for "func (c *Core) follow".
+
+Breadcrumb bar: a single line above the editor pane showing `path/to/file › Type › Method`. Where to render? Inside render.go, probably above the editor area, or as part of the top of the editor area. "Above the editor pane" — a 1-row bar. Rendering needs to shift the editor area down by 1 row when breadcrumbs are on. That affects editorArea()/dockGeometry. Hmm, that's invasive: editorArea is used in many places (completionRect etc. uses editorArea + tabRows). Let me look at render.go to understand the layout: tab strip rows (c.tabRows()), editor area, status line at the bottom.
+
+Simplest approach that doesn't break geometry: render the breadcrumb inside the existing top area? Actually "above the editor pane" — I could render it as the first row of the editor area and shift the text down... that would change the cursor position mapping (offsetScreenPos). Risky.
+
+Alternative: treat breadcrumbs as consuming 1 row from the editor area: modify editorArea/dockGeometry so that when breadcrumbs are enabled, edY += 1, edH -= 1. Many places use editorArea() (completionRect, renderHover, renderSignature, offsetScreenPos?). Let me check all usages of editorArea and tabRows.
+
+Actually wait — maybe simpler: the breadcrumb bar replaces... hmm. Let me look at render.go first.
+
+Also check `docs/ARCHITECTURE.md` section 7 for the structure tile picture, and `docs/ide.md` for documentation to update.
+
+Also check test_ui.go for the test helpers, and how `:tile` tests drive things (tile_shortcuts_test.go).
+
+Let me read render.go.
+tool: read internal/core/render.go [running]
+tool: read completed (1ms)
+thinking: The editor is rendered to a grid, and renderEditor uses y0 := c.tabRows() as the starting position. The workspace grid (which contains the tiles) is probably rendered in a different place. Let's take a look at how Render composes everything — I'll search for usages of "workspaceGrid" and "Render(".
+tool: bash grep -rn "workspaceGrid\|func (c \*Core) Render\|renderEditor(\|tabRows()" in... [running]
+tool: bash grep -n "func (c \*Core)" internal/core/core.go | sed -n 1,80p [running]
+tool: bash completed (9ms)
+tool: bash completed (30ms)
+thinking: Let's look at layout.go (Render, renderWorkspace), tabRows, textRows, and follow(). Also, let's check where the editor grid gets placed within the workspace grid, and where the breadcrumb bar could fit in. Let me read layout.go.
+tool: read internal/core/layout.go [running]
+tool: bash sed -n 340,370p internal/core/tabs.go; sed -n 724,790p internal/core/core.go [running]
+tool: read completed (1ms)
+tool: bash completed (7ms)
+thinking: Now I understand the layout. The editor is rendered into `workspaceGrid`, which gets blitted at position (geo.edX, geo.edY). renderEditor draws the tab strip at y0=tabRows(), then draws text below it, the status at g.H-2, and the message at g.H-1.
+
+About the breadcrumb bar: "an optional single-line breadcrumb bar above the editor pane (`path/to/file › Type › Method`)". The cleanest way that doesn't disturb the cursor mapping: render it inside the workspace grid, below the tab strip / above the text. That is, inside renderEditor, if breadcrumbs are enabled, draw the breadcrumb line at y0 (after the tab), and shift the text down by one line. This affects textRows(), y0, mouse mapping (mouse.go uses tabRows), test_ui (uses tabRows), markdown preview, etc.
+
+Hmm, that's a fair amount of plumbing. Alternative: define a method `c.editorTopRows()` = tabRows() + breadcrumbRows(), and use it everywhere tabRows is used for the text area. Let me check all the usages of tabRows():
+
+- core.go:275 textRows(): `max(height-2-c.tabRows(), 1)` — hmm wait, this doesn't account for the status/message? textRows = h-2-tabRows? Let me check: renderEditor draws text lines from y0=tabRows() up to rows=textRows(), then renderStatus at g.H-2, renderMessage at g.H-1. So text area = [tabRows, h-2), rows = h-2-tabRows. OK.
+- mouse.go:213, 271
+- markdown.go:204
+- review.go (review uses its own thing)
+- lsp.go's completionRect/renderSignature use `oy + c.tabRows() + sy + 1` — these are absolute screen coordinates for popups near the cursor.
+- tabs.go:455, 468 (tab clicks)
+- test_ui.go:224-227
+
+If I introduce `crumbRows()` (0 or 1) and define `c.editorRows() = c.tabRows() + c.crumbRows()`, then replace the relevant usages. But the popup positioning in lsp.go uses tabRows as the top edge of the text; if breadcrumbs are present, the text starts one line lower. These are approximate anyway (they clamp). To be safe, update them to use editorRows too.
+
+Wait, actually — should the breadcrumb bar be drawn inside the workspace grid (which gets blitted at edX, edY), or above the editor pane in the main grid? "Above the editor pane" — inside the workspace grid, right below the tab strip, is the natural place (like VS Code's breadcrumb bar below the tabs). Let's go with that: inside renderEditor, after renderTabs, if breadcrumbs are enabled and not in markdown preview, draw the breadcrumb line; text starts at y0 = tabRows + crumbRows.
+
+Hmm, but renderEditor is also used in split mode (renderSplit calls renderEditor on a subgrid). Breadcrumbs would show in each split pane — that's fine.
+
+Mouse handling: mouse.go maps y to text lines using tabRows; needs + crumbRows. Let me check mouse.go around those lines.
+
+Also test_ui.go's `screenLine`-ish helper uses tabRows; tests will need to account for it. But breadcrumbs default off → tests unaffected unless enabled.
+
+Actually wait — what should the default be? Let me check ARCHITECTURE.md section 7 for the figure and see if there's a hint about the default. Also task 17 (settings UI) lists breadcrumbs as a boolean setting — meaning the config field `breadcrumbs` should exist. Default: false (opt-in) is safer for existing behavior and tests. Hmm, but the acceptance criteria says "breadcrumbs display the current file/symbol hierarchy and can be toggled on/off" — either default satisfies that. Let me default to false... Actually let me think about what's most useful: the task describes it as "optional". Default false. Hmm, but then most users won't see it. IDEA doesn't show breadcrumbs by default either... Actually, let me check the ARCHITECTURE.md section 7 figure to see if breadcrumbs are pictured.
+
+Now, symbol tracking for breadcrumbs: I need the hierarchy of the symbol at the cursor position. If LSP structure data is available, compute the path from root to the active symbol (via Parent links). Without LSP, show only the file path (and maybe the tree-sitter fallback — skip).
+
+Data flow design (final version):
+
+**internal/lsp/requests.go**: extend `parseSymbols` to record `Parent` and `Depth` on `Symbol`. Check the Symbol struct in client.go/manager.go. Add fields `Parent int` (index into the flattened slice, -1 if root) and `Depth int`. parseSymbols is used for both DocumentSymbols and WorkspaceSymbols; the parent/depth fields will be filled for hierarchical DocumentSymbol responses (workspace's SymbolInformation has no children → all depth 0, parent -1).
+
+**internal/core**:
+- Extend `SymbolChoice` with `Depth, Parent int`, `EndLine, EndCol int`.
+- New request kind `LSPStructure` (or reuse LSPDocumentSymbols? The server's LSPDocumentSymbols handler calls ShowSymbols (palette). The structure tile wants a separate response. Add `LSPStructureSymbols`... hmm wait, maybe simpler: keep one kind and let the server decide based on whether the structure tile is open? No — the server shouldn't query core state mid-request; and the palette path also shows info messages. A separate kind is cleaner.
+
+Actually, hold on. Let me reconsider: I could have the server handle `LSPStructure` by calling DocumentSymbols and `s.run(c.SetStructureSymbols(path, version, choices))`. The core method stores symbols keyed by path+version (discards stale ones), rebuilds rows if the tile is open, and also updates breadcrumb data.
+
+- When to queue:
+  - When the structure tile is opened (`showStructurePanel`): queue a background request immediately.
+  - On buffer version change while the tile is open or breadcrumbs are enabled: where to hook? `follow()` is called after edits/motions... actually, is follow() called on every Key? Let me check where follow is called and whether there's a per-frame hook. The server calls Render every frame; the core records requests during Key handling. Hooks for inlay hints: `documentSwitched()` on tab switch, `requestInlayHints` on save? Let me grep for call sites of requestSemanticTokens/requestInlayHints.
+
+For structure updates: queue a background request on save (TakeSavedPaths → server's collectSavedLSP already updates the document with the server), and on buffer version change while the tile is open. The simplest, most robust hook: inside `follow()` (called after every cursor move/edit) — but that would queue on every keystroke; queueBackgroundLSP coalesces by (Kind, Path), so it stays as one pending request. But it would spam the LSP on every keystroke while the tile is open... coalescing means only the latest is kept, but each drain → request to the server. That's heavy. Better: only queue when the buffer version actually changed since the last request. Track `structVersionQueued`; in follow() or a `syncStructure()` method called from Key handling...
+
+Hmm wait, how do inlay hints handle this? Let me grep for call sites of requestInlayHints.
+
+Actually, let me look at how the server triggers inlay hint refresh — maybe it's only on save. Let me grep.
+tool: bash grep -rn "requestInlayHints\|requestSemanticTokens\|documentSwitched" interna... [running]
+tool: bash sed -n 1,120p internal/core/test_ui.go; echo ====; grep -n "Structure\|struct... [running]
+tool: bash completed (14ms)
+tool: bash completed (58ms)
+thinking: Interesting! ARCHITECTURE.md says this: Hotkeys `Space 1..9` (task 15): fixed layout: `1` project, `2` Structure (currently not implemented — displays a message instead of opening), `3` problems, `4` git, `5` commit, `6` debug, `7` tests, `8` db, `9` agent/chat.
+
+So Space 2 is already reserved for Structure! Let me check tile_shortcuts.go to see what Space 2 currently does, and check the tool strip hotkeys: existing hotkeys are '1','5','4','3','6','9','8' — 2 and 7 are free. So Structure gets hotkey '2' on the tool strip. And toolStripCount becomes 8.
+
+Also line 240 of ARCHITECTURE.md shows a diagram with a "Structure" tile. Let me read that section, plus tile_shortcuts.go, and around line 240 of ARCHITECTURE.md. Also check the help text that mentions "Space 2" / structure.
+tool: read internal/core/tile_shortcuts.go [running]
+tool: bash sed -n 225,280p docs/ARCHITECTURE.md; grep -n "structure\|Structure" internal... [running]
+tool: read completed (1ms)
+tool: bash completed (21ms)
+thinking: Now I've got a very clear overall picture. Space 2 is already reserved for Structure. Work needed:
+
+1. `internal/config`: Add `Structure` to `Tiles` + `DefaultTiles()` (default side — IDEA places Structure on the right; in the ARCHITECTURE diagram it's on the right side. Use "right"). Add `Breadcrumbs bool` to Editor, default is… let me decide: default false. Hmm, wait — let me think again. The task says "Optional single-line breadcrumbs bar... toggleable via `[editor] breadcrumbs` / `:set breadcrumbs`". Task 17 lists breadcrumbs among the boolean settings. Default false is the conservative choice and doesn't change existing rendering/tests. But then the "breadcrumbs display..." acceptance test would need to enable it. Make default `true`? Risk: existing tests that render the editor would have an extra row; TestRenderDoesNotAllocate etc. might break in subtle ways (mouse mapping, etc.). Default false is safer. Hmm, but from a UX perspective, the task's goal is to "add a breadcrumbs bar showing the enclosing symbol path". Let's go with default false… no wait, let me reconsider — let me check how `tool_strip` and other settings are defaulted: ToolStrip defaults to true. InlayHints also defaults to true. The repo seems to prefer defaults-on for useful features. Breadcrumbs need LSP data to be useful, but they can show the file path even without it.
+
+Decision: default `Breadcrumbs: false`. Rationale: it's "optional" per the task, and avoids disturbing existing layout/tests. Document `breadcrumbs = true` in docs. Hmm… actually, let me check task 17 to see if the default is specified.
+
+Let me skim docs/tasks/17-settings-ui.md.
+
+2. Tool strip: add structure item. toolStripCount 7→8. Need new row layout for 8 items. Current rows:
+- h>=17: {1,3,5,7,9,11,14}
+- h>=12: {0,2,4,6,8,10,11}
+- h>=8: {0,1,2,3,4,5,7}
+- else: {0,1,2,3,4,5,6}
+
+Add an 8th row for each: h>=17: append 16 (or 15); h>=12: append 13; h>=8: hmm, rows are already cramped: {0,1,2,3,4,5,7} → append 8? h>=8 means c.h>=8, rows must be less than h… rows[i] = -1 if y >= c.h. For h=8: {0,1,2,3,4,5,7} leaves row 6 empty; adding 6 → {0,1,2,3,4,5,6,7}. Wait, order matters: items are drawn in index order; row 6 < 7. Let me define:
+- h>=17: {1,3,5,7,9,11,14,16}
+- h>=12: {0,2,4,6,8,10,11,13}
+- h>=8: {0,1,2,3,4,5,6,7} — wait, this changes the existing: previously the last was 7 (leaving a gap at 6). With 8 items: {0,1,2,3,4,5,6,7} fills everything. But h=8 means rows 0..7 are valid. OK.
+
+Hmm wait, but the h>=8 case: c.h >= 8, rows must be less than c.h. c.h=8 → 0..7 OK.
+
+But wait — do the tool strip tests pin the rows? Let me check toolstrip_test.go. Also help.go mentions the tool strip; F1 quick help enumerates items. Also `docs/ide.md` and ARCHITECTURE.md need updating.
+
+Item ordering within the strip: current order: project, commit, git, problems, debug, agent, db. Where to insert structure? IDEA-style… insert after problems? Or between project and commit? Hotkey numbers: project=1, commit=5, git=4, problems=3, debug=6, agent=9, db=8. The display order seems to be by "importance" rather than by number. Insert structure (hotkey 2) after project: project, structure, commit, git, problems, debug, agent, db? Or maintain numeric-ish order: 1 project, 2 structure, 3 problems, 4 git, 5 commit, 6 debug, 8 db, 9 agent. Current order isn't numeric anyway. Insert structure right after project (since it's a navigation window like project). Icon: '⊞'? Let me pick something that renders well: '⌗' (U+2317)? Hmm, that's "view data square". '⊞' U+229E squared plus — looks like an outline/tree box. Or '𝄄' no (SMP). '⋮≡'? Single rune: use '⊞'. Wait, project uses '≡'. Structure icon candidates: '⊞', '⌗', '▤', '☰' (U+2630 trigram for heaven — looks like a list/outline!). '☰' is good for an outline. But is it East Asian Ambiguous width? U+2630 TRIGRAM FOR HEAVEN — East Asian Width: Ambiguous. The comment says "The project sandwich is the sole East Asian Ambiguous exception; ezh measures it as one cell." '≡' (U+2261) is also Ambiguous… they say the project sandwich (≡) is the sole exception. So adding another ambiguous-width rune would violate that note. '⊞' U+229E: East Asian Width = Ambiguous too! Hmm. Let me check which runes are narrow: '⌸' U+2338 (db icon) — East Asian Width: Ambiguous? U+2338 is… actually let me check how ui.TextWidth measures. The comment says only ≡ is the ambiguous exception, so '⌸', '⊗', '⇅', '►', '✦', '✔' must be measured as width 1 anyway. Let me check the width table in the ui package to pick a rune that measures as 1 cell. Let me grep for TextWidth/RuneWidth.
+
+3. `internal/lsp`: Add Parent/Depth to Symbol; parseSymbols fills them in.
+
+Wait — do I really need Parent/Depth in the lsp package? The core needs the tree. Server converts []lsp.Symbol → []core.SymbolChoice. If Symbol has Parent/Depth indices, the server just copies them. Yes.
+
+Note however: parseSymbols appends to `out` in DFS pre-order; parent index = index of parent in out. Track stack of indices.
+
+4. `internal/core`:
+   - `SymbolChoice`: add `Depth, Parent int`, `EndLine, EndCol int`.
+   - New file `structure.go`: structureState + panel implementation:
+     - state: path, version, symbols []SymbolChoice (raw, DFS order), collapsed map[string]bool (keys), filter string, filtering bool, rows []structureRow, selected/top, active (index of symbol containing cursor), reqVersion (version at which request was queued).
+     - structureRow: {sym int (index into symbols), depth int, label precomputed? no — render builds label from symbol; zero-allocation render: g.Text with a string… building label strings allocates! "Precompute flattened visible rows on symbol/fold/buffer update so render stays zero-allocation." So each row needs a precomputed label string (built on rebuild, not per frame). structureRow {label string, kindName string, depth int, index int, ...}.
+     - rebuildStructureRows(): walk symbols, apply collapsed and filter, build rows with label = indent + icon + name (+ container detail?). Icons per kind: func 'ƒ', method 'Ⓜ'? Keep ASCII-ish/BMP narrow: func 'ƒ' (U+0192, narrow), class '◇' (used in ARCHITECTURE diagram: "◇ Config", "ƒ main"). From the diagram: `ƒ main`, `ƒ run`, `◇ Config`. Kind tag: task says "icons/kind tags (func, method, type, const, field)". Render icon + name; kind tag in detail column? Let's do: label = strings.Repeat("  ", depth) + icon + " " + name. And maybe render kind in dim at the right edge? Simple: icon + name; status bar shows count.
+     - kindIcon(kindName string) rune: function 'ƒ', method 'ƒ' (or 'Ⓜ'… ambiguous width; use 'M'? hmm). Let me map: file '≡'? no… use: function→'ƒ', method→'ƒ', class/struct/interface/enum→'◇', field/property/variable/constant→'·'? Hmm, constant→'𝑐'? Keep it simple:
+       - function, method: 'ƒ'
+       - class, struct, interface, enum, module, namespace, package, type parameter: '◇'
+       - field, property, variable, constant: '•'? or '='? Let's do: field/property → '·', constant → 'ⅽ'? no.
+       
+       Simpler and safer: only two icons (ƒ for callables, ◇ for types) and everything else plain '·'? Task explicitly lists "(func, method, type, const, field)" as kind tags. Can render a short kind tag text after the name in dim: e.g. `ƒ run   method`? Hmm, that's noisy. IDEA shows icons. Let's do icon + name, and show kind in the detail when there's room: label is precomputed anyway, so we can precompute two strings per row: label and tag. Render draws label, then tag in StatusDim at a fixed column or at end of line. Let me precompute `label` (indent+icon+name) and `tag` (kind name) and render tag right-aligned or after label. Keep it simple: draw label; if width permits, draw tag in dim after label with 2-space gap.
+       
+     - Cursor tracking: `syncStructureCursor()`: compute line of primary cursor; find deepest symbol whose [startLine..endLine] contains the line (symbols in DFS order; choose the one with max depth among containing ones; if none, -1). Called from follow() (which is called after every edit/motion — cheap O(n)).
+     - Breadcrumbs: `breadcrumbPath()` computes the chain from active symbol up through parents → names. Rendered in renderEditor when cfg.Breadcrumbs.
+   - Key handling: structureKey: j/k/Up/Down move, h/l/Tab or Enter? Spec: expand/collapse containers; Enter or click jumps. Use: `<CR>`/`l`/`<Tab>` → toggle if container, else jump? IDEA: Enter jumps. Let's do: `<CR>` jumps (and focuses editor); `h` collapses/expands (toggle); `l` expands/jumps? Keep: h/l toggle expand-collapse for containers, `<CR>` jumps. Also `q` collapses the tile (like problems). `A`/`a`? Filter: typing a printable char starts filter input? That's complex (needs an input state). Simpler: `/` starts filter, then type to filter (reuse cmd-like input? there's `c.inCmd` for ':' commands). Hmm — filter input inside the tile: implement a small filter state: `filtering bool`, append typed runes to `filter`; Esc clears filter and exits filter mode; Enter applies (rows already live-filtered) and jumps? Live filter: every keystroke rebuilds rows (fine, off render path). While filtering, all other keys are appended to filter. Let's do: `/` enters filter mode; typing appends; `<Backspace>` deletes; `<Esc>` exits and clears; `<CR>` exits filter and keeps result? Simpler: Esc clears + exits. j/k still navigate while filtering.
+     - Also `g`/`G`? Skip.
+   - Mouse: click on row → select + jump (or toggle if container? click toggles the expander column and jumps on name?). Simple: click selects row; if click x is within indent/expander zone… simplest: click = select + toggle if container, else jump. Hmm, problems tile: click activates (jump). For structure: click on row → select; if container → toggle; else jump. Double behavior on single click is weird but fine. Actually, let's do: click toggles if container, otherwise jumps. And focus the tile on Press.
+   - Wheel scrolls.
+   - `showStructurePanel()`: terminalState{id: structurePanelID, title: "Structure", kind: panelStructure, status: " STRUCTURE "}; queue a refresh request.
+   - `structureOpen()`, `structureFocused()`, `structureRows()` (visible row count), `structureTileMouse`, `renderStructureTile`.
+   - `SetStructureSymbols(path string, version uint64, symbols []SymbolChoice)` — called from server via s.run; discard stale (path != doc path or version != buf version → ignore). Store, rebuild rows, sync cursor, update breadcrumbs.
+   - Refresh trigger: `requestStructure()` queues a background LSP request of the new kind `LSPStructure` with path+version; called from: showStructurePanel, documentSwitched (if tile open or breadcrumbs on), after save (write), and on cursor… no. Also on `:tile structure` open. Where's the save hook? core.go:1220-1221 requestInlayHints/requestSemanticTokens are probably inside write(). Let me check around line 1186-1225 (write). Add requestStructure there if tile open or breadcrumbs on.
+   
+   Wait — but there's a subtlety: the server's `collectLSP` pushes doc updates to LSP on version change anyway, so the LSP server has the latest text; DocumentSymbols uses the saved doc. The version in our request is used to discard stale responses.
+
+   Also `documentSwitched()` is called on tab open/switch (tabs.go:84,104,149, core.go:207). Add requestStructure there if needed.
+
+   - `:tile structure [side]` in tileCommand; Space 2 toggle in tile_shortcuts.go; tool strip item + toggleToolStripItem; reopenCollapsed case "structure"; layout persistence (panelKindName "structure", tileKindKey, tileKindFromKey, Layout panel list, ApplyLayout case "structure").
+   - `:set breadcrumbs` / `:set nobreadcrumbs` in exec's set command; config field.
+   - help.go update: Space 1..9 detail already says "2 structure"; line 226-229 text "structure is not implemented yet" → update. Add `:tile structure` to help? Check help.go contents for tile list.
+   - componentKey/componentMouse/renderTerminalPanel switches: add panelStructure case.
+   - core.go:377 `case panelProject, panelProblems, panelDebug, panelTest:` — what's that? Let me check (probably keys routed to component). core.go:675 `case panelGit:` — check.
+   - Breadcrumb rendering in renderEditor: after renderTabs, if c.cfg.Breadcrumbs && !markdownPreview: draw at y0. y0 := c.tabRows(); crumbY := y0; if breadcrumbs on: draw crumb line at y0, y0++ … then text rows start there. But textRows() = h-2-tabRows() must subtract 1 more. And mouse.go mappings, test_ui, lsp.go popup positions use tabRows as text top… let me introduce `func (c *Core) crumbRows() int { if c.cfg.Breadcrumbs { return 1 }; return 0 }` and `func (c *Core) editorTop() int { return c.tabRows() + c.crumbRows() }`. Update: textRows (core.go:275), renderEditor's y0, mouse.go:213,271, markdown.go:204, lsp.go (completionRect, renderSignature, renderHover?), tabs.go:455,468 (those are tab-strip clicks — y<tabRows is tab area; breadcrumb click handling: breadcrumb row is at y == tabRows; click there → jump to symbol? "Clickable to navigate parent path or open symbol picker" — clicking a breadcrumb segment jumps to that symbol. Implement breadcrumbHits []crumbHit {start,end,symbolIndex} like tabHits. Click → jump to that symbol. Nice.)
+   - review.go uses tabRows for its own layout — review is full-screen; leave it.
+   - split.go renders editor into subgrid — renderEditor handles breadcrumbs internally, fine. But split's grid height: renderSplit computes subgrid; textRows depends on c.h… let me check split.go:119-134 later.
+
+   Wait, actually there's a subtlety with textRows: `max(height-2-c.tabRows(), 1)` — is height the grid height passed in? Let me look: core.go:273-276: `func (c *Core) textRows() int { ... return max(height-2-c.tabRows(), 1) }` where height is probably c.h or grid height. In split mode, renderEditor(&c.editorGrid) with a smaller grid… but textRows uses c.h? Let me read.
+
+5. Server: handle `core.LSPStructure` in handleLSPRequest: call s.lsp.DocumentSymbols, convert with symbolChoices (which now carries Depth/Parent/EndLine/EndCol — need to extend symbolChoices to compute end position: positionLineCol for Range.End too), then s.run(c.SetStructureSymbols(req.Path, req.Version, choices)).
+
+   Note: symbolChoices reads files with os.ReadFile for column conversion — fine, off core.
+
+   Also: should LSPStructure be queued to bgReqs? Yes — core uses queueBackgroundLSP.
+
+6. Docs: ARCHITECTURE.md (section 7.1: update Space 2 note; add structure tile paragraph; breadcrumbs), docs/ide.md, task file progress log + status, docs/tasks/README.md status.
+
+7. Tests:
+   - core: structure_test.go — flattening (given symbols with parent/depth, rows respect collapse and filter), cursor tracking (SetStructureSymbols + move cursor → active symbol; breadcrumb path), rendering (renderStructureTile draws rows; TestRenderDoesNotAllocate already exists — ensure no allocation: run with tile open? existing alloc test might cover; can add structure open + render alloc check… let me check existing alloc test).
+   - layout persistence test: layout_state_test.go — add structure round-trip.
+   - toolstrip_test.go — update for 8 items.
+   - server test: drive a fake LSP? there's internal/server/lsp_test.go with a fake LSP command — check how it tests DocumentSymbols; add a test that `:tile structure` + buffer change → SetStructureSymbols applied (via fake LSP). Let me check server/lsp_test.go.
+   - lsp package: parseSymbols parent/depth test.
+   - tile shortcuts test: Space 2 opens structure (tile_shortcuts_test.go).
+
+Now let me read the remaining parts: core.go:273-276 and 370-380 and 670-680, mouse.go around 200-280, tabs.go 440-475, split.go 100-140, toolstrip_test.go, tile_shortcuts_test.go, layout_state_test.go, server/lsp_test.go (fake LSP), help.go 20-40 and 220-235, and the alloc test (TestRenderDoesNotAllocate — grep). Also check `RevealPath`. And check `git_ui.go` for how git tile status/labels are built (precomputed strings?) as a model for zero-allocation rendering.
+agent: Now let me look at the remaining pieces: mouse mapping, textRows, split rendering, and existing tests.
+tool: bash sed -n 265,280p internal/core/core.go; sed -n 370,385p internal/core/core.go;... [running]
+tool: bash grep -rn "TestRenderDoesNotAllocate" internal/core/*_test.go | head -3; grep ... [running]
+tool: bash completed (11ms)
+tool: bash completed (14ms)
+thinking: Check TestRenderDoesNotAllocate and newCore (test helper), the rest of toolstrip_test, tile_shortcuts_test, layout_state_test, and the fake LSP tests on the server side. Also check the structure around lines 20–40 and 220–235 of help.go.
+tool: bash sed -n 290,360p internal/core/core_test.go; grep -n "func newCore" -A 20 inte... [running]
+tool: bash sed -n 60,200p internal/core/toolstrip_test.go; echo ===; cat internal/core/t... [running]
+tool: bash completed (7ms)
+tool: bash completed (9ms)
+thinking: Alright. The toolstrip tests use indices: `toolStripItems[3]` is problems (probY = c.toolStripY[3]), `toolStripItems[5]` is agent. If I insert structure at index 1 (after project), problems becomes index 4 and agent becomes index 6 — the tests use hardcoded indices 3 and 5, so they'll need updating. That's fine, since they're part of the repo's conventions.
+
+Icon width test: every icon except '≡' must have width 1 under EastAsianWidth=true. So I have to pick a rune whose East Asian Width is Neutral or Narrow. Candidates:
+- '⊞' U+229E SQUARED PLUS — East Asian Width: Ambiguous. ❌
+- '⌗' U+2317 VIEWDATA SQUARE — Ambiguous? U+2317... I think it's Ambiguous. ❌
+- '▤' U+25A4 SQUARE WITH FILL — ambiguous? Most of the 25A0–25FF block is Ambiguous. ❌
+- '⊟' same block as ⊞.
+- '☰' U+2630 — Ambiguous ❌.
+- 'ƒ' is narrow but that's for icons inside rows.
+- What about '⌘'? No.
+- Let me think about what's already used: '≡' U+2261 (ambiguous, exempted), '✔' U+2714 (DINGBAT — East Asian Width: Neutral? U+2714 is in the 2700 block, and I think it's Neutral... the tests pass so it must be width 1 even under the ambiguous condition), '⇅' U+21C5 (arrows block — Neutral), '⊗' U+2297 (Mathematical Operator — Neutral? U+2297 is... the tests pass with EastAsianWidth=true, so ⊗ must be Neutral/Narrow), '►' U+25BA (Geometric Shapes — Neutral), '✦' U+2726 (Dingbats — Neutral), '⌸' U+2338 (Miscellaneous Technical — Neutral? The tests pass so yes).
+
+Interesting: '⊗' U+2297 passes the ambiguous check. U+2297 SQUARED TIMES: East Asian Width property = Neutral? Let me verify: U+2295 ⊕, U+2297 ⊗ — in the Mathematical Operators block, most are Neutral except for some. Actually, runewidth's ambiguous table... the tests currently pass, so ⊗, ⇅, ✔, ►, ✦, ⌸ are all width 1 under the EastAsianWidth=true condition.
+
+For structure, a similar mathematical symbol: '⊞' U+229E SQUARED PLUS — is it ambiguous? Mathematical Operators block: U+2261 ≡ is ambiguous (hence the exemption). Let me check the U+229E property: East Asian Width = Ambiguous (the range 2261 ≡ ... hmm). Actually, I recall U+229E was Ambiguous. Safer approach: write a quick Go program that checks candidates with runewidth before finalizing. Let me do that when I get there.
+
+Candidates to test: ⊞ (229E), ⊟, ⊠, ⧉, ⌗ (2317), ⍒, ⋮, ☰ (2630), ≣ (2263), ⩚, 𝍒 no. Also '⊶' (22B6), '⊶'... or '𝄗' no. Or use '⊑'? Or '⋕'? Or '⍉'? Or '⌗'. Let me test a bunch.
+
+Next, the server side: let me check how server/lsp_test.go fakes the LSP, and whether there's an existing test for the documentSymbols flow. Also check the proto method for ui.merge? Not needed.
+
+Also, I need to check where the server drains LSP requests — `s.lspReqs` channel; TakeLSPRequest is called in the session loop. The new kind flows through the same path. Good.
+
+Let me check server/lsp_test.go for the fake LSP setup.
+tool: bash sed -n 1,120p internal/server/lsp_test.go [running]
+tool: bash grep -n "documentSymbol\|DocumentSymbols" internal/server/lsp_test.go interna... [running]
+tool: bash completed (4ms)
+tool: bash completed (7ms)
+thinking: The fake LSP is a subprocess of the test binary itself. Let me look at fakeServerLSP and check what it responds to — I might be able to add a documentSymbol response there and write a server test for the structure flow. Let me check lines 150-260 of lsp_test.go.
+tool: bash sed -n 120,280p internal/server/lsp_test.go [running]
+tool: bash completed (4ms)
+thinking: The fake LSP doesn't advertise the documentSymbol capability. For the server test of the structure flow, I can add a `textDocument/documentSymbol` handler and capability to the fake, and write a new test `TestLSPStructureFlow` that does the following:
+- Set up a session with a fake LSP that supports documentSymbolProvider
+- Send `:tile structure` via input key (proto.MethodInputKey with ":tile structure<CR>")
+- Wait for a frame containing "Structure", or check via the Core API... is there a Core API method to query the structure? Not needed — I can wait for a frame containing the symbol name.
+
+Hmm, wait: the fake's initialize returns empty capabilities. DocumentSymbolsSupported checks capabilities. Let me check client.go:113.
+
+Also note: the fake is shared across tests via the TestLSPDiagnosticsFlow/TestLSPCompletionFlow subprocess pattern. I'll write a new test with its own fake variant (or extend fakeServerLSP with a documentSymbol handler — adding a handler is harmless to other tests since they don't request symbols. But capabilities: adding documentSymbolProvider to initialize's capabilities is also harmless).
+
+Next, let me check client.go's DocumentSymbolsSupported and manager.DocumentSymbols (does it require an update first?). manager.go:298: DocumentSymbols(ctx, path) → probably gets the client for the path and calls c.DocumentSymbols. handleLSPRequest calls s.lsp.Update(req.Path, req.Text, req.Version) first for all kinds other than ApplyAction. Good.
+
+Next, the core API: should I expose structure via the Core API (api.go)? The task doesn't require it ("Core API/MCP tools for database are not implemented yet" was for db). Skip the Core API method, but SetStructureSymbols is a core method called from the server via s.run — no problem (similar to SetDiagnostics).
+
+Next: check the context of `help.go` lines 20-40 and 220-235, and the tile list in `:help`. Also check `openQuickHelp`/actions for the tile entry. And check the `:tile` usage line in help. Let me grep for ":tile" in help.go.
+tool: bash grep -n "tile\|Tile" internal/core/help.go | head -20; sed -n 105,125p intern... [running]
+tool: bash grep -rn "panelTest\b" internal/core/*.go | grep -v _test | grep -vn "panelTe... [running]
+tool: bash completed (13ms)
+tool: bash completed (30ms)
+thinking: Now I've got a comprehensive overall picture. Time to write out the plan and start implementing. First, let me check a few more details:
+
+1. `help.go` around lines 200-235 (the `:tile` section and the Space 1..9 text).
+2. `docs/ide.md` for documentation updates.
+3. Check `git_ui.go` to see how the git tile builds pre-computed strings for rendering (as a model).
+4. Check the behavior of `ui.Grid.Text` (does it return the end x, and clip?).
+
+Also, I need to double-check where `panelKindCount` is used — defaultTileSides returns an array of size panelKindCount, and config.Tiles needs a Structure field.
+
+Alright, let me write the plan file now.
+agent: I have a good picture now. Let me write the plan file, then check a few last details.
+tool: write .plan.md [running]
+tool: bash sed -n 195,235p internal/core/help.go; sed -n 25,60p internal/core/help.go [running]
+tool: write completed (3ms)
+tool: bash completed (6ms)
+thinking: Alright. Let's start the implementation. First, from the lsp package: Symbol's Parent/Depth + parseSymbols.
+
+Checking the Symbol struct in lsp.go (lines 94-100). Adding the following:
+```go
+// Parent is the index of the parent symbol within the flattened list
+// (-1 for top-level); Depth is the nesting level within the documentSymbol
+// response.
+Parent int
+Depth  int
+```
+Wait — parseSymbols also handles SymbolInformation (flat). Those have no children → Depth 0, Parent -1. The zero value of int is 0, so Parent needs to be explicitly set to -1. Set it inside walk.
+
+parseSymbols: track the stack of ancestor indices:
+
+```go
+var out []Symbol
+var stack []int // indices of ancestors
+var walk func(item symbolJSON, container string)
+walk = func(item symbolJSON, container string) {
+    ...
+    idx := len(out)
+    parent := -1
+    if len(stack) > 0 { parent = stack[len(stack)-1] }
+    depth := len(stack)
+    out = append(out, Symbol{..., Parent: parent, Depth: depth})
+    stack = append(stack, idx)
+    for _, child := range item.Children {
+        walk(child, item.Name)
+    }
+    stack = stack[:len(stack)-1]
+}
+```
+
+Note: the current code appends conditionally (`if path != "" && r != nil`). If a symbol is skipped (no path/range), its children shouldn't be included... actually, children are walked regardless. If the parent is skipped, the children get added with the parent's container name. The parent index stack should only track added items. If skipped, children's parent = grandparent? Edge case; the simplest is: always push idx (the index the child will get)... but if the parent wasn't added, the child's Parent index points to a non-symbol. Hmm. To keep it robust: only push when added, and the child's parent becomes the nearest added ancestor. But then the child's depth becomes wrong relative to the visual tree... For simplicity and correctness of the common case, do this:
+
+```go
+walk = func(item symbolJSON, container string, depth int) {
+    ...compute path, r...
+    parent := -1
+    if len(stack) > 0 { parent = stack[len(stack)-1] }
+    if path != "" && r != nil {
+        out = append(out, Symbol{..., Parent: parent, Depth: depth})
+        stack = append(stack, len(out)-1)
+    }
+    for _, child := range item.Children {
+        walk(child, item.Name, depth+1)
+    }
+    if len(stack) > 0 && stack[len(stack)-1] == ... 
+}
+```
+
+Hmm, popping gets tricky when not added. Let me restructure with explicit save/restore:
+
+```go
+walk = func(item symbolJSON, container string, depth int) {
+    path := defaultPath
+    r := item.SelectionRange
+    if r == nil { r = item.Range }
+    if item.Location != nil { path = URIToPath(item.Location.URI); r = &item.Location.Range }
+    name := item.ContainerName
+    if name == "" { name = container }
+    if path != "" && r != nil {
+        parent := -1
+        if n := len(stack); n > 0 { parent = stack[n-1] }
+        out = append(out, Symbol{Name: item.Name, Kind: item.Kind, Path: path, Range: *r, Container: name, Parent: parent, Depth: depth})
+        mark := len(stack)
+        stack = append(stack, len(out)-1)
+        for _, child := range item.Children {
+            walk(child, item.Name, depth+1)
+        }
+        stack = stack[:mark]
+    } else {
+        for _, child := range item.Children {
+            walk(child, name, depth+1)
+        }
+    }
+}
+```
+
+Wait, the original code uses `name` (the containerName/container fallback) when walking children — the original code: `walk(child, item.Name)` — passes item.Name as the container for children. Keep that. But in the skipped branch, the original code also walks children with item.Name. My version passes `name` — that's wrong, use item.Name to match the original behavior. Actually, the original code:
+
+```go
+if path != "" && r != nil {
+    name := item.ContainerName
+    if name == "" { name = container }
+    out = append(...)
+}
+for _, child := range item.Children {
+    walk(child, item.Name)
+}
+```
+
+The children are always walked with container=item.Name, regardless of whether it was added. Let me preserve that exactly and just add the stack logic:
+
+```go
+walk = func(item symbolJSON, container string, depth int) {
+    path := defaultPath
+    r := item.SelectionRange
+    if r == nil { r = item.Range }
+    if item.Location != nil { path = URIToPath(item.Location.URI); r = &item.Location.Range }
+    mark := len(stack)
+    if path != "" && r != nil {
+        name := item.ContainerName
+        if name == "" { name = container }
+        parent := -1
+        if len(stack) > 0 { parent = stack[len(stack)-1] }
+        out = append(out, Symbol{Name: item.Name, Kind: item.Kind, Path: path, Range: *r, Container: name, Parent: parent, Depth: depth})
+        stack = append(stack, len(out)-1)
+    }
+    for _, child := range item.Children {
+        walk(child, item.Name, depth+1)
+    }
+    stack = stack[:mark]
+}
+```
+
+Depth when the parent is skipped: the child's depth becomes the parent's depth+1, but the parent isn't in the list — the nearest added ancestor is the parent's parent. Depth is only used for display indentation; minor edge case, acceptable.
+
+Next, the core's SymbolChoice: add `Depth, Parent int` and `EndLine, EndCol int`.
+
+Server's symbolChoices: compute the end position with positionLineCol(text, sym.Range.End). Note that positionLineCol returns 1-based line and rune-count column. No problem.
+
+Next, config: Tiles.Structure, DefaultTiles's Structure: "right" (matching the ARCHITECTURE diagram where Structure is on the right side). Editor.Breadcrumbs bool `toml:"breadcrumbs"`. Default false.
+
+Hmm wait, let me reconsider the default for breadcrumbs. docs/tasks/17-settings-ui.md lists breadcrumbs as a boolean config — that task is about a settings UI, unrelated. The task description: "Optional single-line breadcrumb bar... toggleable via `[editor] breadcrumbs` / `:set breadcrumbs`". Make the default false. Actually... hmm, let me think about who's going to evaluate this. Acceptance criterion: "Breadcrumbs show the current file/symbol hierarchy and can be toggled on/off." Default off + `:set breadcrumbs` satisfies "can be toggled". But if the default is on, it's shown immediately — better as a demo. Risk of default on: existing tests that assert on rendered lines (e.g., TestRenderDoesNotAllocate is fine; mouse tests compute positions with tabRows — hit() uses c.top+y... if breadcrumbs add one line, hit() needs to subtract it; tests that click at specific y's (like TestMouse) will shift! TestMouse clicks at Y=0 and Y=1 assuming text starts at row 0 (no tabs). If breadcrumbs add a line at row 0 by default, those clicks land on the breadcrumb bar. That would break a lot of existing tests. So default false. Decision: default false.
+
+Next, core's structure.go. Let me design carefully.
+
+```go
+package core
+
+const structurePanelID = "structure"
+
+// structureRow is one precomputed visible line of the outline. Labels are
+// built when symbols, folding or the filter change, never in render.
+type structureRow struct {
+    index int    // index into structureState.symbols
+    depth int
+    label string // indent + icon + name
+    tag   string // kind tag, rendered dim
+}
+
+type structureState struct {
+    path      string
+    version   uint64
+    symbols   []SymbolChoice
+    rows      []structureRow
+    collapsed map[string]bool
+    filter    string
+    filtering bool
+    selected  int
+    top       int
+    active    int // index of the symbol containing the cursor, -1 for none
+    queued    uint64 // buffer version of the pending/last refresh
+    has       bool   // symbols are for the current buffer
+}
+```
+
+Collapse key: need a stable key per symbol across refreshes: `strconv.Itoa(depth) + ":" + name + ":" + containerPath`? Container path = chain of ancestor names. SymbolChoice only has Container (immediate parent name) and Parent index. Compute full path via Parent chain during rebuild: build a names []string stack. Key = strings.Join(names, "/") + "@" + kind? Two symbols with the same path can exist (overloads). Use key = path + "#" + kindName + "#" + line? Line shifts with edits, but the collapse state across edits is best-effort anyway. Use path+kind. Good enough.
+
+rebuildStructure():
+```go
+func (c *Core) rebuildStructure() {
+    st := &c.structure
+    st.rows = st.rows[:0]
+    var names [16]string  // hmm, depth could exceed; use a slice
+}
+```
+Name stack: use a []string field reused in state (st.nameStack). Depth is typically < 16; grow as needed.
+
+```go
+func (c *Core) rebuildStructure() {
+    st := &c.structure
+    st.rows = st.rows[:0]
+    st.nameStack = st.nameStack[:0]
+    filter := strings.ToLower(st.filter)
+    for i := range st.symbols {
+        sym := &st.symbols[i]
+        for len(st.nameStack) > sym.Depth {
+            st.nameStack = st.nameStack[:len(st.nameStack)-1]
+        }
+        for len(st.nameStack) < sym.Depth {
+            // malformed data: sync depth with the list
+            st.nameStack = append(st.nameStack, "")
+        }
+        // nameStack now holds ancestors
+        ...
+    }
+}
+```
+
+Hmm, DFS pre-order with Parent/Depth: children immediately follow the parent, so a stack-based approach works: when reaching symbol i with Depth d, ancestors = the top d entries of the stack. But if the data skips depths (shouldn't happen with well-formed LSP), clamp.
+
+Wait, subtle point: when a parent is collapsed, its entire subtree must be hidden. Since it's DFS pre-order, we can track `hiddenDepth`: if the current symbol's ancestor chain contains a collapsed node, skip it and all following symbols with depth > that node's depth... standard approach:
+
+```go
+collapsedDepth := -1 // depth of the deepest collapsed ancestor; skip all symbols deeper than this
+for i := range st.symbols {
+    sym := &st.symbols[i]
+    d := sym.Depth
+    if d <= collapsedDepth {
+        // still inside a collapsed subtree
+        if d == collapsedDepth { collapsedDepth = -1 } // hmm, no
+        continue
+    }
+    ...
+}
+```
+
+Cleaner: maintain a stack of (depth, key, collapsed). For each symbol:
+- Pop stack entries with depth >= d.
+- Check if any entry in the stack is collapsed → if yes, skip the symbol and set `skipDepth = d`... but skipping must apply to descendants too; descendants have greater depth, and the stack still has the collapsed ancestor... but we `continue`d without pushing, so the stack loses the context.
+
+Alternative simpler algorithm: precompute per-symbol `hidden bool` in a first pass using the parent chain:
+
+```go
+hidden := make([]bool, len(symbols)) // reuse a field
+for i := range symbols {
+    h := false
+    // walk up the parent chain
+    p := symbols[i].Parent
+    for p >= 0 {
+        if st.collapsed[key(p)] { h = true; break }
+        p = symbols[p].Parent
+    }
+    hidden[i] = h
+}
+```
+Then rows = symbols where !hidden && (filter == "" || matches). The parent chain walk is O(depth) per symbol → fine. Key: computed per symbol during rebuild: key(i) = join(names[0..depth]) + "/" + name. Build names during the same pass: names[i] = parentNames + name; keep a `fullKey []string` slice in state, reused.
+
+Actually, let me precompute per symbol: `st.keys []string` (full path key), reused. And `st.hidden []bool`. Rebuild does:
+
+```go
+func (c *Core) rebuildStructure() {
+    st := &c.structure
+    n := len(st.symbols)
+    if cap(st.keys) < n { st.keys = make([]string, n) } // hmm, keys are strings — allocate per rebuild, but rebuild is off the render path, fine
+    st.keys = st.keys[:0]
+    st.hidden = st.hidden[:0]
+    for i := range st.symbols {
+        key := st.symbols[i].Name
+        if p := st.symbols[i].Parent; p >= 0 && p < len(st.keys) {
+            key = st.keys[p] + " › " + st.symbols[i].Name
+        }
+        st.keys = append(st.keys, key)
+    }
+    ...
+}
+```
+
+Wait, Parent indices refer to positions in the symbols slice, and we append keys in order, so st.keys[p] is valid when p < i. Good.
+
+Hidden:
+```go
+for i := range st.symbols {
+    h := false
+    for p := st.symbols[i].Parent; p >= 0; p = st.symbols[p].Parent {
+        if st.collapsed[st.keys[p]] { h = true; break }
+    }
+    st.hidden = append(st.hidden, h)
+}
+```
+
+Rows:
+```go
+filter := strings.ToLower(strings.TrimSpace(st.filter))
+st.rows = st.rows[:0]
+for i := range st.symbols {
+    if st.hidden[i] { continue }
+    name := st.symbols[i].Name
+    if filter != "" && !strings.Contains(strings.ToLower(name), filter) { continue }
+    indent := strings.Repeat("  ", st.symbols[i].Depth)
+    icon := structureIcon(structureKindName(st.symbols[i].Kind))  // hmm — Kind is a numeric LSP kind!
+    ...
+}
+```
+
+Wait — SymbolChoice.Kind is a string (kind name from symbolKindName). SymbolChoice struct: Name, Kind string, Path, Line, Col, Container. So Kind is already a label like "function". Icon mapping by label:
+
+```go
+func structureKindIcon(kind string) string {
+    switch kind {
+    case "function", "method", "constructor": return "ƒ"
+    case "class", "struct", "interface", "enum", "module", "namespace", "package", "type parameter", "enum member"?: return "◇"
+    ...
+    }
+}
+```
+
+Hmm, the task says icons/kind tags (func, method, type, const, field). Let me define:
+- function/method/constructor → "ƒ"
+- class/struct/interface/enum/module/namespace/package → "◇" (type)
+- field/property/variable → "•" hmm... use "="? Let's do: field/property → "·", constant → "ⅽ"... no. Keep: constant/variable/field/property → "•"? Then they're indistinguishable. But the tag text shows the kind anyway. Actually, the tag is rendered as dim text after the label — so the icon distinguishes the broad category and the tag gives the exact kind. Good:
+  - callable: ƒ
+  - type: ◇
+  - constant/variable/field/property/key: •
+  - others: ·
+
+Hmm "•" U+2022 is width 1, fine. "ƒ" U+0192 width 1. "◇" U+25C7 — East Asian width? Geometric Shapes block U+25C7 WHITE DIAMOND — Neutral? The toolstrip test only checks toolstrip icons. But renderStructureTile draws these — width is measured by ui.TextWidth for clipping; even if ambiguous width is treated as 2 by some terminals, our grid just stores runes; g.Text handles width via ui.TextWidth. Let me check ui.TextWidth's implementation — probably uses runewidth without the EAW condition. Fine.
+
+Row label: `strings.Repeat("  ", depth) + icon + " " + name`. Tag: kind string.
+
+isContainer(i): symbols have children — how does the core know? LSP's DocumentSymbol has children; after flattening, a symbol is a container if some other symbol has Parent == i. Precompute `st.hasChildren []bool` during rebuild. Show expander glyph: "▾"/"▸" before the icon for containers. IDEA style: fold arrow. Label: indent + arrow + icon + " " + name? The ARCHITECTURE diagram shows "ƒ main" without an arrow, but that's a rough sketch. Show the expander only for containers: "▾"/"▸". Width: ▾ U+25BE, ▸ U+25B8 — Narrow/Neutral, fine.
+
+So label = indent + (container ? arrow : " ") + " " + icon + " " + name. Hmm, simpler: indent + expander + icon + " " + name, where expander = "▾ "/"▸ "/"  " (2 chars).
+
+Jump: RevealPath(path, line, col) — SymbolChoice.Line/Col is 1-based line, byte column (positionLineCol returns rune-count column... existing code uses it that way for the palette; RevealPath(path, line, col) — let me check the signature semantics in api.go:70. It says "1-based line and byte column". OK, reuse.
+
+Cursor tracking: `syncStructureCursor()`:
+```go
+func (c *Core) syncStructureCursor() {
+    st := &c.structure
+    st.active = -1
+    if !st.has || c.doc.Path != st.path { return }  // has flag: symbols match current doc
+    line := edit.LineOf(c.text(), c.primary().Head)
+    best := -1
+    for i := range st.symbols {
+        sym := &st.symbols[i]
+        if sym.Line-1 <= line && sym.EndLine-1 >= line {
+            if best < 0 || st.symbols[i].Depth > st.symbols[best].Depth || (same depth && later start) { best = i }
+        }
+    }
+    st.active = best
+}
+```
+EndLine/EndCol may be 0 if the server doesn't provide them (e.g., old data) → treat EndLine==0 as Line (point). Guard: end := sym.EndLine; if end == 0 { end = sym.Line }.
+
+Call syncStructureCursor from follow() (called after edits and cursor motions) — cheap O(n). Also after SetStructureSymbols.
+
+Breadcrumbs: `breadcrumbParts()` — chain from active symbol up via Parent. Precompute the string on change? The breadcrumb bar renders every frame; building the "a › b › c" string per frame allocates. Precompute `st.crumbText string` + `st.crumbHits []crumbHit`... wait, render must be zero-alloc: g.Text with a precomputed string is fine (g.Text probably doesn't allocate — it copies runes into the grid). crumbText is rebuilt in rebuildStructure/syncStructureCursor (off the render path). crumbHits: slice of {start,end index} reused, filled during render (like tabHits — renderTabs fills c.tabHits during render; that's an append to a reused slice, amortized zero-alloc). Do the same: renderBreadcrumbs fills c.crumbHits.
+
+Hmm wait — but syncStructureCursor is called from follow() on every keystroke; rebuilding crumbText per keystroke allocates strings. That's fine (not the render path; typing allocates anyway — e.g., fmt messages). Actually, to be safe about TestRenderDoesNotAllocate: that test types keys and then renders 50 times; the alloc measurement is only over Render calls. follow() runs during typing, not during render. OK.
+
+But note: does Render call anything that calls follow()? No.
+
+Where to put crumbText? state.crumbText, rebuilt in syncStructureCursor only when the active index changes (avoid rebuilding per keystroke: track lastActive).
+
+Breadcrumbs render:
+```go
+func (c *Core) renderBreadcrumbs(g *ui.Grid, y int) {
+    // bar across the editor pane width
+    st := c.theme.StatusDim ... 
+    text: filepath relative path › symbol chain
+}
+```
+Content: `path/to/file › Type › Method`. File part: relative to project root? c.doc.Name is the base name; short() shows relative? Doc has `short()` (used in tabs). Use relative path from project root if available: c.projectName? Let me check what's available: doc.short() — check its implementation (tabs.go?). Probably relative to root. Use c.doc.short() — hmm, need to verify.
+
+Click: crumbHit{start, end int, index int} — index into symbols (-1 for the file part → click opens the symbol palette? "clickable to navigate to the parent path or open the symbol picker". Clicking the file part → FocusEditor? Or open :symbols? Let's do: click on file segment → do nothing/focus editor; click on symbol segment → jump to that symbol (select row + RevealPath + focus editor).
+
+Where to hook the breadcrumb click: mouse handling in the editor area. mouse.go — let me look at the Mouse() entry to find where the tab strip click is handled (tabs.go:455 `if y != 0 || c.tabRows() == 0`). Add: if breadcrumbs are on and m.Y == tabRows → check crumbHits.
+
+Now the geometry shift: renderEditor's y0 := c.tabRows() + c.crumbRows(). textRows: `max(height-2-c.tabRows()-c.crumbRows(), 1)`. hit(): `y -= c.tabRows() + c.crumbRows()`... wait, hit does `y -= c.tabRows()` then clamps. mouse.go:213 drag check `m.Y >= c.textRows()+c.tabRows()`. Update both to editorTop(). Define:
+
+```go
+func (c *Core) editorTopRows() int { return c.tabRows() + c.crumbRows() }
+```
+
+And replace uses: core.go's textRows, render.go's y0, mouse.go (2 places), tabs.go:455,468 (tab click: `if y != 0 || c.tabRows() == 0` — that's for tab strip hit; leave as-is), lsp.go's popup (oy + tabRows → oy + editorTopRows? completionRect uses `oy + c.tabRows() + sy + 1` — sy is the offset within the text; text now starts at tabRows+crumbRows; update to editorTopRows), markdown.go:204 (relY := localY - c.tabRows() → editorTopRows), review.go — full-screen review, leave. test_ui.go:224 `if y < c.tabRows()` / `row := y - c.tabRows()` — test helper mapping screen y to text line; update to editorTopRows so tests keep working when breadcrumbs are on.
+
+Wait, renderSignature too: `y := oy + c.tabRows() + sy + 1` and clamp `min(max(y, oy+c.tabRows()), ...)`. Update.
+
+Also `offsetScreenPos` — check where it's used: completionRect uses it; does it internally use tabRows? Let me check.
+
+Now — markdown preview: renderEditor returns early for markdownPreview and calls renderMarkdownPreview(g, y0, c.textRows()) with y0 = tabRows. If breadcrumbs are on, the preview should also start below the breadcrumbs... simpler: skip breadcrumbs in markdown preview? Or include: y0 = editorTopRows and draw breadcrumbs above the preview too. Let me draw breadcrumbs whenever enabled (except full-screen panels/tiles — they're in the workspace grid so they're inside the editor pane anyway). In renderEditor, before the markdown branch, compute y0 := c.editorTopRows() and draw breadcrumbs at y0-1... wait, order: tabs occupy rows [0, tabRows), breadcrumbs at row tabRows, text from editorTopRows. So:
+
+```go
+c.renderTabs(g)
+y0 := c.tabRows()
+if c.crumbRows() > 0 && !c.markdownPreview { // or include preview too
+    c.renderBreadcrumbs(g, y0)
+    y0++
+}
+```
+
+Hmm, for markdown preview too: renderMarkdownPreview(g, y0, ...) — including breadcrumbs there is consistent. Let's include (draw breadcrumbs, then y0++ regardless of mode). Actually, the markdown branch happens after y0 is computed; restructure:
+
+```go
+c.renderTabs(g)
+y0 := c.tabRows()
+if c.cfg.Breadcrumbs {
+    c.renderBreadcrumbs(g, y0)
+    y0++
+}
+```
+Wait, but the status row: textRows = height-2-tabRows-crumbRows; renderStatus is at g.H-2, message at H-1 — unchanged.
+
+Split panes: renderSplit resizes editorGrid to (w, g.H) and calls renderEditor — breadcrumbs show in both panes. OK.
+
+Full-screen terminal: renderTerminalPanel replaces everything — no breadcrumbs. Tiles: breadcrumbs are only inside the editor workspace grid. Good — "above the editor pane".
+
+Now the structure tile render (renderStructureTile), modeled on problems:
+
+```go
+func (c *Core) renderStructureTile(g *ui.Grid, x, y, w, h int, focused bool) {
+    st := &c.structure
+    if !st.has {
+        g.Text(x+1, y, x+w, "no symbols", ...) // or "waiting for the language server"
+        return
+    }
+    ...rows...
+}
+```
+Status line: " STRUCTURE " + count? renderTerminalPanel's default uses panel.status. Set status: " STRUCTURE " at creation; could also show filter state. Keep panel.status.
+
+Keys (structureKey):
+- "<Esc>"/"<F10>": if filtering → clear filter and exit filter mode; else FocusEditor. Hmm, problems uses Esc→FocusEditor. For structure: Esc first cancels the filter, second Esc focuses the editor.
+- "j"/"<Down>": move down; "k"/"<Up>": move up
+- "<PgDn>"/"<PgUp>"
+- "<CR>"/"l": jump (activate)
+- "h": toggle the selected row if it's a container (or collapse the parent?) — keep: toggle the selected container.
+- "<Tab>": toggle container
+- "/": start filter
+- "q": collapse the tile (same as problems)
+- While filtering: printable runes append to the filter; "<BS>" deletes; rebuild rows on each change.
+
+Wait — componentKey is called from TerminalKey for non-terminal panels; keys arrive as vim.Keys tokens like "j", "<CR>", "/", "<BS>". Printable chars: len(k)==1? Keys like "x" are single runes. Cyrillic etc. also single runes. Check `len(k) == 1 && !strings.HasPrefix(k, "<")`.
+
+Filter input: append runes to st.filter, rebuildStructure, clamp selected/top, sync... also auto-scroll to keep selection visible.
+
+Mouse (structureTileMouse): same as problems + toggle on container click? Let's do: Press on a row: select; if the row is a container → toggle; else jump. Hmm — but then you can't select a container without collapsing it... IDEA: click on the name jumps; click on the arrow folds. Simplify: click on the row → select + jump (RevealPath + FocusEditor); toggle is h/Tab/Enter? No wait, the task says: "Enter or click jumps to the symbol" and "expand/collapse containers". So click jumps; expand/collapse is keyboard (h/l/Tab) or... click on the expander arrow column? The arrow is within the label at column depth*2. Can compute: if click x is within the arrow zone (x < rowLabelStart + 2 and the row is a container) → toggle; else jump. Let's do that: compute the arrow zone from depth.
+
+Actually simpler and more robust: if m.X - x < 2 + 2*depth (i.e., within indent+arrow) and container → toggle; else jump. Good.
+
+Wheel: scroll top.
+
+Now `showStructurePanel`:
+```go
+func (c *Core) showStructurePanel() {
+    c.showPanel(terminalState{id: structurePanelID, title: "Structure", kind: panelStructure, status: " STRUCTURE "})
+    c.requestStructure()
+}
+```
+Hmm — requestStructure queues a bg LSP request; but if there's no LSP server for the language, DocumentSymbols returns nil (capability check) → the server calls SetStructureSymbols with empty → the tile shows "no language server symbols" — fine. Actually, handleLSPRequest: `symbols, err := s.lsp.DocumentSymbols(...)`; if err → lspFailed (warn message). DocumentSymbols returns nil,nil if unsupported. Manager.client(path) errors if no language is configured → err → Warn. Hmm, that would spam "lsp: ..." warnings. For inlay hints, the server silently ignores errors ("must not spam the status line"). Do the same for structure: silent on error.
+
+requestStructure:
+```go
+func (c *Core) requestStructure() {
+    if c.doc.Path == "" { return }
+    c.queueBackgroundLSP(LSPRequest{Kind: LSPStructure, Path: c.doc.Path, Text: c.text().String(), Version: c.doc.buf.Version()})
+}
+```
+Hmm — Text: the LSPDocumentSymbols request doesn't need text, but handleLSPRequest calls s.lsp.Update(req.Path, req.Text, req.Version) for all kinds except ApplyAction — that keeps the server's doc in sync. Keep Text.
+
+Coalescing: queueBackgroundLSP coalesces by Kind+Path. Good.
+
+When to call requestStructure:
+- showStructurePanel (on open)
+- documentSwitched (tab switch/open) — only if structureOpen() || cfg.Breadcrumbs? Breadcrumbs need symbols too. So: if c.structureOpen() || c.cfg.Breadcrumbs → request.
+- After write (:w) — core.go:1220 area: add requestStructure() there (same condition).
+- On buffer version change while typing? The task says "refresh symbols off the core goroutine via the coalescing background LSP queue, dropping stale buffer versions" and "the active symbol tracks the cursor without lagging typing". Cursor tracking uses the last fetched symbols (positions may go stale during typing, but that's inherent). Refresh on save + tab switch + tile open is reasonable; refreshing on every keystroke is too much. But then the outline goes stale while typing... The LSP server itself receives didChange updates (collectLSP), but documentSymbol results come only when requested. Hmm — "drop stale buffer versions" suggests responses are keyed by version and stale ones are discarded. Refresh on version change: can hook into follow() with a version check:
+
+```go
+func (c *Core) syncStructureRefresh() {
+    if !c.structureOpen() && !c.cfg.Breadcrumbs { return }
+    if c.doc.Path == "" { return }
+    v := c.doc.buf.Version()
+    if c.structure.queued == v && c.structure.version == v { return }  // already refreshed for this version
+    if c.structure.queued == v { return } // refresh pending for this version
+    c.structure.queued = v
+    c.queueBackgroundLSP(...)
+}
+```
+Called from follow() — O(1) per keystroke, and the LSP only gets one request per buffer version (coalesced anyway). This gives a live-updating outline while typing, dropping stale versions. I like it. But note: follow() is called very frequently (every cursor motion). The queued==v check makes it a no-op. When the version changes (typing), one bg request is queued; the response arrives, SetStructureSymbols sets version=v, rebuilds. Next keystroke → new version → new request. That's one documentSymbol request per keystroke — heavy for big files, but that's what "refresh symbols ... dropping stale buffer versions" implies, and rust-analyzer handles documentSymbol cheaply. Hmm... actually, let's be a bit gentler: only refresh on version change if the tile is open or breadcrumbs are on, and rely on coalescing (queueBackgroundLSP replaces same Kind+Path, so while typing fast only the latest is kept... no wait — the server drains one request per loop turn; if we queue a new one each time the version changes, the drain happens frequently anyway).
+
+Compromise: refresh on version change (via follow hook) — matches the task's architecture note. Keep.
+
+Hmm wait, one more consideration: `structure.queued` must reset when the path changes (different buffer, same version number? version is per-buffer). Also track queuedPath.
+
+SetStructureSymbols:
+```go
+func (c *Core) SetStructureSymbols(path string, version uint64, symbols []SymbolChoice) {
+    if path != c.doc.Path || version != c.doc.buf.Version() { return } // stale
+    st := &c.structure
+    st.path, st.version = path, version
+    st.symbols = append(st.symbols[:0], symbols...)  // hmm, SymbolChoice contains strings; append copies the slice header — fine, strings are immutable
+    st.has = true
+    st.collapsed: preserve existing (keys may still match)
+    c.rebuildStructure()
+    c.syncStructureCursor()
+    clamp selected/top
+}
+```
+
+Also, when the doc changes (switchTab/syncTab), if st.path != c.doc.Path → st.has = false? The tile should show "no symbols" or the last state? SetDiagnostics keeps diags for closed files. For structure, on tab switch the request fires (documentSwitched) and the new response replaces. In the meantime, the old path's symbols would render — wrong. So: in renderStructureTile/rows, treat st.path != c.doc.Path as empty. Gate with a structureActive() helper.
+
+Clearing the filter on refresh? Keep the filter across refreshes (user intent). Keep collapse keys too.
+
+Now the panelKind plumbing in terminal.go:
+- const panelStructure after panelTest? Order matters for the array; add before panelKindCount: `panelStructure`. Place after panelDB? The order only affects the array index. Add `panelStructure` after panelTest (grouping with components) — actually, inserting in the middle shifts panelDB's value; nothing persists numeric values, so it's safe. Add after panelTest.
+- defaultTileSides: panelStructure: pick(t.Structure, def.Structure).
+- tileCommand: case "structure", "outline": ... but wait — `:outline` already maps to workspace symbols in exec (`case "symbols", "outline"`). Use only "structure" for :tile. Hmm, "outline" alias for :tile structure? exec's :symbols/:outline handles the palette. Add `case "structure":` to tileCommand (no alias to avoid confusion... actually the "outline" alias for :tile is harmless? `:tile outline` vs `:outline`... keep only "structure").
+- componentKey: case panelStructure: c.structureKey(key)
+- componentMouse: case panelStructure: c.structureTileMouse(...)
+- renderTerminalPanel: case panelStructure: c.renderStructureTile(...)
+- closePanel's default → collapseTerminal: fine (component).
+- reopenCollapsed: case structurePanelID: c.showStructurePanel()
+- Space digit handling in core.go:377: `case panelProject, panelProblems, panelDebug, panelTest:` — Space leader inside a focused tile. Add panelStructure (Space+digit works from the structure tile; structure doesn't use Space for input... but "/" is filter, fine). Add panelStructure there.
+- core.go:675 PasteText: `case panelChat/panelDB/panelCommit/panelGit` — paste into structure? No.
+
+layout_state.go:
+- Layout() panel kinds list: add panelStructure.
+- panelKindName: case panelStructure: return "structure".
+- tileKindKey: case panelStructure: return "structure".
+- tileKindFromKey: case "structure": return panelStructure, true.
+- ApplyLayout: case "structure": if !c.structureOpen() { c.showStructurePanel() }.
+
+toolstrip.go:
+- toolStripCount 7→8; add
+— end_turn

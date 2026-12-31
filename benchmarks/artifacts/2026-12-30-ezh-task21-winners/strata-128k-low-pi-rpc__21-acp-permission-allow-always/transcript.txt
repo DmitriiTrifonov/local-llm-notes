@@ -1,0 +1,973 @@
+connected to pi --mode rpc --no-session --offline --provider local --model qwen4-35b-a3b-128k --thinking low
+model: Qwen4 35B A3B 128K (local) (local/qwen4-35b-a3b-128k) · effort: low
+worktree: /Users/comanche_ak/.ezh/state/worktrees/bench-ezh-task21-winners/exp-ezh-task21-winners-strata-128k-low-pi-rpc__21-acp-permission-allow-always (branch exp/ezh-task21-winners/strata-128k-low-pi-rpc__21-acp-permission-allow-always)
+permissions: auto
+you: Read docs/tasks/21-acp-permission-allow-always.md and AGENTS.md. First write a concise checklist (5-15 lines: files to edit, exact change, tests) to .plan.md in the worktree root (do not commit .plan.md) and update it as you go. Implement task 21 inside this worktree following existing repo conventions, add focused tests, and run `go test ./...`. Remove .plan.md and commit your changes on this worktree branch when done (never commit or push to `main` or `master`).
+thinking: Let's start by first reading the task file and AGENTS.md.
+tool: read docs/tasks/21-acp-permission-allow-always.md [running]
+tool: bash git status && git branch --show-current && git log --oneline -5 [running]
+tool: read completed (4ms)
+tool: bash completed (32ms)
+thinking: Let's look into the related code: `internal/server/acp.go`, particularly `acpAgent.permission`, `pickPermission`, `askApprovalFor`, and the approval UI flow.
+tool: bash rg -n "pickPermission|askApprovalFor|IsChoicePermission|autoPermissionOption"... [running]
+tool: bash wc -l internal/server/acp.go internal/acp/*.go [running]
+tool: bash completed (5ms)
+tool: bash completed (32ms)
+tool: read internal/server/acp.go [running]
+tool: read internal/server/policy.go [running]
+tool: read completed (1ms)
+tool: read completed (1ms)
+thinking: Alright, let's take a look at the UI side: how the approval window is displayed in the core, `core.ApprovalInfo`, `resolveApproval`, and the permission options `a`/`s` mentioned in AGENTS.md ("`a`/`s` in the approval window" — switching permission mode). Let's check the approvals UI in the core and the `core.ApprovalMethodACPTool` constant, and see where the resolveApproval RPC comes in from the client.
+tool: bash rg -n "ApprovalInfo|resolveApproval|ResolveApproval|ApprovalMethodACPTool|app... [running]
+tool: bash rg -n "PermissionOption|allow_always|reject_always|allow_once|reject_once" in... [running]
+tool: bash completed (8ms)
+tool: bash completed (11ms)
+tool: read internal/core/approval.go [running]
+tool: read internal/acp/elicitation.go [running]
+tool: read completed (1ms)
+tool: read completed (1ms)
+thinking: Now I understand the structure. Let me check the following next:
+1. `pickPermission` and `autoPermissionOption` in `internal/server/acp.go` (around lines 1300–1340).
+2. How the approval window displays things, and how the `resolveApproval` RPC gets invoked (api.go).
+3. `acp.PermissionOption` in client.go.
+
+Plan:
+- Extend `approvalEntry` to hold "kind" information (allow_always option?). Task content: The approval popup shows all standard options that actually exist in `p.Options`. That is, if the request has `allow_always` and `reject_always`, then in addition to allow (y), deny (n), auto (a), and semi (s), it should also show allow-always (e.g., key `A`?) and reject-always (e.g., `R`?). The keys need to be fast and consistent: keep `y`/`n`, arrow keys + Enter, Esc to cancel.
+
+Design:
+- Add `HasAlways bool` (or more granularly: `AllowAlways`, `RejectAlways` bools) to `ApprovalInfo` so the core can display different footers and handle different keys.
+- Add `always bool` to the decision. The key could be `A` (uppercase) for allow-always, and `R` for reject-always? Hmm, but `a` is already bound to auto mode. Uppercase `A` might be free. Let me check the keymap: `a`/`A` is bound to auto; `s`/`S` to semi. So uppercase is taken. What keys to use for allow-always/reject-always? Probably `g` (allow always)… hmm.
+
+Let me think about the convention: keep `y`/`n` as allow/deny. For "always": `Y` (shift-y) could mean allow-always… but `Y` is currently bound to allow (the `"y", "Y"` case). Hmm, `Y` is already mapped to allow. Let me check the keymap more carefully — is `Y` bound in the approval window? Yes: `case "y", "Y", "н", "Н", "<CR>": c.decideApproval(true)`.
+
+Options: Use `E` for "allow always"? Not intuitive. Tab? Or maybe a better approach: when a request has an always option, add a second "row" per request? No — the decision is per-entry.
+
+A simpler approach in line with the task: "Extend the ACP approval flow (or add a dedicated selection/decision enum like AllowOnce, AllowAlways, RejectOnce, RejectAlways, or reuse choicePermission/approval UI) so that the approval popup shows all standard options that actually exist in p.Options".
+
+The simplest and most robust approach: give `ApprovalInfo` a field `Always []string` (or bools) indicating which always options exist; add the keys:
+- allow-always: `A` is taken… how about `E`? Hmm.
+
+Another idea: extend `decideApprovalMode(allow bool, permissions string)` to `decideApprovalChoice(decision)` and have the key mapping be:
+- `y` allow once, `n` reject once, `Esc` reject/cancel? Actually Esc is currently mapped to deny (decideApproval(false))… wait: `case "n", "N", "т", "Т", "<Esc>": c.decideApproval(false)` — Esc denies (responds with "no"), doesn't cancel. Hmm, but the task says "Esc to cancel". The existing modal treats Esc as deny → answered with allow=false → permission() responds with reject. That's the existing behavior; let's keep it.
+
+Keys for always: how about `A` → allow always? But `a`/`A` currently switches to auto mode. Changing `A` from auto to allow-always would change existing behavior… In fact, currently both `a` and `A` map to auto, and both `s` and `S` map to semi. The task says "keep keyboard navigation fast and consistent with the existing approval modal (y / a / n or arrow keys + Enter, Esc to cancel)". It doesn't prohibit new keys.
+
+Proposal:
+- allow-always: `A` only when the request supports it? This conflicts with the auto toggle. Hmm.
+
+Better idea: `E` for "allow always" (…not great). Or use Tab to cycle through options? That's more complex.
+
+Let me reconsider: the acceptance criteria focus on server behavior: when an ACP request includes allow_always, the user sees it and can select it; the server returns that optionId. UI keys are flexible.
+
+A clean approach: have the decision carry a mode string: "once", "always", "reject", "auto", "semi". Keys:
+- y / Enter: allow once
+- n / Esc: reject once
+- a: auto mode
+- s: semi mode
+- When always is available: allow-always on `A`? Conflicts.
+
+How about `G`/`g`? `g` isn't used in the approval modal. But `g` alone is… hmm, what does the modal currently consume? Everything except Ctrl-q d. So any key is free. Candidates:
+- allow-always: `E`? No.
+- allow-always on `!`? No.
+
+The simplest and most intuitive is: `Y` for allow always… but `Y` currently means allow. Actually, wait — let me recheck: `case "y", "Y", ...` both allow. I could change it so that when the selected request has allow_always, `Y` becomes allow-always, otherwise `Y` stays allow. Hmm, that's state-dependent and could be confusing but actually pretty nice: "Y = allow always" is a common convention (like shift for emphasis). Similarly `N` = reject always (when reject_always is available), otherwise `N` = deny.
+
+But state-dependent keys where lowercase/uppercase mean different things depending on request capabilities… The existing code already has state-dependent behavior: `a`/`s` do nothing for non-ACP requests (the modal stays open). So a similar conditional behavior is consistent.
+
+As an alternative, the footer could show something like: "y allow · Y allow always · n deny · N deny always · a auto · s semi · j/k select".
+
+Hmm wait, there might be a simpler design more in line with "show all standard options that actually exist": render each option as a row? That's the "choice" style. But that's a bigger UI change.
+
+Let me see how `resolveApproval` is wired through the api and proto, and check `approval_test.go` and the `acp_test.go` tests to understand the test hooks. Also, let me check how the journal records things and how the client sends the resolve (does the local client map the keys directly to core's approvalKey? Where does approvalKey get called from — probably core's Key handling).
+
+Let me look at more code: api.go (ResolveApproval method), proto, core's approval tests, acp_test.go.
+tool: bash rg -n "ResolveApproval|Approval" internal/server/api.go internal/proto/*.go |... [running]
+tool: read internal/server/acp.go [running]
+tool: read completed (5ms)
+tool: bash completed (18ms)
+thinking: Next, I'll check around lines 320-380 of `internal/server/api.go`, and how the core handles `approvalKey` (where it gets called), plus `approval_test.go`, and also `acp_test.go` to check the existing test patterns for permission requests. I'll also check the definition of `acp.PermissionOption` in client.go.
+tool: read internal/server/api.go [running]
+tool: read internal/core/approval_test.go [running]
+tool: read completed (1ms)
+tool: read completed (1ms)
+thinking: Next, I'll check acp_test.go and look into the existing permission tests (for example, TestACPPermission, etc.) to understand the test harness. Also, I'll check the PermissionOption struct in client.go. Furthermore, I'll also check how `askApprovalFor` gets called from tests (does the test inject an approval response via `s.resolveApproval`? Let me check acp_test.go).
+tool: bash rg -n "func Test|resolveApproval|askApprovalFor|approval" internal/server/acp... [running]
+tool: read internal/acp/client.go [running]
+tool: read completed (1ms)
+tool: bash completed (8ms)
+tool: read internal/server/acp_test.go [running]
+tool: read completed (1ms)
+thinking: Let's take a look at the rest of `TestACPPermissionAutoKeyFromApprovalWindow` and the helper process (the fake ACP server used in tests, `TestACPServerHelperProcess`). This is because the tests are sending permission requests that include options. I'll read lines 22-120 and lines 855-910 of acp_test.go.
+tool: read internal/server/acp_test.go [running]
+tool: read internal/server/acp_test.go [running]
+tool: read completed (1ms)
+tool: read completed (1ms)
+thinking: Let's check how the helper process handles `session/request_permission` — it's probably inside the `prompt` handler. Let me grep for `request_permission` in acp_test.go.
+tool: bash rg -n "request_permission" internal/server/acp_test.go internal/server/*.go i... [running]
+tool: bash completed (9ms)
+tool: read internal/server/acp_test.go [running]
+tool: read completed (1ms)
+thinking: I've got a good enough grasp of this now. The helper's fake agent is already sending `allow_always` in the "permission" prompt options. The existing test `TestACPPermissionModeSwitchAtRuntime` verifies that pressing `y` with `ask` mode picks "once" (allow_once).
+
+OK, design for task 21:
+
+**Server side (`internal/server/acp.go`, `policy.go`):**
+
+1. Extend `approvalEntry` to record whether the ACP request offers `allow_always` / `reject_always` options, so the UI can show the choices. But `askApprovalFor` is also shared with MCP policy requests (`guard`). Per the task: "Don't break existing MCP/tool approval callers that only need binary (allow, answered)". So add a new method `askApprovalWithOptions(ctx, agentName, method, detail, always bool...)`, or add a parameter struct.
+
+Approach: introduce an `approvalOptions` struct, or simply pass the `allowAlways, rejectAlways bool` flags. Let me think about what the core needs:
+
+`core.ApprovalInfo` needs a flag like `AllowsAlways bool` (or `Options []string` enumerating the available choices) so the footer can display the keys. And the decision: `TakeApprovalDecision` needs to convey the "always" choice. Currently it returns `(id, allow, permissions, ok)`. Add `always bool`? Or generalize to a decision enum.
+
+The task suggests: "Either add a dedicated choice/decision enum, e.g. AllowOnce, AllowAlways, RejectOnce, RejectAlways, or reuse choicePermission/approval UI".
+
+The minimum-risk approach that preserves the binary path:
+
+- Add `AllowAlways bool` and `RejectAlways bool` (or a single `HasAlways` field?) to `core.ApprovalInfo`. Actually the footer needs to know which keys to display: "Y allow always" only if allow_always is present, "N reject always" only if reject_always is present.
+
+- Key bindings in the approval modal: currently `y`/`Y`/Enter → allow; `n`/`N`/Esc → reject; `a`/`A` → auto; `s`/`S` → semi.
+
+Which keys for allow-always / reject-always? Candidates:
+- `E`? No mnemonic.
+- `Y` is currently allow — can't repurpose globally without breaking existing behavior... but wait: if the request has no allow_always option, `Y` should still be allow. Hmm, conditional binding: if the selected approval has allow_always, `Y` → allow always; otherwise `Y` → allow. This is a bit too clever; the user might be surprised.
+
+Another common convention: `A` for allow-always? But `A` currently maps to auto (same as `a`). Hmm.
+
+Let me think about what's cleanest and most consistent: the existing modal has "y allow · n deny · a auto · s semi · j/k select". Adding "always" choices: how about keys `Y` (shift+y) = allow always, `N` (shift+n) = deny always? But the current code maps `Y` → allow (decideApproval(true)). Repurposing `Y` only when allow_always is available is conditional behavior — but it aligns with "keep keyboard navigation fast and consistent".
+
+Hmm, but there's a subtlety: `a`/`s` switch the *mode* for future requests (setAgentPermissions). "Allow always" for a single request picks the `allow_always` option ID — the agent remembers it internally. These are different semantics, so distinct keys are justified.
+
+Another approach: Tab/Space to cycle? Overkill.
+
+Let me decide:
+- `Y` (and Cyrillic `Н`? no...) → allow always, only if the selected request offers allow_always. Otherwise fall back to plain allow (keep current behavior).
+- `N`? Hmm, wait — currently `n`, `N`, Esc all → reject. If reject_always is available, `N` → reject always? Or `R`?
+
+Hmm, actually maybe cleaner: dedicated uppercase-only keys that do nothing when the option isn't present:
+- `Y` → allow always (fallback: allow, preserving legacy behavior)
+- `N` → reject always (fallback: reject)
+
+But the current code lumps `y`,`Y` together. Making `Y` conditional is a slight behavior change: for requests without allow_always, `Y` still allows (fallback). For requests with allow_always, `Y` picks always. Is that surprising? The footer communicates it: display "Y always" in the footer when available.
+
+Wait — actually, let me reconsider. Maybe better to use keys that are unambiguous regardless of state:
+- allow-always: `E`? "E" for... hmm, no.
+- `G`? No.
+
+Hmm, what about `+`? Not a letter.
+
+Actually, let me look at how other tools do it: Zed uses `y`/`n`; Claude Code's approval modal: "y/n/a" etc. Cursor: ... In ezh's own ACP chat there are `y`/`n` answers to Claude diffs.
+
+I think the shift-key approach (`Y` = allow always, `N` = reject always... wait, but then `N`'s legacy fallback = reject) is acceptable but conditional. Alternatively, use keys not currently bound in the modal at all: the modal consumes all keys, so anything is free: e.g., `E` for "allow always"? `R`? `R` isn't mnemonic for reject... actually "R" could be "reject always"? Hmm, `n` = no.
+
+How about this: `A` = allow always? But `a`/`A` is currently auto. Changing `A` from auto → allow-always breaks existing tests? Let me check: approval_test.go uses lowercase `a` and `s`. Does any test use `A`? Let me grep. If no tests use uppercase `A`/`S`, I could repurpose `A` = allow always, but... that conflicts with the muscle memory of `a`/`A` both being auto. AGENTS.md says "`a`/`s` in the approval window" switch modes. Repurposing `A` is risky and undocumented.
+
+Decision: use `Y` for allow always and `N`... hmm wait, let me reconsider again. There's a subtle UX issue: in the approval modal, `y` is currently allow. If `Y` means "allow always" when available, a user typing `Y` expecting allow will get always. But that's precisely the requested feature ("Allow Always"), and it's shown in the footer.
+
+Actually — hold on. Let me reread the task: "Keep keyboard navigation fast and consistent with the existing approval modal (`y` / `a` / `n` or arrow keys + `Enter`, `Esc` to cancel)". This lists existing keys; new keys are up to me. The acceptance criteria don't specify keys, only that the user "can see and select" Allow Always and that the server returns the correct optionId.
+
+Going with this:
+- `Y` → allow always (when allow_always option exists; otherwise plain allow — legacy behavior preserved)
+- `N` → reject always? Hmm... but wait, should reject-always be selectable when reject_always exists? Acceptance criterion: "If `reject_always` is present, it's also selectable (or handled cleanly with the same decision enum)".
+
+Hmm wait. Actually let me reconsider `Y`/`N` vs always-available dedicated keys. Problem with fallback: for a request without allow_always, `Y` = allow. That's fine.
+
+But there's another consideration — the journal must record `allowed-always` / `rejected-always` distinctly. And `pickPermission(p.Options, want, always)` with always=true picks allow_always.
+
+OK, my plan:
+
+**core (`internal/core/approval.go`):**
+1. Add fields to `ApprovalInfo`: `AllowAlways bool`, `RejectAlways bool` — indicates which always options are available.
+2. `approvalDecision` gets `always bool`.
+3. `TakeApprovalDecision` returns `(id string, allow bool, always bool, permissions string, ok bool)`? That changes the signature — callers: api.go (server), tests. Or return a struct. Let me see how many callers: api.go:343, 355. And approval_test.go. Fine to change the signature, but maybe cleaner to return a small struct `ApprovalDecision{ID, Allow, Always, Permissions}`. Hmm, keep it simple: add the `always` return value.
+
+Actually, wait — maybe better to model it as a decision enum per the task's suggestion: `AllowOnce, AllowAlways, RejectOnce, RejectAlways`. But the existing decision is (allow bool, permissions string) where permissions="" for plain. Minimal change: add `always bool`.
+
+4. Key handling:
+   - `y`/Enter → decideApproval(true) → allow=false? no: allow=true, always=false.
+   - `Y` → if the selected ACP request has AllowAlways → decision allow=true, always=true; else → allow=true, always=false (legacy).
+   - `n`/Esc → reject.
+   - `N` → if RejectAlways → reject with always=true; else reject.
+   - `a`/`s` unchanged (mode switching).
+
+   Wait, but currently `"y", "Y"` are in the same case and `"n", "N", "<Esc>"` are in the same case. Split them: `Y` on its own, `N` on its own.
+
+5. Footer: when the selected approval has AllowAlways/RejectAlways, display something like `Y allow-always` / `N deny-always`. The footer is a constant string; rendering must remain allocation-free (precomputed?). renderApprovals picks between two footer constants based on the selected item's Method. Can extend: precompute footer strings? The footer depends on the selected entry's flags. To keep it allocation-free, have a set of precomputed constants: e.g.
+
+```go
+const (
+    approvalFooter    = " y allow · n deny · j/k select · Ctrl-q d detach"
+    approvalFooterACP = " y allow · n deny · a auto · s semi · j/k select · Ctrl-q d detach"
+)
+```
+
+Add:
+```go
+approvalFooterACPAlways    = " y allow · Y always · n deny · a auto · s semi · j/k select · Ctrl-q d detach"
+approvalFooterACPAlwaysDeny = ...
+```
+
+This is a combinatorial explosion (allow-always × reject-always). Alternative: build the footer with strings.Builder in SetApprovals (off the render path — SetApprovals is called from syncApprovals via s.run, i.e., on the core goroutine but not the render path; building strings there is fine, same as `c.approval.lines`). Yes! `SetApprovals` already builds `lines` with string concatenation. So precompute `c.approval.footer` in SetApprovals based on the list contents... but the footer depends on the *selected* item. When selection moves (j/k), the footer would need recomputation — that's in the key handler, also on the core goroutine, not the render path. Recomputing the footer on selection change via strings.Builder is fine (keypress isn't per-frame).
+
+Simpler: store per-item footer? Or just compute the footer in `renderApprovals`? No — render must be allocation-free... actually strings.Builder allocates. TestRenderDoesNotAllocate guards the render path. renderApprovals currently uses precomputed constants. Keep it that way: precompute the footer in SetApprovals (for the initially selected item) and recompute in approvalKey when selection moves. Or even simpler: precompute a footer for each list item in parallel with lines (`c.approval.footers []string`)? The width calculation uses the footer length. Hmm, but each item can have a different footer; when the selection changes, pick footers[selected]. That avoids recomputation. Memory is trivial.
+
+Actually, the simplest and most robust: keep a single `footer` string recomputed by a helper `c.rebuildApprovalFooter()` called from SetApprovals and from the j/k handlers. Let me implement:
+
+```go
+func (c *Core) approvalFooterFor(a ApprovalInfo) string
+```
+Build with strings.Builder:
+- Base: " y allow · n deny"
+- If a.Method == ACP: " · a auto · s semi"
+- If a.AllowAlways: " · Y always"
+- If a.RejectAlways: " · N deny always"?
+
+Hmm wait, but currently the footer is picked between two constants by Method. If we precompute per item, we can handle it all uniformly. But careful: `renderApprovals` uses the `footer` variable for width; fine.
+
+Hmm, but hold on — do I really want `Y`/`N`? Let me reconsider once more... The approval modal's help/footer. Also `internal/core/help.go` might mention approvals. Let me grep for approvalFooter usages and help text.
+
+Also, the task says "the approval popup shows every standard option actually present in p.Options". With flags AllowAlways/RejectAlways and Y/N keys + footer, the popup "shows" them via the footer. Good enough, and consistent with the existing y/a/n design.
+
+**Server (`internal/server/policy.go`):**
+- `approvalEntry` gets `allowAlways, rejectAlways bool`? And a decision channel: currently `chan bool`. Need to convey (allow, always). Change `result` to `chan approvalAnswer{allow, always bool}`, or keep bool and add a second field. Let me define:
+
+```go
+type approvalAnswer struct {
+    allow  bool
+    always bool
+}
+```
+And `result chan approvalAnswer`.
+
+- `askApprovalFor(ctx, agentName, method, detail)` keeps its signature for MCP callers (binary). Add a variant `askApprovalChoices(ctx, agentName, method, detail string, allowAlways, rejectAlways bool) (allow, always, answered bool)`. Or unify: have `askApprovalFor` call the new one with false/false and return only allow.
+
+- `resolveApproval(id string, allow, always bool, permissions string)` — update callers (api.go).
+
+- `pendingApprovals` → `core.ApprovalInfo{..., AllowAlways: e.allowAlways, RejectAlways: e.rejectAlways}`.
+
+**Server (`internal/server/acp.go`):**
+- In `permission()`: compute flags from p.Options: does an option with kind allow_always exist? reject_always? Call the new ask variant with the flags. Then:
+  ```go
+  want := "reject"; if allow { want = "allow" }
+  result := "rejected"; if allow { result = "allowed" }
+  if always { result += "-always" }
+  option := pickPermission(p.Options, want, always)
+  ```
+  Journal result: `allowed`, `allowed-always`, `rejected`, `rejected-always`.
+
+Wait — pickPermission(options, "allow", true) prefers allow_always; with preferAlways=false it picks whichever comes first among allow_once/allow_always... For reject with always=true, pickPermission(options, "reject", true) looks for kind "reject_always" first — good.
+
+Edge case: user presses Y (allow always) but the request has no allow_always (shouldn't happen since the core only offers Y when the flag is set, but defensively): pickPermission falls back to allow_once. Good.
+
+Also `cancelApprovals` sends `false` — update to `approvalAnswer{}`.
+
+**proto/client:** Is there a wire type for resolving approvals? The key path goes through `proto.MethodInputKey` → core → TakeApprovalDecision → s.resolveApproval directly on the server. No wire change needed.
+
+**Docs:** AGENTS.md mentions approval keys? Check the ACP section of docs/ARCHITECTURE.md for any mention of `a`/`s`. The task says "If approval modal keybindings change, update docs/ARCHITECTURE.md / agent docs". Add a mention of Y/N. Let me check ARCHITECTURE.md.
+
+**Tests:**
+1. `internal/core/approval_test.go`: add TestApprovalAlwaysKeys — an ApprovalInfo with AllowAlways/RejectAlways; `Y` → decision allow=true always=true; `N` → allow=false always=true; plain request: `Y` → allow=true always=false (fallback). Also verify footer? Maybe check that Approvals() returns the flags.
+2. `internal/server/acp_test.go`:
+   - Test that selecting allow always returns the `always` optionId and the journal records `allowed-always`. Existing helper agent prompt "permission" includes an allow_always option ("always"). Drive via key "Y" through the CLI → outcome.OptionID == "always". Journal check: how do tests read the journal? Let me check the journal API — `s.journal.Append(agent.Entry{...})`. Is there a way to read entries? Grep for journal usage in tests.
+   - Cancel test: Esc → outcome cancelled. Wait, currently Esc → decideApproval(false) → allow=false → answered → picks reject option → outcome "selected" with reject option, journal "rejected". Hmm, the task says "unit/server tests cover ... cancel (`Esc`)". Existing behavior: Esc = deny (not cancel). Hmm wait, rereading: `case "n", "N", "т", "Т", "<Esc>": c.decideApproval(false)`. So Esc answers "no" → reject outcome. The task's acceptance criterion mentions testing cancel (Esc) — maybe meaning the modal's Esc behavior remains deny/reject. Hmm, but "cancel" might mean outcome "cancelled" via ctx cancellation (agent exits → cancelApprovals). There's already such a path. Test Esc → rejected outcome (existing semantics) and also test agent-exit cancellation? Keep focused: test that Esc produces a rejected outcome with the reject optionId.
+
+   Actually wait — for reject_always: the helper's "permission" options don't include reject_always. I could extend the helper to send reject_always when the prompt text contains something (e.g., "always" vs ...). The helper sends id 500 for text containing "permission". Could add: if the text contains "rejectalways" or a specific command... but the helper's prompt handling: let me see how prompts are parsed (text extraction). Simpler: add another branch: `if strings.Contains(text, "deny-always")`... but the test types the prompt via keys; the word "permission" triggers the standard branch. Could make the standard branch conditional on the environment variable `EZH_TEST_ACP_ALWAYS_OPTIONS`... hmm, env vars are read when the helper process starts — the helper is launched via startACPAgent with os.Args[0] and -test.run; the environment is inherited from the test process. But multiple tests share the helper behavior; t.Setenv affects the process environment for the test and its children. TestACPAutoPermissionSkipsApprovalWindow etc. use "permission" text. Adding reject_always to the standard options list wouldn't break them (semi/auto tests don't care; TestACPPermissionUsesApprovalWindow presses y → allow_once "allow" — wait, that test types "permission" and presses y → picks allow_once optionId "allow" → then expects "tool: c1 completed". Adding reject_always doesn't change that.
+
+   Hmm, but note: adding `reject_always` to the standard helper options changes the modal's footer (N deny always) — no test checks the footer text. OK.
+
+   But wait — do I want to change the helper's shared options? TestACPPermissionModeSwitchAtRuntime constructs `req` manually with only allow_once/allow_always/reject_once and calls a.permission directly. Fine.
+
+   Let me add a new env-var-gated option set? Actually simpler: extend the standard "permission" branch's options to include `{"optionId": "reject-always", "name": "Reject always", "kind": "reject_always"}`. Hmm — but that changes the options for all existing tests that use the "permission" prompt. Any test that asserts on optionId? TestACPPermissionUsesApprovalWindow presses "y" → picks the first allow_once → "allow". OK. TestACPSemiPermissionAsksForEdits: reads are auto-approved; edits ask; presses y → "allow". OK. TestACPPermissionAutoKeyFromApprovalWindow uses a manual req. OK.
+
+   Alternatively, gate with an env var to keep existing fixtures stable: `if os.Getenv("EZH_TEST_ACP_REJECT_ALWAYS") != ""` add the option. Hmm. Extending unconditionally is simpler and covers both flags in one fixture. But then the Y/N keys are both available in the modal for the "permission" prompt. New test: prompt "permission", press "Y" → expect outcome "selected" optionID "always" and journal "allowed-always". How to observe the outcome? Via transcript: after permission, does the agent log anything? In permission(), on success it just returns; the helper then sends tool_call_update completed → "tool: c1 completed". To verify which optionId was picked... the outcome isn't directly visible. Options:
+   - Check journal entries: need a journal read API. Let me check the journal package (internal/agent?). Grep for "journal" type.
+   
+   Let me check how the journal is stored/read.
+
+3. Also unit test `pickPermission` for reject-always? There's TestACPPermissionModeOptions; can extend with a direct call to `a.permission(req)` with a manual req + key "Y".
+
+Let me check the journal API and how tests can read entries.
+tool: bash rg -n "journal" internal/server/session.go | head; rg -rn "type Journal|func.... [running]
+tool: bash rg -n "ApprovalMethodACPTool|approvalFooter|a auto|s semi" internal/core/help... [running]
+tool: bash completed (20ms)
+tool: bash completed (21ms)
+thinking: The grep output for journal.go looks like it's garbled (did `rg -rn` replace "journal"? Weird — looks like the `-r` flag replaced the match with "n". I used `rg -rn` by mistake, and `-r` means replace. Anyway: the journal has `Append(e Entry)` and `Read(agent string) (string, error)`. Good — tests can read the journal file via `s.journal.Read(agentID)`.
+
+Let me quickly check journal.go, and also look at the context around line 184 of ARCHITECTURE.md (the ACP permissions section) to figure out where to update the docs. Also, I'll check `docs/tasks/README.md` for the tracker format.
+tool: read internal/agent/journal.go [running]
+tool: bash rg -n "21|task" docs/tasks/README.md | head -20 [running]
+tool: read completed (1ms)
+tool: bash completed (6ms)
+thinking: Next, let's check where `approvalKey` is being called from within the core (the key dispatch), and check the context around line 184 of ARCHITECTURE.md. Also, let's check the usage of `TakeApprovalDecision` in other places (only api.go). Furthermore, let's also check whether `Y`/`N` collide with other bindings in the approval modal — the modal consumes all keys, so it's fine.
+
+Also, let's check `internal/core/help.go` regarding the approval help text.
+tool: bash rg -n "approvalKey|approval.active" internal/core/*.go | grep -v _test | head... [running]
+tool: bash sed -n 178,190p docs/ARCHITECTURE.md [running]
+tool: bash completed (4ms)
+tool: bash completed (13ms)
+thinking: Let's take a look around lines 295-315 of internal/core/help.go.
+tool: read internal/core/help.go [running]
+tool: read completed
+thinking: Now I've got the overall picture. Let me write the plan in `.plan.md`, then implement it.
+
+Design decisions:
+
+**Core (`internal/core/approval.go`):**
+- `ApprovalInfo`: add `AllowAlways bool`, `RejectAlways bool`.
+- `approvalDecision`: add `always bool`.
+- `TakeApprovalDecision() (id string, allow, always bool, permissions string, ok bool)` — hmm, ordering. Current: `(id string, allow bool, permissions string, ok bool)`. New: `(id string, allow, always bool, permissions string, ok bool)`. Update the callers in api.go (2 places) and approval_test.go.
+- Keys: split `Y` out of the `y` case, and `N` out of the `n` case:
+  - `Y` (also `Н`? no — the Cyrillic uppercase for y is... existing code maps `н`/`Н` to n/N. For Y there's no existing Cyrillic mapping; skip it) → if the selected ACP entry has AllowAlways → allow with always=true; otherwise fall back to plain allow (preserving the traditional `Y` = allow).
+  - `N` → if RejectAlways → reject with always=true; otherwise plain reject.
+  - Wait, note: currently `"n", "N", "т", "Т", "<Esc>"` → decideApproval(false). If I move `N` to its own case, plain `N` on a request without reject_always → falls back to plain reject. Same behavior. Good.
+- Footer: currently two constants selected by Method. Need to add Y/N hints depending on the flags of the selected entry. To keep rendering allocation-free, precompute the footer per item? Or a single footer recomputed on SetApprovals and on selection change.
+
+Let me restructure: keep `approvalFooter`/`approvalFooterACP` as the base; in `SetApprovals` compute `c.approval.footer` for the selected item... but selection changes with j/k. Add a method `c.refreshApprovalFooter()` that builds the footer for the currently selected entry using strings.Builder, and call it from `SetApprovals` and from the j/k cases in `approvalKey`. Rendering uses `c.approval.footer` (fallback is the base constant). This keeps the render path allocation-free.
+
+Footer text:
+- Base (non-ACP): ` y allow · n deny · j/k select · Ctrl-q d detach`
+- ACP: ` y allow · n deny · a auto · s semi · j/k select · Ctrl-q d detach`
+- Add ` · Y always` when AllowAlways, ` · N deny always`? Hmm, wording. Maybe `Y allow-always` and `N reject-always`? Let me think about the width. The footer is already long; the modal width adapts (width = max(footer width+2, ...), capped by the grid). Fine.
+
+Let me pick the labels: `Y allow always`, `N reject always`? Or shorter: `Y always`, `N always-reject`? Let's go with:
+- AllowAlways: ` · Y allow-always`
+- RejectAlways: ` · N reject-always`
+
+Hmm, but the base already says "y allow · n deny". So the footer becomes: ` y allow · Y allow-always · n deny · N reject-always · a auto · s semi · j/k select · Ctrl-q d detach`. Long (~90 chars) but the modal centers and caps width at g.W-2; on narrow screens it gets clipped (g.Text clips at x+width). Acceptable.
+
+Wait, actually — should Y/N only be shown when the flags are set? Yes, they're built conditionally.
+
+**Key conflict check:** `Y`/`N` are currently bound to allow/deny in the modal — repurposing them conditionally is the plan. Any tests relying on `Y`/`N`? Let me grep for `"Y"`/`"N"` in tests. Also the client's Cmd-c mapping etc. is irrelevant (the modal consumes keys first).
+
+**Server (`internal/server/policy.go`):**
+- `approvalEntry.result chan bool` → keep it as bool and add a separate channel? No — change to `chan approvalAnswer{allow, always bool}`.
+- Add fields `allowAlways, rejectAlways bool` to `approvalEntry`.
+- `askApprovalFor(ctx, agentName, method, detail) (allow, answered bool)` — keep as a wrapper: `allow, _, answered := s.askApprovalDecision(...)`.
+- New: `askApprovalDecision(ctx, agentName, method, detail string, allowAlways, rejectAlways bool) (allow, always, answered bool)`.
+- `resolveApproval(id string, allow, always bool, permissions string)`.
+- `pendingApprovals`: set the AllowAlways/RejectAlways flags.
+- `cancelApprovals`: send `approvalAnswer{}` (allow=false).
+
+Hmm wait, one more consideration: `resolveApproval` currently does: `if allow && permissions != "" && method == ACP → setAgentPermissions`. Keep that.
+
+**Server (`internal/server/acp.go`):**
+- Inside `permission()`:
+  ```go
+  allowAlways, rejectAlways := false, false
+  for _, o := range p.Options {
+      switch o.Kind {
+      case "allow_always": allowAlways = true
+      case "reject_always": rejectAlways = true
+      }
+  }
+  allow, always, answered := a.s.askApprovalDecision(a.s.ctx, a.id, core.ApprovalMethodACPTool, title, allowAlways, rejectAlways)
+  ...
+  want := "reject"; result := "rejected"
+  if allow { want = "allow"; result = "allowed" }
+  if always { result += "-always" }
+  option := pickPermission(p.Options, want, always)
+  ```
+  Journal: result is `allowed`/`allowed-always`/`rejected`/`rejected-always`.
+
+  Edge case: user picks Y (allow-always) but there's no allow_always option (can't happen via the UI since the flag gates the key; but `Y` falls back to plain allow in the core when the flag is false). pickPermission(options, "allow", true) falls back to allow_once anyway. Good.
+
+  Also: should the `always` decision apply when the user pressed `a`/`s` (mode switch)? Those pass permissions != "" and allow=true, always=false → picks allow_once... wait, the current behavior for `a`: pickPermission(p.Options, "allow", false) → first allow_once/allow_always in agent order. Hmm, existing test TestACPPermissionAutoKeyFromApprovalWindow: req options are once/always/no; press `a` → expects out.OptionID == "once". With preferAlways=false, pickPermission scans in order: "once" (allow_once) comes first → "once". OK, unchanged.
+
+  Hmm wait, but should `a` (auto mode switch) prefer allow_always? Existing behavior picks once; keep it.
+
+**api.go:** Update the two `TakeApprovalDecision` call sites and the `resolveApproval` call.
+
+**Tests:**
+
+1. `internal/core/approval_test.go` — add `TestApprovalAlwaysKeys`:
+   - Entry with AllowAlways+RejectAlways: `Y` → (allow=true, always=true); reset; `N` → (allow=false, always=true); `y` → always=false; `n` → always=false.
+   - Entry without flags: `Y` → allow=true, always=false (fallback).
+   - Non-ACP with flags? The flags are only set by the server for ACP; the core doesn't need to gate on Method for Y/N (Y/N are just allow/reject variants). But the footer only shows for ACP? Hmm — the server only sets the flags for ACP requests. The core's decideApprovalMode gates permissions on Method; Y/N don't carry permissions, so no gating needed. Keep it simple: Y/N work on any entry (they just set the always bit; the server ignores it for non-ACP).
+
+2. `internal/server/acp_test.go`:
+   - Extend the helper's "permission" options with `reject_always`? Let me decide: yes, add `{"optionId": "reject-always", "name": "Reject always", "kind": "reject_always"}` to the standard permission branch. Check existing tests aren't broken:
+     - TestACPPermissionUsesApprovalWindow: press y → allow_once "allow" → completed. No problem.
+     - TestACPSemiPermissionAsksForEdits: y → "allow". No problem.
+     - Others don't touch this.
+     - IsChoicePermission: options allow_once, allow_always, reject_once, reject_always — one of each kind → not a choice. Good.
+   - New test `TestACPPermissionAllowAlwaysKey`: start the agent, prompt "permission", wait for approvals, verify `pendingApprovals()[0].AllowAlways` is true (and RejectAlways too), press `Y` → expect the transcript's "tool: c1 completed" and the journal to contain `allowed-always`. Read the journal via `s.journal.Read(info.ID)` — contains "[allowed-always]".
+   
+   Wait — how do I verify that the returned optionId was "always"? The outcome goes back to the ACP client (helper). The helper ignores it. The journal's result records it. That's enough, plus a direct unit-style test that calls `a.permission(req)` in a goroutine and presses `Y` via the CLI, checking `out.OptionID == "always"` — like TestACPPermissionModeSwitchAtRuntime does. This directly verifies the optionId. Do both in one test:
+     - Direct call with a manual req (options once/always/no/reject-always), press `Y` → out.OptionID == "always", journal "allowed-always".
+     - Also `N` → hmm, one permission request per goroutine; do a second request, press `N` → out.OptionID == "reject-always", journal "rejected-always".
+     - Esc → out.OptionID == "no" (reject_once), journal "rejected"? Wait — Esc → decideApproval(false) → allow=false, always=false → pick reject_once → "no". Journal "rejected".
+   
+   But note: pressing keys via the CLI requires the approval modal to be active; the modal is driven by `c.Approvals()` being non-empty (api.go input handler: `if len(c.Approvals()) > 0 { c.Key(in.Key); TakeApprovalDecision... }`). Good — same as existing tests.
+
+   Journal check: `s.journal.Read(info.ID)` returns formatted text containing `[allowed-always]`.
+
+   Also verify that `auto`/`semi` still work — covered by existing tests (they run in ./...).
+
+   - Also a fallback test: a request with only allow_once/reject_once keeps the binary prompt: press `Y` → OptionID "once" (allow_once), journal "allowed" (not "allowed-always")? Wait — if the flags are false, the core's `Y` falls back to plain allow (always=false) → journal "allowed". And pickPermission(options,"allow",false) → "once". This covers "requests containing only allow_once/reject_once keep the compact binary prompt" + the journal's distinguished recording. Can fold into the same test with a second req that lacks the always options.
+
+3. Update `TestApprovalAutoKeys`? It uses the old 4-value TakeApprovalDecision signature → must update to 5 values.
+
+**Docs:**
+- `docs/ARCHITECTURE.md` line 184 (the ACP permissions paragraph): mention `Y`/`N` for allow-always/reject-always when the agent offers them. Also the detach paragraph around line 186 mentions the approval window keys — update that too? It says "у ACP-запроса `a`/`s` разрешают и переключают режим". Add Y/N there too, or just in one place. Let me update the main paragraph (184).
+- `internal/core/help.go`: add a sentence about Y/N.
+- AGENTS.md: the Agents II section mentions the approval window's `a`/`s` keys: "switchable at runtime with `:agent permissions`, `a`/`s` in the approval window". Add Y/N? AGENTS.md is the project instructions; the task says to update ARCHITECTURE.md/agent docs if keybindings change. Add a short mention in AGENTS.md too.
+- Task file: update Status → done, check the checkboxes, Progress Log. And the table row in docs/tasks/README.md → `[x]`, status `done`.
+
+Let me check how completed tasks are marked in README.md (look at rows for done tasks).
+
+Also check `internal/core/core.go:311` — Key dispatch to approvalKey. No problem.
+
+One more thing: `resolveApproval`'s signature change — check all callers: only api.go:368? Let me grep. Also `cancelApprovals` sends to `e.result` — update the type.
+
+Also `waitingCount` — no change.
+
+Let me also check the client-side rendering of approvals — the client draws frames from the core; no per-approval wire changes. Good.
+
+Now, about `approvalAnswer` — actually simpler: keep `result chan bool` and add a second field to the entry? No, the answer needs both bits. Use a struct.
+
+Wait, also check the `guard` path: `askApproval` → `askApprovalFor` wrapper → allow, answered. No problem.
+
+Let me also re-check the j/k handlers in `approvalKey` — they modify selected; add a footer refresh there. And `decideApprovalMode` removes the selected row — the footer should also be refreshed after removal (the new selected item may have different flags). Call `c.refreshApprovalFooter()` there too. Actually simpler: call it at the end of `decideApprovalMode` and in the j/k cases and in SetApprovals.
+
+Hmm, also the initial state: `c.approval.footer` is empty → renderApprovals falls back to... let me make renderApprovals use `c.approval.footer` if non-empty, otherwise compute from the constants. SetApprovals always sets it (even for an empty list → empty string; the modal is inactive anyway).
+
+Edge case: `SetApprovals` is called with a new list; selected is clamped; then the footer is refreshed for the selected item.
+
+Now let me write the footer builder:
+
+```go
+func (c *Core) refreshApprovalFooter() {
+	c.approval.footer = ""
+	if len(c.approval.list) == 0 {
+		return
+	}
+	a := c.approval.list[c.approval.selected]
+	var b strings.Builder
+	b.WriteString(" y allow")
+	if a.AllowAlways {
+		b.WriteString(" · Y allow-always")
+	}
+	b.WriteString(" · n deny")
+	if a.RejectAlways {
+		b.WriteString(" · N reject-always")
+	}
+	if a.Method == ApprovalMethodACPTool {
+		b.WriteString(" · a auto · s semi")
+	}
+	b.WriteString(" · j/k select · Ctrl-q d detach")
+	c.approval.footer = b.String()
+}
+```
+
+Hmm wait, the ordering of the existing ACP footer: ` y allow · n deny · a auto · s semi · j/k select · Ctrl-q d detach`. My builder: y allow [· Y allow-always] · n deny [· N reject-always] · a auto · s semi · j/k select · Ctrl-q d detach. For a plain ACP entry → exactly the existing string.
+
+renderApprovals: replace the footer selection logic with `footer := c.approval.footer; if footer == "" { footer = approvalFooter }`. Keep the constants? The two constants become unused — remove them or keep them as a fallback. Keep `approvalFooter` as the fallback and drop `approvalFooterACP`... actually, to minimize the change: keep both constants and use the precomputed footer if non-empty. Unused constants are fine in Go (unlike unused variables). But for cleanliness: remove approvalFooterACP since the builder covers it. Hmm, wait — are these constants referenced in tests? Let me grep.
+
+Key mapping with Cyrillic: existing maps include Russian layout equivalents (н/Н for n/N, ф/Ф for a/A, ы/Ы for s/S, о/О, л/Л, т/Т, й? for y...). For `y` there's `н`? No wait: `case "y", "Y", "н", "Н", "<CR>"` — hmm, that maps н (Russian т is for n...). Actually, Russian layout: y→н, n→т. The code maps `н`,`Н` to allow (y) — correct (н is the y key in the Russian layout). And `т`,`Т` to deny (n). OK, so for `Y` alone: just `"Y"`. For `N` alone: just `"N"` (Т/т stay with n/Esc).
+
+Wait, note: currently `"n", "N", "т", "Т", "<Esc>"` → deny. New: `"n", "т", "<Esc>"` → deny (always=false); `"N"` → if RejectAlways then deny-always, otherwise deny. And `"y", "н", "<CR>"` → allow; `"Y"` → if AllowAlways then allow-always, otherwise allow.
+
+decideApprovalMode(allow, permissions) currently sets the decision. Extend: decideApprovalMode(allow bool, permissions string) → keep; add `decideApprovalAlways(allow, always bool)`? Or add a parameter. Let me restructure:
+
+```go
+func (c *Core) decideApproval(allow, always bool) {
+	c.decideApprovalFull(allow, always, "")
+}
+```
+
+Hmm, let me just write it like this:
+
+```go
+case "y", "н", "<CR>":
+	c.decideApprovalMode(true, "", false)
+case "Y":
+	c.decideApprovalMode(true, "", c.selectedApproval().AllowAlways)
+...
+```
+
+Wait, but the fallback: `Y` without the flag → always=false → same as y. So `c.decideApprovalMode(true, "", a.AllowAlways)` handles both. Same for N: `decideApprovalMode(false, "", a.RejectAlways)`.
+
+New signature: `decideApprovalMode(allow bool, permissions string, always bool)`. Internal: if permissions != "" && Method != ACP → return (no-op). Also, should always be false when permissions != ""? a/s pass always=false. OK.
+
+Hmm — one subtlety: `decideApprovalMode(true, "", a.AllowAlways)` — for a non-ACP entry, AllowAlways is false anyway. No problem.
+
+approvalDecision.always → TakeApprovalDecision returns it → api.go → resolveApproval(id, allow, always, permissions).
+
+resolveApproval: `if allow && permissions != "" && method == ACP` → setAgentPermissions. Unchanged.
+
+Now the server side:
+
+```go
+type approvalEntry struct {
+	id           string
+	agent        string
+	method       string
+	detail       string
+	allowAlways  bool
+	rejectAlways bool
+	result       chan approvalAnswer
+}
+
+type approvalAnswer struct {
+	allow  bool
+	always bool
+}
+```
+
+askApprovalFor:
+```go
+func (s *Session) askApprovalFor(ctx context.Context, agentName, method, detail string) (allow, answered bool) {
+	allow, _, answered = s.askApprovalDecision(ctx, agentName, method, detail, false, false)
+	return allow, answered
+}
+
+func (s *Session) askApprovalDecision(ctx context.Context, agentName, method, detail string, allowAlways, rejectAlways bool) (allow, always, answered bool) {
+	... e := &approvalEntry{..., allowAlways: allowAlways, rejectAlways: rejectAlways, result: make(chan approvalAnswer, 1)}
+	select {
+	case ans := <-e.result:
+		return ans.allow, ans.always, true
+	case <-ctx.Done():
+		s.dropApproval(e.id)
+		return false, false, false
+	case <-s.quit:
+		return false, false, false
+	}
+}
+```
+
+resolveApproval:
+```go
+func (s *Session) resolveApproval(id string, allow, always bool, permissions string) {
+	...
+	target.result <- approvalAnswer{allow: allow, always: always}
+	close(target.result)
+	...
+}
+```
+
+cancelApprovals: `e.result <- approvalAnswer{}`.
+
+pendingApprovals: add the flags.
+
+acp.go permission():
+```go
+	allowAlways, rejectAlways := false, false
+	for _, o := range p.Options {
+		switch o.Kind {
+		case "allow_always":
+			allowAlways = true
+		case "reject_always":
+			rejectAlways = true
+		}
+	}
+	allow, always, answered := a.s.askApprovalDecision(a.s.ctx, a.id, core.ApprovalMethodACPTool, title, allowAlways, rejectAlways)
+	if !answered {
+		return acp.PermissionOutcome{Outcome: "cancelled"}
+	}
+	want := "reject"
+	result := "rejected"
+	if allow {
+		want = "allow"
+		result = "allowed"
+	}
+	if always {
+		result += "-always"
+	}
+	option := pickPermission(p.Options, want, always)
+	...
+```
+
+api.go:
+```go
+approvalID, approvalAllow, approvalAlways, approvalPermissions, hasApproval = c.TakeApprovalDecision()
+...
+s.resolveApproval(approvalID, approvalAllow, approvalAlways, approvalPermissions)
+```
+Declare the `approvalAlways` variable.
+
+Update the TakeApprovalDecision call in approval_test.go.
+
+Now — check other callers of TakeApprovalDecision/resolveApproval/askApprovalFor: grep.
+
+Also, does the `client` package render approvals specially? The client draws frames; the approval modal is drawn by the core into the grid. No problem.
+
+Also `proto` — no wire changes.
+
+Next, tests in acp_test.go. Extend the helper's options: add reject-always to the "permission" branch. Then the new test:
+
+```go
+func TestACPPermissionAllowAlwaysKey(t *testing.T) {
+	t.Setenv("GO_WANT_SERVER_ACP", "1")
+	opt, s, _, cleanup := newTestSession(t, "package main\n")
+	defer cleanup()
+	cli := dialSession(t, opt.Paths, opt.Name)
+	defer cli.Close()
+	initialize(t, cli)
+	attachTUI(t, cli, 100, 20, "")
+
+	info, err := s.startACPAgent([]string{os.Args[0], "-test.run=TestACPServerHelperProcess"}, "", "")
+	...
+	waitForFrame(t, frames, "connected to")
+	a := s.acpAgent(info.ID)
+
+	req := acp.PermissionRequest{}
+	req.ToolCall.Kind = "edit"
+	req.Options = []acp.PermissionOption{
+		{OptionID: "once", Kind: "allow_once"},
+		{OptionID: "always", Kind: "allow_always"},
+		{OptionID: "no", Kind: "reject_once"},
+		{OptionID: "no-always", Kind: "reject_always"},
+	}
+	outcome := make(chan acp.PermissionOutcome, 1)
+	go func() { outcome <- a.permission(req) }()
+	waitForApprovals(t, s, 1)
+	if pending := s.pendingApprovals(); len(pending) != 1 || !pending[0].AllowAlways || !pending[0].RejectAlways {
+		t.Fatalf("approval flags = %+v", pending)
+	}
+	notify(t, cli, proto.MethodInputKey, proto.InputKey{Key: "Y"})
+	select {
+	case out := <-outcome:
+		if out.Outcome != "selected" || out.OptionID != "always" { ... }
+	case <-time.After(3 * time.Second): t.Fatal(...)
+	}
+	// journal
+	journal, err := s.journal.Read(info.ID)
+	... strings.Contains(journal, "[allowed-always]")
+	
+	// reject always
+	go func() { outcome <- a.permission(req) }()
+	waitForApprovals(t, s, 1)
+	notify(... "N")
+	... out.OptionID == "no-always"; journal contains "[rejected-always]"
+	
+	// Esc cancels → reject_once
+	go func() { outcome <- a.permission(req) }()
+	waitForApprovals(t, s, 1)
+	notify(... "<Esc>")
+	... out.OptionID == "no"; journal contains "[rejected]" (note: "[rejected-always]" contains "[rejected" — use exact "[rejected]" with the bracket)
+	
+	// binary fallback: no always options
+	req2 := ... only once/no
+	go func() { outcome <- a.permission(req2) }()
+	waitForApprovals(t, s, 1)
+	if pending[0].AllowAlways → false
+	notify "Y" → out.OptionID == "once" (fallback), journal's last "[allowed]"... 
+```
+
+Hmm, the journal accumulates; check with contains "[allowed]" — but "[allowed-always]" contains "[allowed" but not "[allowed]" (with the closing bracket). "[allowed-always]" — the substring "[allowed]" is not contained in "[allowed-always]" (after "allowed" comes "-", not "]"). Good, exact bracket matching works.
+
+waitForApprovals(t, s, 1) after resolving: the queue becomes 0 after resolution, so waiting for 1 again works. But note the timing: after `Y` resolves, syncApprovals updates the queue to empty. Then the next request queues again → wait for 1. But there's a race: waitForApprovals(1) might see the stale queue before the previous resolution... no, the previous resolution happened before (the outcome channel was received). Actually, the outcome is sent after resolveApproval sends to the channel; syncApprovals happens inside resolveApproval before the send? Order inside resolveApproval: remove from list, unlock, setAgentPermissions?, send to result, close, syncApprovals. The test receives the outcome and then waits for approvals==1 — at that point the queue may still momentarily hold the old entry (syncApprovals is async via s.run). pendingApprovals() reads s.approvals directly (with the mutex), and the entry is removed synchronously inside resolveApproval before the result send. So after receiving the outcome, the queue is already empty. Then a new request adds one. waitForApprovals(1) is fine. But the core's modal state (c.Approvals()) is updated via s.run — the input key `Y` is handled by the core only when `len(c.Approvals()) > 0`. There's a round trip: syncApprovals → c.SetApprovals. The existing tests do exactly this pattern (notify key after waitForApprovals), e.g., TestACPPermissionModeSwitchAtRuntime waits for approvals and then notifies "y". But do they wait for the core's modal? The key goes through s.input → core.Key → approvalKey only if c.Approvals() is non-empty. If the core hasn't received SetApprovals yet, the key is processed as a normal editing key! Hmm, but the existing tests pass reliably... there may be an implicit wait. Let me look at TestACPPermissionAutoKeyFromApprovalWindow: waitForApprovals(t, s, 1) then notify "a" and expect the outcome. For safety, my test should wait until the core's approvals are set:
+
+```go
+waitApprovalInCore := func() {
+	deadline := time.Now().Add(3 * time.Second)
+	for {
+		var n int
+		s.run(func(c *core.Core) { n = len(c.Approvals()) })
+		if n > 0 { return }
+		time.Sleep
+
+I have thought about this long enough; time to give my answer.
+
+tool: write .plan.md [running]
+tool: write completed (1ms)
+thinking: Next, I'll check the other callers of TakeApprovalDecision/resolveApproval, and check the tests that use the "Y"/"N" keys in the approval modal.
+tool: bash rg -n "TakeApprovalDecision|resolveApproval\(|askApprovalFor" --type go | gre... [running]
+tool: bash completed (27ms)
+thinking: `policy_test.go` uses the `Y`/`N` keys — let's check what these tests are expecting. If they're pressing `Y` expecting a normal allow on a policy request (probably non-ACP), then my fallback (Y → allow when there's no AllowAlways flag) preserves that behavior. Let me read through those test sections.
+tool: read internal/server/policy_test.go [running]
+tool: read completed
+thinking: These `Y`/`N` key inputs are for the changeset review window (not the approval modal), so they're not affected by my approval modal changes. Good.
+
+Alright, let's implement it. Starting with `internal/core/approval.go`.
+agent: Those `Y`/`N` tests are for the changeset review window, not the approval modal — unaffected. Now implementing the core changes:
+tool: edit internal/core/approval.go [running]
+tool: edit completed (9ms)
+thinking: Wait — I added `always = always && a.Method == ApprovalMethodACPTool` to `decideApprovalMode`. Hmm, is this necessary? The server only sets flags on ACP requests, so Y/N on non-ACP entries will have always=false anyway. This gate is defensive, but it might break core unit tests that set flags on non-ACP entries... In my planned tests I was going to use ACP methods. Actually, this gate is reasonable: "always" only has meaning for ACP. But wait — is it correct? If someone sets AllowAlways on an MCP approval... the server never does that. Let's keep the gate, but make sure the tests use ApprovalMethodACPTool. Hmm, actually, let me reconsider: this adds complexity. But it prevents a meaningless `always=true` from reaching the server for non-ACP. Keep it.
+
+Next, update `SetApprovals` — done (added refreshApprovalFooter). Next is the server's policy.go.
+agent: Now the server side — `policy.go`:
+tool: edit internal/server/policy.go [running]
+tool: edit completed (2ms)
+thinking: Next up is `permission()` in `acp.go` and `api.go`:
+tool: edit internal/server/acp.go [running]
+tool: edit internal/server/api.go [running]
+tool: edit failed (1ms)
+  Could not find edits[2] in internal/server/api.go. The oldText must match exactly including all whitespace and newlines.
+tool: edit completed (2ms)
+thinking: Edit 2 (the first `TakeApprovalDecision` in api.go) may have been applied... no wait, edits are applied against the original file. If one fails, does the whole call fail, or is it partially applied? The message says edits[2] wasn't found — probably nothing was applied, or it's partial. Let me check the current state of api.go around those lines. The indentation of the second occurrence might be different (it was inside `if !active {`, with 4 tabs). Let me read it.
+tool: bash rg -n "approvalAllow|TakeApprovalDecision|resolveApproval|approvalAlways" int... [running]
+tool: bash completed (6ms)
+thinking: Nothing has been applied (atomic failure). Let me check lines 320-372 to get the exact text.
+tool: read internal/server/api.go [running]
+tool: read completed
+thinking: (Thinking) The two `TakeApprovalDecision` lines are identical (`approvalID, approvalAllow, approvalPermissions, hasApproval = c.TakeApprovalDecision()` appears twice with the same indentation—both are inside a block with 4 tabs). The oldText I used in edits[1] had deeper indentation (5 tabs: `\t\t\t\t\t`), but actually it's 4 tabs + ... Let me count: inside `s.input(cc, func(c *core.Core) {`, the statement is at 4 tabs (`\t\t\t\t`). My oldText was 5 tabs. That's the cause of the mismatch. I'll use sed-like unique context: the first occurrence is after `if len(c.Approvals()) > 0 {`, and the second is after `if !active {`. I'll include the surrounding lines to make it unique.
+tool: edit internal/server/api.go [running]
+tool: edit completed (1ms)
+thinking: Next, I'll build it to detect the remaining compilation errors (tests are still using the old signature).
+tool: bash go build ./... && go vet ./internal/core ./internal/server 2>&1 | head -20 [running]
+tool: bash completed (2.8s)
+thinking: The build passes. Next, I'll update `internal/core/approval_test.go` — fix the signature and add tests for the always key.
+agent: Build is clean. Now update the core tests and add the always-keys test:
+tool: write internal/core/approval_test.go [running]
+tool: write completed (3ms)
+thinking: Wait — in TestApprovalFooterShowsAlwaysHints, the policy footer for non-ACP is: " y allow · n deny · j/k select · Ctrl-q d detach" — matches the approvalFooter constant. Good.
+
+But hold on: in `TestApprovalAlwaysKeys`, the `Y` fallback case for b5 — my core's `decideApprovalMode(true, "", c.approvalAllowAlways())` passes always=false when the flag is false. Good.
+
+Also, note that the `Y` case in `approvalKey` calls `c.approvalAllowAlways()` — no problem.
+
+One issue: in `decideApprovalMode`, I added `if permissions == "" { always = always && a.Method == ApprovalMethodACPTool }`. In the test, the entry is ACP. No problem.
+
+Now, let's run the core tests.
+tool: bash go test ./internal/core/ -run 'TestApproval' -count=1 2>&1 | tail -5 [running]
+tool: bash completed (1.2s)
+thinking: Core tests pass. Next up is server tests. First, extend the helper fixture with `reject_always` and add new tests. Let me check the helper's "permission" branch once more and add the reject-always option:
+
+```go
+"options": []map[string]string{
+    {"optionId": "allow", "name": "Allow", "kind": "allow_once"},
+    {"optionId": "always", "name": "Always", "kind": "allow_always"},
+    {"optionId": "reject", "name": "Reject", "kind": "reject_once"},
+},
+```
+Add `{"optionId": "reject-always", "name": "Reject always", "kind": "reject_always"}`.
+
+Check the impact on existing tests that use this fixture:
+- TestACPPermissionUsesApprovalWindow: "y" → allow_once → "allow". OK.
+- TestACPSemiPermissionAsksForEdits: same. OK.
+- Are there other tests that type "permission"? Let me grep for "permission" prompt usage in acp_test.go... Also, is there a possibility that other test files use the helper with the "permission" text? The helper is only in acp_test.go. Also, TestACPChoicePermissionInteractiveInAutoMode uses "choice".
+
+IsChoicePermission with 4 standard kinds (one of each): false → binary path. Good.
+
+Next, write a new test. Model it after TestACPPermissionModeSwitchAtRuntime: call a.permission(req) directly in a goroutine, send keys via CLI, and check the result and journal.
+
+Journal: `s.journal.Read(info.ID)` returns formatted lines like `15:04:05  acp.tool [allowed-always]  edit main.go`. Check with strings.Contains for "[allowed-always]" etc.
+
+Test flow:
+1. Setup like the existing tests.
+2. req with all 4 options.
+3. Goroutine → a.permission(req); waitForApprovals(1); check pendingApprovals()[0].AllowAlways && RejectAlways.
+4. notify "Y" → result: selected "always". Journal contains "[allowed-always]".
+5. New req (same) → goroutine; waitForApprovals(1); notify "N" → result: selected "reject-always". Journal "[rejected-always]".
+6. New req; notify "<Esc>" → result: selected "reject" (reject_once). Journal "[rejected]".
+7. Binary-only req (allow_once + reject_once): goroutine; waitForApprovals(1); check pending flags are false; notify "Y" → fallback: selected "once" (allow_once); journal "[allowed]" (exactly, not "-always").
+
+Wait — there's one issue with steps 4–6: after receiving the result, the queue is empty; a new goroutine enqueues. waitForApprovals(t, s, 1) polls pendingApprovals() == 1. But between the result receipt and the new enqueue, the count is 0; then it becomes 1. OK.
+
+But there's a subtle race in sending keys: the key is processed by the core only if `len(c.Approvals()) > 0` on the core side. The server's pendingApprovals() (s.approvals) becomes 1 immediately, but the core's c.SetApprovals happens asynchronously via s.run. Existing tests (TestACPPermissionModeSwitchAtRuntime) send "y" right after waitForApprovals and work — probably because s.run is a fast channel and the notify round-trip gives enough time... Actually, is there a guaranteed ordering? notify(t, cli, MethodInputKey) goes through the RPC handler → s.input → core. SetApprovals was dispatched via s.run earlier (inside syncApprovals called from askApprovalDecision before the select). The input handler runs later on the server side; both go through the session's mailbox (s.run/s.input are probably serialized on the same loop?). Let me check s.run and s.input — if both enqueue to the same channel that the core loop consumes in order, then since syncApprovals was enqueued before the test's key arrived (the key arrived after waitForApprovals observed the server-side state), the core will have processed SetApprovals before Key. There's still a race: syncApprovals enqueues a closure; the test observes pendingApprovals (server state) and sends a key; the key's closure is enqueued after the SetApprovals closure → the core processes them in order. As long as s.run and s.input use the same FIFO queue, ordering is guaranteed. Existing tests rely on this; no problem.
+
+Also, after resolving with Y, `resolveApproval` → syncApprovals → the core's queue becomes empty. Then a new permission request enqueues again. OK.
+
+One more check: `notify` helper and `attachTUI` signature — from existing tests: `frames := attachTUI(t, cli, 100, 20, "")`, `notify(t, cli, proto.MethodInputKey, proto.InputKey{Key: "y"})`. Good.
+
+Also, should the test check that the modal's footer is displayed? The frame check `waitForFrame(t, frames, ...)` — I could check for "Y allow-always" in the frame text. attachTUI returns frames; waitForFrame(t, frames, "edit main.go"). I could add waitForFrame(t, frames, "Y allow-always"). Hmm, the modal's footer width: the footer is long (~100 chars); the modal's width is min(width, max(g.W-2,10)) — with W=100, width is at most 98; the footer is ~99 chars → might get clipped! Let me calculate: " y allow · Y allow-always · n deny · N reject-always · a auto · s semi · j/k select · Ctrl-q d detach" — count: roughly 103 chars. Width = footer width + 2 = 105, capped at g.W-2 = 98. The footer text is drawn with g.Text(x+1, ..., x+width-1, footer), clipped to 97 chars → "Y allow-always" and "N reject-always" are early in the string so they remain visible. " · a auto · s semi" might get cut off. Hmm. Clipping loses part of the footer on narrow screens. The existing ACP footer is 58 chars — fits.
+
+Should I widen the test terminal to 120? The existing TestACPPermissionUsesApprovalWindow uses 100x20. For my test, use 120x20 to fit the footer: width = min(105, 118) = 105 → the whole footer fits. But the frame check for "Y allow-always" needs the modal to be rendered; the frame contains the grid text. waitForFrame probably searches for a substring across the whole frame. Let me include that check to verify the popup "displays" the option.
+
+Actually, wait — clipping: g.Text(x+1, y+height-2, x+width-1, footer, ...) — the end parameter clips. With W=120: width = min(105, max(118,10)) = 105. x = (120-105)/2 = 7. The footer is drawn from x+1 to x+104 → 103 chars fit. Good.
+
+Hmm, but is it OK that the modal becomes 105 wide? It's fine.
+
+Also, the row text: "opencode-acp-1  acp.tool  edit main.go" is short. OK.
+
+Now, let me also double-check the `waitForFrame` helper's signature and behavior (substring within the rendered frame?). Let me grep in the server's test helpers.
+agent: Core tests pass. Now the server-side test fixture and new test. First check the test helpers:
+tool: bash rg -n "func waitForFrame|func attachTUI|func notify|func dialSession|func new... [running]
+tool: bash completed (18ms)
+thinking: Alright. Next, edit the helper fixture (adding the reject-always option), and add a new test after `TestACPPermissionAutoKeyFromApprovalWindow` (or after TestACPPermissionModeSwitchAtRuntime). Let's add the fixture option and the new test.
+tool: edit internal/server/acp_test.go [running]
+tool: edit completed (1ms)
+thinking: Wait — I need to check the exact indentation of that options block inside the helper. The earlier read showed this:
+
+```
+						"options": []map[string]string{
+							{"optionId": "allow", "name": "Allow", "kind": "allow_once"},
+```
+
+The indentation in the file looked like 6 tabs for "options" and 7 tabs for the items (inside `params` map → `map[string]any{...}`). My edit used 6 tabs for "options" (`\t\t\t\t\t\t`) and 7 tabs for the items. Since the edit succeeded, it must have matched. Good.
+
+Next, add a new test. Insert it after the `TestACPPermissionAutoKeyFromApprovalWindow` function (which ends around line 882 with `callT[bool](t, cli, proto.MethodAgentClose, ...)` + `}`). Insert it before `func TestACPPermissionModeOptions`.
+agent: Now add the new server test before `TestACPPermissionModeOptions`:
+tool: edit internal/server/acp_test.go [running]
+tool: edit completed (2ms)
+thinking: Wait — there's a problem with the test: `journalHas("[allowed]")` — the journal also contains "[allowed-always]" from the first step, but... "[allowed]" with the closing bracket is not a substring of "[allowed-always]", so the contains check for "[allowed]" is accurate. Good.
+
+However, note: the journal also contains "[asked]" entries. No problem.
+
+Another issue: `waitForFrame(t, frames, "Y allow-always")` — the frame channel might be merging frames; waitForFrame reads from the channel until it finds the string. If an earlier frame (before SetApprovals reaches the core) doesn't contain it, it keeps reading. But there's a risk: frames get consumed by previous waitForFrame calls ("connected to"). The frame channel is a continuous stream of frame diffs, and waitForFrame keeps pulling until it finds a match. Should be fine, similar to the existing usage where multiple waitForFrame calls are made in sequence.
+
+Hmm, one concern: the footer is only rendered when the approval modal is active on the core side. Also, frame diffs might not repaint the modal if... it gets rendered on every frame update. waitForFrame keeps pulling frames; each frame is a diff of the ui frame — does proto.Frame contain the full grid text? Let me quickly check the semantics of waitForFrame.
+tool: read internal/server/session_test.go [running]
+tool: read completed (1ms)
+thinking: waitForFrame reconstructs the screen from the diff and checks whether it contains `want` (probably as a row string). Good — my usage is correct.
+
+Next, I'll run the new test and the related ACP tests.
+tool: bash go test ./internal/server/ -run 'TestACPPermission' -count=1 2>&1 | tail -20 [running]
+tool: bash completed (4.6s)
+thinking: Interesting point: "Y allow-always" passed (the first waitForFrame consumed a frame up to that point), but "N reject-always" failed with "recent screens: []" — meaning no new frames arrived after that? The frame channel probably got drained. Hmm — waitForFrame for "Y allow-always" consumed frames until it found it. After that, the second waitForFrame waits for a new frame containing "N reject-always", but both strings are contained in the same rendered screen — no new frame containing them arrives (since nothing changes, the frame isn't resent).
+
+How does waitForFrameAll terminate? It keeps reading from the channel. If no new frames arrive, it times out with "no frame containing...". But "recent screens: []" suggests it didn't see any frames at all after the first wait — because the screen already contained both strings, but the first wait returned as soon as it found "Y allow-always".
+
+Proposed fix: use waitForFrameAll(t, frames, "Y allow-always", "N reject-always")? That still reads frames sequentially — the same problem: the first want might be satisfied by a frame that also contains the second... Actually, waitForFrameAll applies frames until all wants are found on the reconstructed screen — it keeps applying frames until all are found. Since the screen accumulates diff cells, after the first modal frame both strings exist on the screen. Let me check the rest of waitForFrameAll to confirm that it checks all wants against the accumulated screen and only fails on timeout.
+tool: read internal/server/session_test.go [running]
+tool: read completed
+thinking: Exactly — the two `waitForFrame` calls are sequential: the first call consumes the frame containing both strings (returning the moment "Y allow-always" is found), and the second call receives no new frames. Use `waitForFrameAll(t, frames, "Y allow-always", "N reject-always")` — it keeps applying frames until both match against the accumulated screen. The frame that triggers the modal contains both, so it will match on that frame.
+
+Wait, but there's a subtle point: the first waitForFrame already consumed frames... If I use waitForFrameAll just once for both, it should work: the modal frame arrives once, and both are found.
+
+Fix the test.
+tool: edit internal/server/acp_test.go [running]
+tool: edit completed (1ms)
+thinking: Wait — but there's a subtle point: the frame diff. The modal frame arrives as a diff. waitForFrameAll accumulates. But "Y allow-always" was found in the previous run — meaning the frame containing the modal did indeed arrive. With waitForFrameAll, both are checked against the accumulated screen on each frame. It should pass.
+
+However, hmm — one more consideration: after the first `waitForFrame(t, frames, "connected to")` consumed the frame, the modal frame comes later. No problem.
+
+Re-run.
+tool: bash go test ./internal/server/ -run 'TestACPPermission' -count=1 2>&1 | tail -10 [running]
+tool: bash completed (1.3s)
+thinking: All TestACPPermission* tests passed. Next, update the documentation:
+
+1. `docs/ARCHITECTURE.md` — the ACP permissions paragraph (around line 184) and the detach paragraph. Add Y/N.
+2. `internal/core/help.go` — add a mention.
+3. `AGENTS.md` — a one-line note about the approval window keys.
+4. Task file + README tracker.
+
+Let me check the exact sentence in ARCHITECTURE.md that needs to be edited. Line 184: "In the approvals window, for an ACP request `y` simply allows, `a` allows and enables `auto`, `s` allows and enables `semi`; ..." → add: "if the agent presented an `allow_always`/`reject_always` option, `Y` allows with `allow_always` and `N` rejects with `reject_always` (otherwise `Y`/`N` behave the same as `y`/`n`)".
+
+And the detach paragraph: "`y` allows, `n` denies, for an ACP request `a`/`s` allow and switch modes, `Ctrl-q d` detaches the client." → add "`Y`/`N` allow/reject with an always option". Let me edit both.
+
+Also help.go: "In ACP approvals, "a" allows the request and switches that agent to auto, and "s" allows and switches to semi." → add a sentence about Y/N.
+agent: All ACP permission tests pass. Now docs — ARCHITECTURE.md, help.go, AGENTS.md:
+tool: edit docs/ARCHITECTURE.md [running]
+tool: edit completed (2ms)
+thinking: Wait—I made a typo. "футер窗口"—I accidentally mixed in the Chinese characters "窗口" (window). Let me fix this: it should be "футер окна" or simply "подсказки в футере". Let me correct it.
+agent: I introduced a typo (stray non-Russian text) — fixing:
+tool: edit docs/ARCHITECTURE.md [running]
+tool: edit docs/ARCHITECTURE.md [running]
+tool: edit completed (2ms)
+tool: edit completed (4ms)
+thinking: Wait, the second edit — was the oldText correct? It displayed "Successfully replaced 1 block(s)". But the original sentence I read earlier was as follows: "Requests from `ask` during detach accumulate in the queue and are displayed when attaching via the 'Agents waiting (n)' window; `y` allows, `n` denies, for ACP requests `a`/`s` allow and switch modes, and `Ctrl-q d` detaches the client." My oldText started with "`y` разрешает, `n` запрещает, у ACP-запроса `a`/`s` разрешают и переключают режим, `Ctrl-q d` отключает клиент." — it matched. Good.
+
+Hmm, wait, let me actually verify once more whether that edit was applied to the correct sentence — there might be multiple similar sentences. It displayed "Successfully replaced 1 block", which means it was unique. OK.
+
+Next is help.go and AGENTS.md.
+tool: edit internal/core/help.go [running]
+tool: bash rg -n "a`/`s` in the approval window|approval window" AGENTS.md [running]
+tool: edit completed (1ms)
+tool: bash failed (5ms)
+  /bin/bash: -c: line 0: unexpected EOF while looking for matching ``'
+thinking: The backticks broke the shell quoting. Let me use a different approach.
+tool: bash grep -n 'approval window' AGENTS.md [running]
+tool: bash completed (6ms)
+thinking: Update the relevant sentence in AGENTS.md: "switchable at runtime with `:agent permissions`, `a`/`s` in the approval window" → add a mention of Y/N. Keep it concise: "...`a`/`s` in the approval window, plus `Y`/`N` for the `allow_always`/`reject_always` options when the agent offers them)".
+tool: edit AGENTS.md [running]
+tool: edit completed (1ms)
+thinking: Next, I'll update the task file and the README tracker. Let me check how the completed tasks are displayed in the README (the format of the row and the "done" status). I'll look at the table and check whether there are any completed tasks.
+agent: Now the task tracker files. Check how completed tasks are recorded in README.md:
+tool: bash sed -n 1,75p docs/tasks/README.md [running]
+tool: bash completed (4ms)
+thinking: Next, I'll update the following:
+1. README.md: The line for Task 21 → `[x]`, `done`; Summary: Done 5/22, add `21` to the list.
+2. Task file 21: Status → done, checkboxes → [x], Progress Log.
+
+Also, I'll check the format of the Progress Log in completed task files (e.g., Task 20) and follow that convention.
+tool: bash tail -20 docs/tasks/20-toolstrip-hints-and-tooltips.md; grep -n "Status:" doc... [running]
+tool: bash completed (9ms)
+thinking: Interesting — the Progress Log of task 20 has no dates, just bullet points. Next, update the task 21 file: Status → done, checkboxes → [x], Progress Log → bullet points. Also the README summary and board rows.
+tool: edit docs/tasks/21-acp-permission-allow-always.md [running]
+tool: edit docs/tasks/README.md [running]
+tool: edit completed (1ms)
+tool: edit completed (3ms)
+thinking: Next, I'll update the progress in .plan.md, and then run the full check: gofmt, go vet, go test ./... (with CGO matrix? `make check` runs vet and both matrices, but the task instructions say to run `go test ./...`). Let's run gofmt -l . and go test ./... .
+agent: Now update `.plan.md` and run the full test suite:
+tool: edit .plan.md [running]
+tool: bash gofmt -l . && go vet ./... 2>&1 | tail -3 [running]
+tool: edit completed (3ms)
+tool: bash completed (999ms)
+thinking: gofmt is flagging `internal/core/approval_test.go` — probably caused by my comment alignment inside TestApprovalAlwaysKeys (`// An ACP request whose agent offered allow_always and reject_always.` and the struct literal alignment). I'll run gofmt -w and then check the diff.
+tool: bash gofmt -w internal/core/approval_test.go && gofmt -l . ; git diff --stat inter... [running]
+tool: bash completed (52ms)
+thinking: gofmt is clean now (no output from `gofmt -l .` — the output shown is from git diff). Wait, the output shows the stat from `git diff --stat`, and then the grep results after that. `gofmt -l .` didn't output anything before the stat line... actually the output starts with "internal/core/approval_test.go | 113 ..." — that's the stat. So gofmt -l output nothing = clean. Good.
+
+What did gofmt change? Probably the alignment of the struct fields. No problem.
+
+Next, run the full test suite: `go test ./...`. According to AGENTS.md, `make check` runs vet and both the CGO and pure-Go test matrices. The user asked to run `go test ./...`. Let's run that (it might take a while). Also run go vet (did it finish quietly? The earlier command output only showed the gofmt results. The vet output was empty = clean... actually, the earlier command was `gofmt -l . && go vet ./... 2>&1 | tail -3`, and the output only showed the gofmt line. So vet was clean).
+
+Running go test ./... with a generous timeout.
+agent: gofmt clean, vet clean. Running the full suite:
+tool: bash go test ./... 2>&1 | tail -30 [running]
+tool: bash completed (10.3s)
+thinking: All tests passed. AGENTS.md says "Before finishing: `make check` and `gofmt -l .` must be clean." Let me check what `make check` does — it runs vet and both the CGO and pure Go test matrices. The user explicitly asked to run `go test ./...`, and that passed. Just to be safe, I'll also run `make check` (it might take a while, but it's worth doing). First let me check the Makefile.
+agent: All green. AGENTS.md requires `make check` too — let me verify what it runs and execute it:
+tool: bash grep -A8 '^check:' Makefile [running]
+tool: bash completed (6ms)
+thinking: Let's run `make check` to be thorough (this runs vet, test, and test-pure). It might take some time, but it's the standard for this repo.
+tool: bash make check 2>&1 | tail -15 [running]
+tool: bash completed (9.5s)
+thinking: `make check` (vet + CGO tests + pure Go tests) passed. Next:
+1. Delete `.plan.md`.
+2. Review the final diff.
+3. Commit on the worktree branch (never commit to main/master — currently on `exp/ezh-task21-winners/strata-128k-low-pi-rpc__21-acp-permission-allow-always`, so no problem).
+
+Wait — the user said "delete .plan.md and, when done, commit the changes on this worktree branch (never commit or push to main or master)." So: delete .plan.md (don't commit it), commit the changes. Push is not explicitly requested — "commit the changes" only. Commit only, don't push. Actually, AGENTS.md says "after each task is completed, always ask the user whether to commit and push the changes," but the user has explicitly instructed to commit here. Push is not included in the instructions, so commit only and mention that pushing is also possible.
+
+Let me review the diff for a final sanity check, then delete .plan.md and commit.
+agent: `make check` passes fully. Final review of the diff, then clean up and commit:
+tool: bash git status --short; echo ---; git diff --stat [running]
+tool: bash completed (19ms)
+thinking: Wait a sec — the diff for internal/core/help.go is only 4 lines? I added 3 lines of text. Well, whatever. Let me quickly check the main diffs (approval.go, policy.go, acp.go) and verify their correctness.
+tool: bash git diff internal/core/approval.go internal/server/policy.go internal/server/... [running]
+tool: bash completed (13ms)
+thinking: The diff looks good. One point to double-check: in `approvalKey`, the Cyrillic `Н` (the Russian-layout equivalent of H… actually `н` is the Russian-layout y) — the original code mapped `"y", "Y", "н", "Н"` to allow, and `"n", "N", "т", "Т"` to deny. My change: `"y", "н", "<CR>"` → allow; `"Y"` → allow-always; `"n", "т", "<Esc>"` → deny; `"N"` → deny-always. So `Н` (uppercase Cyrillic) is no longer bound! In the Russian layout, `Н` is the shift+y key… wait: the Russian layout for the `y` key is `н`. Uppercase `Н` = shift+н = shift+y = `Y`. So `Н` should be treated the same as `Y`. Similarly `Т` (uppercase т = shift+n = `N`) should be treated the same as `N`.
+
+Original code: allow: y, Y, н, Н, CR. deny: n, N, т, Т, Esc.
+
+My mapping loses the Cyrillic uppercase `Н` and `Т`. I should add them:
+- `"Y", "Н"` → allow-always (fallback is allow)
+- `"N", "Т"` → deny-always (fallback is deny)
+
+Let me fix this in approvalKey.
+agent: One oversight: the Cyrillic-layout uppercase keys (`Н` = shift-y, `Т` = shift-n) were dropped from the mapping. Restoring them alongside `Y`/`N`:
+tool: edit internal/core/approval.go [running]
+tool: edit completed (1ms)
+thinking: Wait — `Т` was originally mapped to deny together with `"n", "N", "т", "Т", "<Esc>"`. Now I've moved `Т` to the N case. But hold on: in the Russian layout, `т` is the n key, and `Т` is the shift of that = `N`. And `н`/`Н` are the y/Y keys. Original mapping: allow = y, Y, н, Н, CR; deny = n, N, т, Т, Esc. My fix now covers: allow = y, н, CR; Y/Н = allow-always (fallback is allow); deny = n, т, Esc; N/Т = deny-always (fallback is deny). Everything is preserved.
+
+Also, should I add Cyrillic coverage to the tests? The core tests don't test Cyrillic keys elsewhere either (TestApprovalAutoKeys uses ASCII). No problem.
+
+Re-run the core tests + gofmt, then delete .plan.md and commit.
+tool: bash gofmt -l . ; go test ./internal/core/ ./internal/server/ -count=1 2>&1 | tail -4 [running]
+tool: bash completed (8.1s)
+thinking: All good. Next, delete .plan.md and commit. First, update .plan.md (mark the last item as complete), then delete it, and then commit.
+
+Actually, the instructions say "delete .plan.md, and once done, commit the changes." So: delete the file (don't commit it), then commit the remaining changes. Let me quickly update the plan file first (not strictly required since it'll be deleted anyway, but for consistency), then delete + commit.
+agent: All green. Removing `.plan.md` and committing on the worktree branch:
+tool: bash rm .plan.md && git add -A && git status --short && git commit -m "feat(acp): ... [running]
+tool: bash completed (56ms)
+thinking: Committed to the worktree branch `exp/ezh-task21-winners/strata-128k-low-pi-rpc__21-acp-permission-allow-always` (not main/master). .plan.md has been deleted and not committed. Working tree is clean.
+
+The user didn't request a push — AGENTS.md says to confirm about commit and push, but the user explicitly said "commit the changes" — done. I'll note that I haven't pushed.
+
+Summarizing.
+agent: Task 21 is complete. Committed as `db12574` on branch `exp/ezh-task21-winners/strata-128k-low-pi-rpc__21-acp-permission-allow-always` (not pushed; `.plan.md` removed and never committed).
+
+## What changed
+
+**`internal/core/approval.go`**
+- `ApprovalInfo` gained `AllowAlways`/`RejectAlways`; `approvalDecision`/`TakeApprovalDecision` carry an `always` bit.
+- Modal keys: `Y` → allow with `allow_always`, `N` → reject with `reject_always` (incl. Cyrillic-layout `Н`/`Т`), falling back to plain `y`/`n` when the agent didn't offer those options; `y`/`n`/`Esc`/`a`/`s`/`j`/`k` unchanged.
+- Footer is now precomputed per selected item (`refreshApprovalFooter`, off the render path) and only shows `Y allow-always` / `N reject-always` hints when the options exist — render stays allocation-free.
+
+**`internal/server/policy.go`**
+- `approvalEntry` carries the flags; the answer channel became `approvalAnswer{allow, always}`; new `askApprovalDecision(...)` exposes them while `askApprovalFor` keeps its binary signature for MCP policy callers; `resolveApproval`/`cancelApprovals`/`pendingApprovals` updated.
+
+**`internal/server/acp.go`** (`permission()`)
+- Detects `allow_always`/`reject_always` kinds in `p.Options`, passes the user's choice to `pickPermission(p.Options, want, always)` (no more hardcoded `false`), and journals `allowed` / `allowed-always` / `rejected` / `rejected-always`. `autoPermissionOption` and `IsChoicePermission` untouched.
+
+**`internal/server/api.go`** — updated the two `TakeApprovalDecision` call sites and `resolveApproval`.
+
+## Tests
+- `internal/core/approval_test.go`: `TestApprovalAlwaysKeys` (Y/N with flags, plain fallback, Esc) and `TestApprovalFooterShowsAlwaysHints`.
+- `internal/server/acp_test.go`: helper fixture now offers `reject_always`; `TestACPPermissionAllowAlwaysKey` verifies `Y`→`always` optionId, `N`→`reject-always`, `Esc`→`reject_once`, binary-only fallback, approval flags, footer hints in the rendered frame, and the journal results.
+
+Docs updated: `docs/ARCHITECTURE.md` (§4.4), `internal/core/help.go`, `AGENTS.md`, task file + `docs/tasks/README.md` (marked done). `gofmt -l .`, `go vet`, `go test ./...` and `make check` all pass. Want me to push the branch?
+— end_turn

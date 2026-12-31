@@ -1,0 +1,1995 @@
+diff --git a/AGENTS.md b/AGENTS.md
+index 6609f1f..5c0bae9 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -18,7 +18,7 @@
+ - Language servers (M4): `internal/lsp` owns stdio framing, document sync and one client per language × workspace root; `internal/config` has the built-in `[languages]` table. The core only records `LSPRequest`s and renders results; `internal/server/lsp.go` drains them off the core goroutine and applies workspace edits. Positions on the wire from LSP are UTF-16 and must go through `lsp.PositionForOffset`/`OffsetForPosition`; proto/UI positions are 1-based character columns. Language servers must never be started or waited on inside the core loop. Signature help (`LSPSignature`) is requested when `(` or `,` is typed in insert mode and drawn as a popup; like completion it drops stale responses by generation, version and offset. Inlay hints (`LSPInlayHints`, `[editor] inlay_hints`) are requested on tab load and save; they shift the text, so `displayCol`, `hit` and `renderEditor` must all count them consistently, and `lineHints` ignores hints from an older buffer version. Symbols (`LSPDocumentSymbols`/`LSPWorkspaceSymbols`, `Space o`/`:symbols`, `Space s`/`:symbols <query>`) reuse the locations palette; `parseSymbols` flattens both hierarchical `DocumentSymbol` and flat `SymbolInformation` responses. Call hierarchy (`LSPCallers`, `:calls`, `:calls out`) runs `prepareCallHierarchy` and then `incomingCalls`/`outgoingCalls` in the server and shows the result in the locations palette; `CallItem.Data` is echoed back unchanged. Semantic tokens (`LSPDocumentSemantics`, `:lsp tokens`) override the tree-sitter/regex spans in `renderEditor`; they are UTF-16 and must go through `byteOffsetForUTF16`, and stale tokens are hidden by buffer version. Explicit LSP requests go to `lsp.reqs`, optional refreshes (inlay hints, semantic tokens) to the coalescing `lsp.bgReqs`, so background work never delays completion/hover and never runs inside the split renderer (which calls `loadTab` directly). All these features check the server capabilities before requesting, so an LSP that does not support them is never queried. `ezh lsp install` writes only under `Paths.LSP`/`Paths.Cache`; `EZH_LSP_REAL=1 go test ./internal/server -run TestRealGoLS` checks a real gopls when it is installed.
+ - Git (M5): `internal/git` owns the CLI wrappers and hunk model; the core only records `core.GitRequest` and renders status/diffs, while `internal/server/git.go` runs commands off the core goroutine. Gutter marks compare the worktree with HEAD; hunk stage/revert uses the worktree-vs-index diff. Keep `git.status`/`git.diff`/`git.stage`/`git.commit` and their MCP tools in step with the editor commands. Conflict resolution lives in `internal/merge`: `core` parses marker text for the ours|result|theirs view and only sends a stage request after the resolved file is saved.
+ - Merge tool (M10): `ezh mergetool` accepts one merged file or git's `$LOCAL $BASE $REMOTE $MERGED` order, starts/attaches the project session and asks it to open the merge view through the `ui.merge` Core API method (`core.OpenMerge`). A fsnotify watcher closes the TUI once the file is saved without markers; the CLI then stages the file and exits 0, or exits 1 when the user detaches with conflicts. Tests replace `attachTUI` and drive a real server and git repository.
+-- IDE tool windows (M11): tiles are `core.terminalState` with a `kind` (`panelTerminal`, `panelProject`, `panelDebug`, `panelGit`, `panelChat`, `panelProblems`, `panelCommit`); `:tile project|debug|git|chat|problems|commit [left|right|top|bottom]`, `:tile close <id>` and `:tile list` dock components beside agents in the same area, and `Space e`/`Space b`/`Space g l`/`Space g c`/`Space p` open the project/debug/git/commit/problems tiles. None of these components lives in the editor sidebar, full-screen overlay or palette anymore. Universal tile actions (`F10`, `Ctrl-q a/i/f/x`, `Ctrl`+right-click, `×`, collapsed chips) apply to every kind; closing a component hides it (reopenable), closing a PTY stops the agent, and `Esc`/`q` in the git tile close the view (the `×`/`Ctrl-q a` instead keep it in the collapsed bar). PTY and ACP agents can be grouped into tabs per dock side: right-click `✦` or the `⚙ N agents` indicator to switch/group, click a tab to activate it, and right-click a tab/status bar to attach/detach; hidden tabs do not resize PTYs, and `core.chatSnapshots` preserves inactive ACP state. Opening another visible ACP chat groups it with the previous one. The ACP chat tile is keyed by the agent id, so its collapsed chip asks the server to `AgentShow` it and restore the transcript; mouse drag selects transcript text, `Ctrl-c`/right-click copies it to the system and ACP clipboards, `Ctrl-v` inserts the ACP clipboard into the input, and `Ctrl-c` without a selection cancels the running turn; the problems tile keeps its list in core; the commit tile's `Esc` cancels the draft while `×`/`Ctrl-q a` keep it, and `CommitSucceeded` removes the tile.
++- IDE tool windows (M11): tiles are `core.terminalState` with a `kind` (`panelTerminal`, `panelProject`, `panelDebug`, `panelGit`, `panelChat`, `panelProblems`, `panelCommit`, `panelTest`, `panelDB`, `panelStructure`); `:tile project|debug|git|chat|problems|commit|test|db|structure [left|right|top|bottom]`, `:tile close <id>` and `:tile list` dock components beside agents in the same area, and `Space e`/`Space b`/`Space g l`/`Space g c`/`Space p`/`Space 2` open the project/debug/git/commit/problems/structure tiles. The structure tile (`internal/core/structure_ui.go`) renders the LSP document-symbol tree (fold/filter/jump, cursor-follow highlight) fed off the core goroutine via `core.LSPDocumentStructure`; `[editor] breadcrumbs` / `:set breadcrumbs` adds a clickable `file › Type › Method` bar above the editor (task 03). None of these components lives in the editor sidebar, full-screen overlay or palette anymore. Universal tile actions (`F10`, `Ctrl-q a/i/f/x`, `Ctrl`+right-click, `×`, collapsed chips) apply to every kind; closing a component hides it (reopenable), closing a PTY stops the agent, and `Esc`/`q` in the git tile close the view (the `×`/`Ctrl-q a` instead keep it in the collapsed bar). PTY and ACP agents can be grouped into tabs per dock side: right-click `✦` or the `⚙ N agents` indicator to switch/group, click a tab to activate it, and right-click a tab/status bar to attach/detach; hidden tabs do not resize PTYs, and `core.chatSnapshots` preserves inactive ACP state. Opening another visible ACP chat groups it with the previous one. The ACP chat tile is keyed by the agent id, so its collapsed chip asks the server to `AgentShow` it and restore the transcript; mouse drag selects transcript text, `Ctrl-c`/right-click copies it to the system and ACP clipboards, `Ctrl-v` inserts the ACP clipboard into the input, and `Ctrl-c` without a selection cancels the running turn; the problems tile keeps its list in core; the commit tile's `Esc` cancels the draft while `×`/`Ctrl-q a` keep it, and `CommitSucceeded` removes the tile.
+ - Databases (M12): `internal/db` wraps the `psql`, `mysql` and `sqlite3` CLIs; `[databases.<name>]` in `config.toml` selects `driver`, `url`/`url_env`, `host`/`port`/`user`/`database`, `path` (sqlite, relative to the project root), `read_only`, `timeout` and an optional `command` override (used by tests). Any number of connections may share a driver (e.g. several postgres); one is active, `:db list|use|query|schema|history|cancel|close` switches between them and switching cancels a query still running on the previous connection. The core only records `core.DBRequest` (`DBQuery`/`DBCancel`/`DBSchema`) and renders the `panelDB` tile (icon `⌸` in the tool strip, `:tile db`); `internal/server/db.go` runs the CLI off the core goroutine with a per-connection manager, cancels via `Manager.Cancel`, drops stale responses by sequence number and appends SQL to `Paths.State/databases/history.jsonl`. SQL goes over stdin (never a shell); result rows are capped (1000×200) and rendered allocation-free. Tests use fake CLI scripts; `EZH_DB_REAL=1 go test ./internal/db -run TestRealSQLite` checks a real `sqlite3`. Core API/MCP tools for databases are not implemented yet.
+ - Plugins (M7): `internal/plugin` installs from git (`ezh plugin add/list/rm/update/sync`), keeps exact SHAs in `Paths.Config/plugins.lock` and parses `plugin.toml` (API 1, kinds `lua`/`process`, checked capabilities). Lua plugins run in their own goroutine (gopher-lua; no `io`/`os`/`package`/`loadfile`), register commands and keymaps through the server's `plugin.API` adapter, and call back into core only via `Session.run/call`; capabilities are enforced per `ezh.*` call. Core records `core.PluginRequest` from `:command`/keymaps and the server drains it off the core loop. `buffer.changed`/`buffer.saved` events are version-based. Process plugins are trusted clients launched with `EZH_SOCKET`/`EZH_SESSION`/`EZH_PLUGIN_DATA`; they use the normal Core API and their capabilities are declarative. Plugins may write only under `Paths.Data/<name>`.
+ - Debugger (M8): `internal/dap` is the DAP transport (Content-Length JSON over stdio or TCP) and `internal/server/debug.go` owns the adapter process; the core only records `core.DebugRequest` and renders state, so `stackTrace`/`scopes`/`variables`/`evaluate` never run on the core goroutine. `[debuggers.<name>]` selects an adapter by extension; Go defaults to `dlv dap` with `program = "${fileDir}"` and `${file}`/`${fileDir}`/`${workspace}` are expanded in launch/attach arguments. Start order is initialize → launch/attach → initialized → setBreakpoints → configurationDone. Breakpoints live in core, the Debug tile and gutter are core-rendered, and `debug.*`/MCP tools plus `debug.changed` stay in step with the editor. Tests use a fake stdio adapter; `EZH_DAP_REAL=1 go test ./internal/dap -run TestRealDelve` checks a real Delve.
+diff --git a/docs/ARCHITECTURE.md b/docs/ARCHITECTURE.md
+index 4f53ad2..986004f 100644
+--- a/docs/ARCHITECTURE.md
++++ b/docs/ARCHITECTURE.md
+@@ -256,6 +256,8 @@ debug = true                            # логировать входящие
+ 
+ **Тайлинг редактора и агентов (M3, реализован).** `:agent tile left|right|top|bottom` размещает все видимые PTY-панели у выбранной стороны редактора; несколько панелей делят эту область. `:agent resize <cells>` меняет её ширину или высоту на указанное число ячеек, границу можно также тянуть мышью. `:agent hide` скрывает сфокусированную панель без остановки процесса, `:agent focus` возвращает фокус активному агенту. `:agent full` (или `Ctrl-q f` в панели) разворачивает сфокусированную PTY-панель на весь экран, повторная команда возвращает тайлинг; в развёрнутом виде панель получает полный размер PTY. Код и чат/терминал агента видны и обновляются одновременно. Мышь над панелью фокусирует её, а если приложение включило mouse reporting (`1000`/`1002`/`1003`, SGR `1006`), в приложение уходят клики, выделение (press/drag/release) и колесо; без mouse reporting (а также при `Shift`+drag поверх приложения с mouse reporting или при drag без motion tracking) drag мышью выделяет текст внутри PTY-панели, а `Ctrl-c` / `Cmd-c` / `Ctrl-Shift-c` или ПКМ копируют выделение в системный буфер обмена и снимают его (без выделения `Ctrl-c` по-прежнему отправляется в процесс как SIGINT); без mouse reporting колесо прокручивает локальный scrollback, а у полноэкранных TUI в alternate screen собственной истории нет, и прокрутка его транскрипта — единственная доступная. В правом краю статус-строки каждой панели есть кнопка `×`: клик по ней останавливает агента и убирает панель (как `:agent close`), то же делает `Ctrl-q x` для сфокусированной панели; `Ctrl`+ПКМ сворачивает панель, не останавливая процесс. `F10` оставляет панели на экране, но передаёт клавиши редактору, а развёрнутую панель возвращает в тайлинг; `Space i` и `Ctrl-q i` переключают фокус между панелями, `Ctrl-q a` скрывает текущую панель. Свёрнутые (скрытые, но работающие) панели показаны в статус-строке редактора; клик по ним снова открывает панель. `:agent close <id>` останавливает процесс и убирает его панель независимо от того, где фокус: освободившееся место сразу возвращается редактору. Размеры всех видимых PTY синхронизируются вне core-горутины; при уменьшении панели строки, которые перестают помещаться, не теряются, а уходят в локальный scrollback (`internal/term` переносит их в кольцо истории при `Resize`). ПКМ по значку `✦` или индикатору `⚙ N agents` открывает список PTY- и ACP-агентов и команду группировки по сторонам дока; сгруппированные агенты показываются как вкладки над активным тайлом, клик переключает их. ПКМ по статусу агентского тайла или его вкладке открывает команды закрепления в общей группе и открепления в отдельный тайл. В одной группе могут быть PTY и ACP: неактивные вкладки продолжают работать, но не рисуются и не получают resize, а каждый ACP сохраняет свой транскрипт, ввод, прокрутку и состояние в `core.chatSnapshots`. Открытие второго ACP автоматически объединяет видимые чаты во вкладки вместо удаления прежнего тайла.
+ 
++**Тайл `Structure` и строка breadcrumbs (task 03).** Тайл `Structure` (`panelStructure`, `:tile structure [side]` / `:outline`, иконка `⧉` в tool strip, `Space 2`, сторона по умолчанию `left` и `[editor.tiles] structure`) показывает дерево объявлений активного файла из LSP `textDocument/documentSymbol`: контейнеры сворачиваются и разворачиваются (`h`/`l` или клик по kind-тегу), `/` фильтрует дерево по подстроке (остаются совпавшие узлы и их родители), `j`/`k`/стрелки/`PgUp`/`PgDn` двигают выбор, `Enter`/клик переходит к объявлению и возвращает фокус в редактор, `q` сворачивает тайл. Текущий символ отслеживается за курсором (`follow`): самый глубокий вложенный узел, содержащий строку курсора, подсвечивается и скроллится в вид; строки, kind-теги (`fn`/`mn`/`ty`/…) и статус пересчитываются только при ответах сервера, смене файла/вкладки и resize, поэтому render-путь остаётся без аллокаций. Данные приходят вне core-горутины через обычный LSP-запрос (`core.LSPDocumentStructure` → `internal/server/lsp.go`), устаревшие ответы (другой путь или версия буфера) отбрасываются; сервер без `documentSymbolProvider` молча игнорируется. Дополнительно над редактором можно включить однострочную строку breadcrumbs (`[editor] breadcrumbs` / `:set breadcrumbs|nobreadcrumbs`, по умолчанию выключена): `path/to/file › Type › Method` с сегментами-ссылками — клик по сегменту символа переходит к его объявлению; при нехватке места ведущие символы отбрасываются с многоточием, сегмент файла остаётся всегда. Строка не рисуется в markdown-превью и уменьшает высоту текстовой области на одну строку.
++
+ ### 7.1 Компоненты как тайлы (tool windows, проектируется)
+ 
+ Цель: открывать вокруг редактора не только PTY-агентов, но и «компоненты» IDE — дерево проекта, git, Debug, чат ACP и проблемы — как тайлы в духе IDEA, в **одной общей системе тайлов**.
+@@ -272,9 +274,9 @@ debug = true                            # логировать входящие
+ 
+ **Ограничения.** Render-путь остаётся без аллокаций; содержимое (git, LSP-диагностика, чат, debug) по-прежнему готовится вне core-горутины. Merge-вид и review-диф остаются полноэкранными (отдельно).
+ 
+-**Хоткеи `Space 1..9` (task 15).** Фиксированная раскладка в духе IDEA: `1` project, `2` Structure (пока нереализована — сообщение вместо открытия), `3` problems, `4` git, `5` commit, `6` debug, `7` tests, `8` db, `9` agent/chat. Скрытый тайл открывается и фокусируется, видимый нефокусированный — фокусируется, сфокусированный — сворачивается (`internal/core/tile_shortcuts.go`, существующие show/collapse-хелперы); в сфокусированных project/problems/debug/test `Space` + цифра работает и из тайла. Цифры показаны приглушённо в tool strip и в `F1`/`:help`/Find Action.
++**Хоткеи `Space 1..9` (task 15).** Фиксированная раскладка в духе IDEA: `1` project, `2` structure (outline, task 03), `3` problems, `4` git, `5` commit, `6` debug, `7` tests, `8` db, `9` agent/chat. Скрытый тайл открывается и фокусируется, видимый нефокусированный — фокусируется, сфокусированный — сворачивается (`internal/core/tile_shortcuts.go`, существующие show/collapse-хелперы); в сфокусированных project/problems/debug/test `Space` + цифра работает и из тайла. Цифры показаны приглушённо в tool strip и в `F1`/`:help`/Find Action.
+ 
+-**Порядок внедрения.** Реализованы все компоненты: `project`, `debug`, `git`, `chat`, `problems`, `commit` и `test` открываются как тайлы (`Space e`/`Space b`/`Space g l`/`Space g c`/`Space p`, `:tile project|debug|git|chat|problems|commit|test [left|right|top|bottom]`). Дерево проекта окрашивает новые, изменённые, неотслеживаемые и игнорируемые файлы по `git status --ignored=matching`; ПКМ открывает меню создания файла/папки (в том числе по пустой области — в корне проекта), переименования, удаления с подтверждением и копирования пути относительно корня проекта (`Copy Relative Path`, через `ui.clipboard` + регистр `+`).
++**Порядок внедрения.** Реализованы все компоненты: `project`, `debug`, `git`, `chat`, `problems`, `commit`, `test` и `structure` открываются как тайлы (`Space e`/`Space b`/`Space g l`/`Space g c`/`Space p`/`Space 2`, `:tile project|debug|git|chat|problems|commit|test|structure [left|right|top|bottom]`). Дерево проекта окрашивает новые, изменённые, неотслеживаемые и игнорируемые файлы по `git status --ignored=matching`; ПКМ открывает меню создания файла/папки (в том числе по пустой области — в корне проекта), переименования, удаления с подтверждением и копирования пути относительно корня проекта (`Copy Relative Path`, через `ui.clipboard` + регистр `+`).
+ 
+ **Запуск тестов и shell-скриптов из gutter (в духе IDEA).** `internal/task/tests.go` находит запускаемые тесты в открытых файлах Go (`*_test.go`: `package`, `Test*`, `Benchmark*`, `Fuzz*`, `Example*`, методы suite и вложенные `t.Run`), Rust (`#[test]`, `#[tokio::test]`, `#[cfg(test)] mod`), Python (`test_*.py`/`*_test.py`: `def test_*`, `class Test*`) и JS/TS (`*.test.*`/`*.spec.*`: `describe`/`it`/`test` с автоопределением vitest/jest/bun/npm), а также shell-скрипты (по расширению `.sh`/`.bash`/`.zsh`/`.ksh`/`.dash`/`.ash`/`.fish` или shell-shebang `#!` — кнопка `▶` на первой строке, интерпретатор берётся из `#!` или по расширению; по умолчанию скрипт запускается из своей директории, а в меню по ПКМ можно запустить его от корня проекта и/или передать аргументы). Результаты кэшируются по версии буфера на `core.Doc`, поэтому отрисовка остаётся без аллокаций. В gutter рядом с каждым тестом рисуется кнопка `▶` (зелёная — готово/успех, жёлтая — идёт, красная — ошибка). ЛКМ по `▶` сохраняет изменённый буфер и запускает тест через серверный `task.Runner`, вывод в реальном времени и статус отображаются в нижнем тайле `Tests` (`panelTest`, с переходом по `file:line` по клику/`Enter`, `r` — перезапуск, `c`/`y` — копировать команду, `s` — остановить). ПКМ по `▶` открывает выпадающее меню с предпросмотром команды (`$ ...`), запуском и пунктом «Copy command for terminal»: команда копируется в регистр `+` и отправляется подключённым TUI-клиентам уведомлением `ui.clipboard` (OSC 52 через `tcell.Screen.SetClipboard` + локальный `pbcopy`/`wl-copy`/`xclip`/`xsel`). Те же действия доступны с клавиатуры: `:test [run|copy|rerun|stop|list|panel]`, а произвольную shell-команду в корне проекта можно запустить через `:shell <cmd>` / `:shell "<cmd>"` (алиас `:sh`) с тем же потоковым выводом в нижней панели. `:update` запускает там же штатный `install.sh` для последнего GitHub Release, а `:update go [tag]` — `go install github.com/DmitriiTrifonov/ezh/cmd/ezh@<tag>` (по умолчанию `@latest`; допустимы символы `A-Za-z0-9._+-`, не начинающиеся с `-`); после успешного обновления сервер ставит интерактивный вопрос `Restart now`/`Later`. Подтверждение при отсутствии несохранённых буферов сохраняет раскладку, очищает ресурсы сессии, делает `exec` того же пути бинарника уже после закрытия слушающего сокета и отправляет клиентам `session.quit` с `restart: true`; локальные и SSH TUI ждут новый сокет и переподключаются автоматически. При несохранённых изменениях перезапуск отклоняется с просьбой сохранить файлы, `Later`/`Esc` оставляет текущий процесс работать.
+ 
+@@ -438,6 +440,7 @@ line_numbers = true
+ # break_indent = true # повторять отступ строки на продолжениях (по умолчанию true для word, false для char)
+ scroll_off = 3
+ inlay_hints = true   # подсказки типов/параметров от LSP
++# breadcrumbs = true  # строка «путь › Тип › Метод» над редактором (task 03)
+ ```
+ 
+ Плагины можно держать декларативно; `ezh plugin sync` приводит установку к этому списку:
+@@ -585,7 +588,7 @@ ezh mcp config --client antigravity
+ | **M8** Отладчик | ✅ DAP-клиент (stdio/TCP, launch/attach, брейкпоинты, стек, scopes, variables, evaluate); ✅ Go через `dlv dap` и настройка любых адаптеров в `[debuggers]`; ✅ панель Debug, gutter-брейкпоинты и строка остановки, F5/F9/F10/F11; ✅ `debug.*` в Core API и MCP, событие `debug.changed`; ✅ тесты с фейковым адаптером и опциональный тест с настоящим Delve | Ставить брейкпоинт, запускать и шагать программу, не выходя из редактора |
+ | **M9** Удалённый доступ | ✅ `ezh start`, `ezh bridge` и `ezh ssh` поверх stdio SSH; ✅ `[remote] ssh/args` для порта и ключа; ✅ detach оставляет сессию, агентов и буферы на удалённом хосте; ✅ тесты на экранирование путей, запуск сессии, мост и транспорт | Работать с проектом на сервере из локального терминала |
+ | **M10** Merge-tool | ✅ `ezh mergetool` в порядке аргументов git (`$LOCAL $BASE $REMOTE $MERGED`) или с одним `$MERGED`; ✅ сессия открывает merge-вид через `ui.merge`; ✅ TUI сам закрывается, когда маркеры исчезли, файл ставится в индекс, код 0; ✅ неразрешённый файл даёт код 1 и `trustExitCode`; ✅ тесты на аргументы, разрешение, staging и ошибку | Разрешать конфликты через `git mergetool` в ezh |
+-| **M11** Tool windows | ✅ общая система тайлов (`panelState` с `kind` и `side`) с одновременным докингом по всем сторонам (`left`/`right`/`top`/`bottom`) и дефолтами в стиле IDEA (`project`/`commit` слева, `problems`/`debug`/`git`/`db` снизу, `chat`/`terminal` справа, переопределяются в `[editor.tiles]` и `:tile <component> <side>`); ✅ кликабельная вертикальная полоса иконок tool windows у левого края (`[editor] tool_strip = true`, `:set toolstrip|notoolstrip`); ✅ `project`, `debug`, `git`, `chat`, `problems`, `commit`, `test` и `db` открываются как тайлы (`Space e`/`Space b`/`Space g l`/`Space g c`/`Space p`, `:tile close`, `:tile list`, универсальные фокус/мышь/`×`/свёрнутые чипы); ✅ `Space 1..9` переключает тайлы в духе IDEA (task 15) | Докнутые tool windows в духе IDEA |
++| **M11** Tool windows | ✅ общая система тайлов (`panelState` с `kind` и `side`) с одновременным докингом по всем сторонам (`left`/`right`/`top`/`bottom`) и дефолтами в стиле IDEA (`project`/`commit` слева, `problems`/`debug`/`git`/`db` снизу, `chat`/`terminal` справа, переопределяются в `[editor.tiles]` и `:tile <component> <side>`); ✅ кликабельная вертикальная полоса иконок tool windows у левого края (`[editor] tool_strip = true`, `:set toolstrip|notoolstrip`); ✅ `project`, `debug`, `git`, `chat`, `problems`, `commit`, `test`, `db` и `structure` открываются как тайлы (`Space e`/`Space b`/`Space g l`/`Space g c`/`Space p`/`Space 2`, `:tile close`, `:tile list`, универсальные фокус/мышь/`×`/свёрнутые чипы); ✅ `Space 1..9` переключает тайлы в духе IDEA (task 15); ✅ тайл `Structure` с деревом объявлений из LSP и строкой breadcrumbs (task 03) | Докнутые tool windows в духе IDEA |
+ | **M12** Базы данных | ✅ тайл `Database` с иконкой `⌸` в tool strip: обёртки над CLI `psql`/`mysql`/`sqlite3`, `[databases.<name>]` в config.toml, подключения/схема/запросы/история, `:db` команды, ввод и копирование результата, отмена и таймаут запроса, история в `state/databases/history.jsonl`; ✅ тесты с фейковыми CLI и опциональный тест с настоящим `sqlite3` | Работать с Postgres, MySQL и SQLite, не выходя из редактора |
+ | позже | WASM-плагины | |
+ 
+diff --git a/docs/ide.md b/docs/ide.md
+index d558240..be44116 100644
+--- a/docs/ide.md
++++ b/docs/ide.md
+@@ -14,12 +14,16 @@ The command line accepts one initial file; open more inside the session:
+ :set number          :set nonumber
+ :set wrap            :set wrap=word  :set wrap=char  :set nowrap
+ :set breakindent     :set nobreakindent
++:set breadcrumbs     :set nobreadcrumbs
++:tile structure [side]  :outline   # docked outline tile (task 03)
+ :help [topic]        # full manual; F1 / Space ? open a quick reference
+ ```
+ 
+ `gt` and `gT` switch to the next and previous tab from Normal mode.
+ 
+-`Space 1..9` toggles tool windows (1 project, 3 problems, 4 git, 5 commit, 6 debug, 7 tests, 8 database, 9 agent; 2 Structure is not implemented yet), `Space e` toggles the project tree, `Space Space` opens Search Everywhere, and `Space a` opens Find Action. `Ctrl-w h/l/w/c` switches or closes editor splits. Tabs, the tree, palettes and split borders also work with the mouse; right-click opens a context menu. `F1` or `Space ?` opens a filterable quick reference, and `:help [topic]` opens the full manual in a scratch tab (`:q` closes it).
++`Space 1..9` toggles tool windows (1 project, 2 structure, 3 problems, 4 git, 5 commit, 6 debug, 7 tests, 8 database, 9 agent), `Space e` toggles the project tree, `Space Space` opens Search Everywhere, and `Space a` opens Find Action. `Ctrl-w h/l/w/c` switches or closes editor splits. Tabs, the tree, palettes and split borders also work with the mouse; right-click opens a context menu. `F1` or `Space ?` opens a filterable quick reference, and `:help [topic]` opens the full manual in a scratch tab (`:q` closes it).
++
++The Structure tile (`Space 2`, `:tile structure`, icon `⧉` in the tool strip) lists the active file's declarations from the language server: `h`/`l` or a click on the kind tag folds and unfolds containers, `/` filters the tree, `j`/`k`/arrows move the selection, `Enter` or a click jumps to the symbol, and the symbol containing the cursor is highlighted automatically. With `[editor] breadcrumbs = true` (or `:set breadcrumbs`) a single-line breadcrumb bar above the editor shows `path/to/file › Type › Method`; clicking a symbol segment jumps to its declaration. The tile's visibility and side are persisted in the workspace layout; the bar follows `[editor] breadcrumbs`.
+ 
+ ## Tree-sitter grammars
+ 
+diff --git a/docs/tasks/03-structure-breadcrumbs.md b/docs/tasks/03-structure-breadcrumbs.md
+index f920ef2..564e20a 100644
+--- a/docs/tasks/03-structure-breadcrumbs.md
++++ b/docs/tasks/03-structure-breadcrumbs.md
+@@ -1,6 +1,6 @@
+ # 03 — Structure / Outline Tile & Breadcrumbs
+ 
+-- **Status:** todo
++- **Status:** done
+ - **Priority:** high
+ - **Area:** IDE / LSP / UI
+ - **Related:** [04 — Horizontal Splits, Folding & Sticky Headers](04-splits-folding-sticky.md)
+@@ -31,13 +31,13 @@ Add a docked `Structure` tool window (already pictured in `docs/ARCHITECTURE.md`
+ 
+ ## Acceptance Criteria
+ 
+-- [ ] `:tile structure` opens a docked outline tile with expand/collapse and jump-to-symbol.
+-- [ ] Tool strip icon, collapsed chip, and layout persistence work like other tiles.
+-- [ ] Active symbol tracks the cursor without lagging typing.
+-- [ ] Breadcrumbs display the current file/symbol hierarchy and can be toggled on/off.
+-- [ ] Render path stays allocation-free.
+-- [ ] Tests cover symbol tree flattening, cursor tracking, and rendering; `make check` and `gofmt -l .` pass.
++- [x] `:tile structure` opens a docked outline tile with expand/collapse and jump-to-symbol.
++- [x] Tool strip icon, collapsed chip, and layout persistence work like other tiles.
++- [x] Active symbol tracks the cursor without lagging typing.
++- [x] Breadcrumbs display the current file/symbol hierarchy and can be toggled on/off.
++- [x] Render path stays allocation-free.
++- [x] Tests cover symbol tree flattening, cursor tracking, and rendering; `make check` and `gofmt -l .` pass.
+ 
+ ## Progress Log
+ 
+-- _Not started._
++- 2026-12: Implemented. New `panelStructure` tile (`:tile structure|outline`, `:structure`, `Space 2`, tool strip icon `⧉`, `[editor.tiles] structure` default `left`) rendered from LSP `textDocument/documentSymbol` via a new hierarchical request (`lsp.Client.DocumentSymbolsTree` → `core.LSPDocumentStructure` → server-side conversion off the core goroutine, stale responses dropped by path/version). Tree view: fold/unfold containers (`h`/`l`, kind-tag click), `/` substring filter, `j`/`k`/arrows/PgUp/PgDn, `Enter`/click jump with focus back to the editor, `q` collapse, cursor-follows outline highlight with auto-scroll. Breadcrumbs bar (`[editor] breadcrumbs`, `:set breadcrumbs|nobreadcrumbs`, default off) above the editor with clickable symbol segments, leading-symbol truncation, and one reserved text row (skipped in markdown preview). All labels/status/crumb text and click ranges are precomputed; `TestStructureRenderDoesNotAllocate` guards the render path. Tests: `internal/core/structure_ui_test.go` (listing, fold/filter/jump, cursor tracking, stale drops, breadcrumbs toggle/jump/render, layout persistence), `internal/lsp/structure_test.go` (symbol tree parsing), `internal/server/lsp_test.go` `TestLSPStructureFlow` (fake LSP end-to-end incl. breadcrumbs bar). Docs updated: `docs/ARCHITECTURE.md` §7/§7.1/§11/§14, `docs/ide.md`.
+diff --git a/docs/tasks/README.md b/docs/tasks/README.md
+index 18c47a5..449d41d 100644
+--- a/docs/tasks/README.md
++++ b/docs/tasks/README.md
+@@ -23,7 +23,7 @@ Master index for planned post-M12 features and improvements. Each task has its o
+ | :---: | :---: | :--- | :---: | :--- | :---: | :--- |
+ | [ ] | 01 | [Project-Wide Search & Replace](01-project-search-replace.md) | high | IDE / Search / Core API | `todo` | feeds `09` |
+ | [ ] | 02 | [Configurable Themes](02-themes.md) | high | UI / Config | `todo` | related `17` |
+-| [ ] | 03 | [Structure / Outline Tile & Breadcrumbs](03-structure-breadcrumbs.md) | high | IDE / LSP / UI | `todo` | related `04` |
++| [x] | 03 | [Structure / Outline Tile & Breadcrumbs](03-structure-breadcrumbs.md) | high | IDE / LSP / UI | `done` | related `04` |
+ | [ ] | 04 | [Horizontal Splits, Code Folding & Sticky Headers](04-splits-folding-sticky.md) | medium | IDE / Layout / Syntax | `todo` | related `03`, `07` |
+ 
+ ### 2. Editor & Vim Layer
+@@ -63,7 +63,7 @@ Master index for planned post-M12 features and improvements. Each task has its o
+ 
+ ## Recommended Execution Order
+ 
+-1. **Quick high-value wins:** `01` (live grep + search worker) → `09` (MCP parity for DB, search, git, LSP) → `02` (themes) → `03` (Structure tile & breadcrumbs).
++1. **Quick high-value wins:** `01` (live grep + search worker) → `09` (MCP parity for DB, search, git, LSP) → `02` (themes). (`03` Structure tile & breadcrumbs — done.)
+ 2. **Core workflow depth:** `16` (general diff view) → `11` (git graph, chat history, worktree hub) → `19` (multi-agent workspace, handoffs & optional delegation) → `06` (vim features & agent undo groups) → `05` (persistent undo tree).
+ 3. **Syntax & layout:** `04` (horizontal splits, folding, sticky headers) → `07` (tree-sitter text objects).
+ 4. **Extensibility & polish:** `12` (Lua plugin API) → `08` (editor QoL) → `15` (`Space 1..9`) → `17` (settings UI) → `18` (crash recovery) → `13` (HTTP client).
+diff --git a/internal/config/config.go b/internal/config/config.go
+index 02bd225..3361b1d 100644
+--- a/internal/config/config.go
++++ b/internal/config/config.go
+@@ -233,6 +233,7 @@ type Editor struct {
+ 	ScrollOff   int    `toml:"scroll_off"`   // lines kept visible around the cursor
+ 	InlayHints  bool   `toml:"inlay_hints"`  // render language-server inlay hints
+ 	ToolStrip   bool   `toml:"tool_strip"`   // show the clickable tool-window icon stripe
++	Breadcrumbs bool   `toml:"breadcrumbs"`  // show the symbol path bar above the editor
+ 	Tiles       Tiles  `toml:"tiles"`        // default dock side per tool window
+ }
+ 
+@@ -263,29 +264,31 @@ func (e Editor) SoftBreakIndent() bool {
+ // Tiles configures the default dock side ("left", "right", "top", "bottom")
+ // for each tool window kind. Unset fields fall back to IDEA-style defaults.
+ type Tiles struct {
+-	Project  string `toml:"project"`
+-	Commit   string `toml:"commit"`
+-	Problems string `toml:"problems"`
+-	Debug    string `toml:"debug"`
+-	Git      string `toml:"git"`
+-	Test     string `toml:"test"`
+-	DB       string `toml:"db"`
+-	Chat     string `toml:"chat"`
+-	Terminal string `toml:"terminal"`
++	Project   string `toml:"project"`
++	Structure string `toml:"structure"`
++	Commit    string `toml:"commit"`
++	Problems  string `toml:"problems"`
++	Debug     string `toml:"debug"`
++	Git       string `toml:"git"`
++	Test      string `toml:"test"`
++	DB        string `toml:"db"`
++	Chat      string `toml:"chat"`
++	Terminal  string `toml:"terminal"`
+ }
+ 
+ // DefaultTiles returns the IDEA-style default dock sides.
+ func DefaultTiles() Tiles {
+ 	return Tiles{
+-		Project:  "left",
+-		Commit:   "left",
+-		Problems: "bottom",
+-		Debug:    "bottom",
+-		Git:      "bottom",
+-		Test:     "bottom",
+-		DB:       "bottom",
+-		Chat:     "right",
+-		Terminal: "right",
++		Project:   "left",
++		Structure: "left",
++		Commit:    "left",
++		Problems:  "bottom",
++		Debug:     "bottom",
++		Git:       "bottom",
++		Test:      "bottom",
++		DB:        "bottom",
++		Chat:      "right",
++		Terminal:  "right",
+ 	}
+ }
+ 
+@@ -507,6 +510,7 @@ func (c Config) validate(path string) error {
+ 		name, side string
+ 	}{
+ 		{"project", e.Tiles.Project},
++		{"structure", e.Tiles.Structure},
+ 		{"commit", e.Tiles.Commit},
+ 		{"problems", e.Tiles.Problems},
+ 		{"debug", e.Tiles.Debug},
+diff --git a/internal/core/agent_tabs_test.go b/internal/core/agent_tabs_test.go
+index 4147926..6bc0bf3 100644
+--- a/internal/core/agent_tabs_test.go
++++ b/internal/core/agent_tabs_test.go
+@@ -70,7 +70,7 @@ func TestAgentIconContextMenuSwitchesAndGroups(t *testing.T) {
+ 	var g ui.Grid
+ 	c.Render(&g)
+ 
+-	agentY := c.toolStripY[5]
++	agentY := toolStripYFor(t, c, "agent")
+ 	c.Mouse(Mouse{X: toolStripIconX, Y: agentY, Action: Context})
+ 	if c.palette.kind != paletteAgents {
+ 		t.Fatalf("agent icon right-click opened palette %v", c.palette.kind)
+diff --git a/internal/core/core.go b/internal/core/core.go
+index b31a100..1adda52 100644
+--- a/internal/core/core.go
++++ b/internal/core/core.go
+@@ -89,6 +89,13 @@ type Core struct {
+ 	chat                   chatState
+ 	chatReq                *ChatRequest
+ 	problems               problemsState
++	structure              structureState
++	crumbText              string
++	crumbLastStart         int
++	crumbHits              []crumbHit
++	crumbChain             []int
++	crumbSegs              []crumbSeg
++	crumbBuf               strings.Builder
+ 	agentsRunning          int
+ 	agentsWaiting          int
+ 	agentsText             string
+@@ -272,7 +279,7 @@ func (c *Core) info(s string) { c.msg, c.msgErr = s, false }
+ func (c *Core) fail(s string) { c.msg, c.msgErr = s, true }
+ func (c *Core) textRows() int {
+ 	_, _, _, height := c.editorArea()
+-	return max(height-2-c.tabRows(), 1)
++	return max(height-2-c.tabRows()-c.breadcrumbRows(), 1)
+ }
+ func (c *Core) text() edit.Text { return c.doc.ed.Text() }
+ 
+@@ -280,6 +287,9 @@ func (c *Core) text() edit.Text { return c.doc.ed.Text() }
+ func (c *Core) Resize(w, h int) {
+ 	c.w, c.h = max(w, 1), max(h, 1)
+ 	c.follow()
++	if c.breadcrumbRows() > 0 {
++		c.rebuildCrumbs() // the pane width changed
++	}
+ }
+ 
+ // Key handles one key in the keymaps' notation ("x", "<Esc>", "<C-r>").
+@@ -372,13 +382,19 @@ func (c *Core) Key(k string) {
+ 		}
+ 		// In a focused tile with no text input and no digit bindings,
+ 		// Space starts the same 1..9 shortcut so a focused tile hides.
+-		// Git (1/2 switch views), chat, commit and db keep Space for input.
++		// Git (1/2 switch views), chat, commit and db keep Space for input;
++		// the structure tile keeps it while filtering.
+ 		switch c.terminal.kind {
+ 		case panelProject, panelProblems, panelDebug, panelTest:
+ 			if k == " " || k == "<Space>" {
+ 				c.tileLeader = true
+ 				return
+ 			}
++		case panelStructure:
++			if !c.structure.filtering && (k == " " || k == "<Space>") {
++				c.tileLeader = true
++				return
++			}
+ 		}
+ 		c.componentKey(k)
+ 		return
+@@ -729,6 +745,7 @@ func (c *Core) primary() edit.Range {
+ // follow scrolls so the primary cursor is visible with scroll_off lines
+ // around it.
+ func (c *Core) follow() {
++	c.trackStructureCursor()
+ 	if c.freeScrollActive {
+ 		return
+ 	}
+@@ -1010,6 +1027,8 @@ func (c *Core) exec(line string) {
+ 		c.openActions()
+ 	case "problems":
+ 		c.openProblems()
++	case "structure":
++		c.openStructure()
+ 	case "preview", "markdown":
+ 		c.toggleMarkdownPreview()
+ 	case "symbols", "outline":
+@@ -1104,6 +1123,15 @@ func (c *Core) exec(line string) {
+ 		case "notoolstrip":
+ 			c.cfg.ToolStrip = false
+ 			c.terminalLayoutDirty = true
++		case "breadcrumbs":
++			c.cfg.Breadcrumbs = true
++			c.rebuildCrumbs()
++			c.requestStructure()
++			c.follow()
++		case "nobreadcrumbs":
++			c.cfg.Breadcrumbs = false
++			c.rebuildCrumbs()
++			c.follow()
+ 		case "mouse", "mouse=on", "mouse=1":
+ 			c.cfg.Mouse = true
+ 		case "nomouse", "mouse=off", "mouse=0":
+@@ -1113,7 +1141,7 @@ func (c *Core) exec(line string) {
+ 		case "scroll=cursor", "mousescroll=cursor":
+ 			c.setMouseScroll("cursor")
+ 		default:
+-			c.fail("usage: :set number|nonumber|wrap|wrap=word|wrap=char|nowrap|breakindent|nobreakindent|inlayhints|noinlayhints|toolstrip|notoolstrip|mouse=on|mouse=off|scroll=free|scroll=cursor")
++			c.fail("usage: :set number|nonumber|wrap|wrap=word|wrap=char|nowrap|breakindent|nobreakindent|inlayhints|noinlayhints|toolstrip|notoolstrip|breadcrumbs|nobreadcrumbs|mouse=on|mouse=off|scroll=free|scroll=cursor")
+ 		}
+ 	case "buffer", "b":
+ 		t, err := c.buffer(arg)
+@@ -1219,6 +1247,7 @@ func (c *Core) write(arg string, bang bool) bool {
+ 	c.info(fmt.Sprintf("%q %dL, %dB written", d.short(), d.buf.Snapshot().LineCount(), n))
+ 	c.requestInlayHints()
+ 	c.requestSemanticTokens()
++	c.requestStructure()
+ 	return true
+ }
+ 
+diff --git a/internal/core/help.go b/internal/core/help.go
+index 7674820..0dbc452 100644
+--- a/internal/core/help.go
++++ b/internal/core/help.go
+@@ -225,8 +225,7 @@ to restart and reconnect attached clients. Save unsaved files before restarting.
+   Space e            toggle the project tree
+   Space 1..9         toggle tool windows: 1 project · 2 structure · 3 problems
+                      4 git · 5 commit · 6 debug · 7 tests · 8 database · 9 agent
+-                     (hidden opens and focuses, visible focuses, focused hides;
+-                     structure is not implemented yet)
++                     (hidden opens and focuses, visible focuses, focused hides)
+   Space Space        Search Everywhere (files and actions)
+   Space a            Find Action
+ 
+@@ -248,6 +247,10 @@ Diagnostics appear as gutter markers, underlines and an E/W counter.
+   K                     hover
+   Space o               outline: symbols of the current file
+   Space s               search symbols across the workspace
++  Space 2               structure tile: foldable, filterable file outline
++                        (:tile structure [side])
++  :set breadcrumbs      show the symbol path bar above the editor
++                        (:set nobreadcrumbs hides it)
+   :calls [out]          callers (or callees with "out") of the symbol
+   Space d               go to definition
+   Space r               find references
+diff --git a/internal/core/layout_state.go b/internal/core/layout_state.go
+index 90108f8..1a949c9 100644
+--- a/internal/core/layout_state.go
++++ b/internal/core/layout_state.go
+@@ -24,7 +24,7 @@ func (c *Core) Layout() Layout {
+ 	c.syncTab()
+ 	l := Layout{Version: 1, Direction: c.terminalDirection, Extent: c.terminalExtent}
+ 	sides := make(map[string]string)
+-	for _, kind := range []panelKind{panelTerminal, panelProject, panelDebug, panelGit, panelChat, panelProblems, panelCommit, panelTest, panelDB} {
++	for _, kind := range []panelKind{panelTerminal, panelProject, panelStructure, panelDebug, panelGit, panelChat, panelProblems, panelCommit, panelTest, panelDB} {
+ 		if name := tileKindKey(kind); name != "" && c.tileSides[kind] != "" {
+ 			sides[name] = c.tileSides[kind]
+ 		}
+@@ -134,6 +134,10 @@ func (c *Core) ApplyLayout(l Layout) {
+ 			if !c.problemsOpen() {
+ 				c.openProblems()
+ 			}
++		case "structure":
++			if !c.structureOpen() {
++				c.openStructure()
++			}
+ 		case "db":
+ 			if !c.dbOpen() {
+ 				c.showDBPanel(true)
+@@ -148,6 +152,8 @@ func panelKindName(k panelKind) string {
+ 	switch k {
+ 	case panelProject:
+ 		return "project"
++	case panelStructure:
++		return "structure"
+ 	case panelDebug:
+ 		return "debug"
+ 	case panelGit:
+@@ -166,6 +172,8 @@ func tileKindKey(k panelKind) string {
+ 		return "terminal"
+ 	case panelProject:
+ 		return "project"
++	case panelStructure:
++		return "structure"
+ 	case panelDebug:
+ 		return "debug"
+ 	case panelGit:
+@@ -190,6 +198,8 @@ func tileKindFromKey(name string) (panelKind, bool) {
+ 		return panelTerminal, true
+ 	case "project":
+ 		return panelProject, true
++	case "structure":
++		return panelStructure, true
+ 	case "debug":
+ 		return panelDebug, true
+ 	case "git":
+diff --git a/internal/core/lsp.go b/internal/core/lsp.go
+index 99ff55f..2589197 100644
+--- a/internal/core/lsp.go
++++ b/internal/core/lsp.go
+@@ -77,6 +77,21 @@ type SymbolChoice struct {
+ 	Container string
+ }
+ 
++// StructureNode is one declaration of the structure outline with its nested
++// declarations. Line and Col point at the name (1-based line, rune column)
++// for jumping; StartLine and EndLine are the 0-based extent of the whole
++// declaration for cursor tracking.
++type StructureNode struct {
++	Name      string
++	Kind      int
++	Path      string
++	Line      int
++	Col       int
++	StartLine int
++	EndLine   int
++	Children  []StructureNode
++}
++
+ // SemanticToken is one highlighted range from the language server. Start and
+ // Length are UTF-16 code units; Kind is a syntax kind.
+ type SemanticToken struct {
+@@ -104,6 +119,7 @@ const (
+ 	LSPWorkspaceSymbols
+ 	LSPCallers
+ 	LSPDocumentSemantics
++	LSPDocumentStructure
+ )
+ 
+ // LSPRequest is one asynchronous language-server operation. The core only
+@@ -507,6 +523,68 @@ func (c *Core) documentSwitched() {
+ 	c.doc.syncSyntax()
+ 	c.requestInlayHints()
+ 	c.requestSemanticTokens()
++	c.requestStructure()
++	c.rebuildCrumbs() // the old file's symbol chain must not linger
++}
++
++// requestStructure asks for the document outline when the structure tile or
++// the breadcrumbs bar needs it. Like inlay hints it is an optional
++// background refresh and stays quiet when no server can answer.
++func (c *Core) requestStructure() {
++	if c.doc.Path == "" || !c.structureWanted() {
++		return
++	}
++	c.queueBackgroundLSP(LSPRequest{
++		Kind: LSPDocumentStructure, Path: c.doc.Path, Version: c.doc.buf.Version(),
++	})
++}
++
++// structureWanted reports whether anything renders the outline.
++func (c *Core) structureWanted() bool {
++	return c.cfg.Breadcrumbs || c.structureOpen()
++}
++
++// ShowStructure stores the document outline for the structure tile and the
++// breadcrumbs bar. A response for another file or an older buffer version is
++// dropped because its positions no longer match the text.
++func (c *Core) ShowStructure(path string, version uint64, nodes []StructureNode) {
++	if path != c.doc.Path || version != c.doc.buf.Version() {
++		return
++	}
++	c.structure.path, c.structure.version = path, version
++	c.structure.nodes = c.structure.nodes[:0]
++	c.flattenStructure(nodes, path, 0, -1)
++	c.rebuildStructureRows()
++	c.trackStructureCursor()
++	c.rebuildCrumbs()
++}
++
++// flattenStructure appends the wire tree to the flat node list in depth-first
++// order and returns the index of the appended root.
++func (c *Core) flattenStructure(nodes []StructureNode, path string, depth, parent int) int {
++	first := len(c.structure.nodes)
++	for _, n := range nodes {
++		c.structure.nodes = append(c.structure.nodes, structureNode{
++			name: n.Name, kind: structureKindTag(n.Kind), path: path,
++			line: n.Line, col: n.Col, startLine: n.StartLine, endLine: n.EndLine,
++			depth: depth, parent: parent,
++		})
++	}
++	for i, n := range nodes {
++		if len(n.Children) == 0 {
++			continue
++		}
++		idx := first + i
++		// The recursive call appended this node's children contiguously
++		// starting at its return value.
++		sub := c.flattenStructure(n.Children, path, depth+1, idx)
++		kids := c.structure.nodes[idx].children[:0]
++		for j := range n.Children {
++			kids = append(kids, sub+j)
++		}
++		c.structure.nodes[idx].children = kids
++	}
++	return first
+ }
+ 
+ // ShowSemanticTokens stores tokens for the active buffer. A response for an
+diff --git a/internal/core/mouse.go b/internal/core/mouse.go
+index 39181fa..10576d0 100644
+--- a/internal/core/mouse.go
++++ b/internal/core/mouse.go
+@@ -175,6 +175,10 @@ func (c *Core) editorMouse(m Mouse) {
+ 		c.cancelCmd()
+ 	}
+ 	if m.Action == Press {
++		if c.breadcrumbRows() > 0 && m.Y == c.tabRows() {
++			c.breadcrumbClick(m.X - c.editorX())
++			return
++		}
+ 		if index, ok := c.tabCloseAt(m.X-c.editorX(), m.Y); ok {
+ 			c.closeTabIndex(index, false)
+ 			return
+@@ -210,7 +214,7 @@ func (c *Core) editorMouse(m Mouse) {
+ 			c.km.Feed("<Esc>")
+ 			s = c.text()
+ 		}
+-		if m.Y >= c.textRows()+c.tabRows() { // dragging below the text scrolls
++		if m.Y >= c.textRows()+c.tabRows()+c.breadcrumbRows() { // dragging below the text scrolls
+ 			if tw := c.wrapWidth(s, c.editorWidth()); tw > 0 {
+ 				c.top, c.topWrap = c.stepVisual(s, c.top, c.topWrap, 1, tw)
+ 			} else {
+@@ -268,7 +272,7 @@ func (c *Core) hit(x, y int) (int, bool) {
+ 		return 0, false
+ 	}
+ 	s := c.text()
+-	y -= c.tabRows()
++	y -= c.tabRows() + c.breadcrumbRows()
+ 	if y < 0 {
+ 		return 0, false
+ 	}
+diff --git a/internal/core/palette.go b/internal/core/palette.go
+index 20ffd6d..88952ef 100644
+--- a/internal/core/palette.go
++++ b/internal/core/palette.go
+@@ -86,6 +86,7 @@ var editorActions = []paletteItem{
+ 	{label: "Code Actions", command: "codeaction", detail: "Space c"},
+ 	{label: "Format Document", command: "format", detail: "Space f"},
+ 	{label: "Problems", command: "problems", detail: "Space p · Space 3"},
++	{label: "Structure", command: "structure", detail: "Space 2"},
+ 	{label: "Toggle Markdown Preview", command: "preview", detail: "Space m"},
+ 	{label: "Complete Symbol", command: "complete", detail: "Ctrl-Space"},
+ 	{label: "Settings: Line Numbers On", command: "set number", detail: "editor.line_numbers"},
+@@ -95,6 +96,8 @@ var editorActions = []paletteItem{
+ 	{label: "Settings: Soft Wrap Off", command: "set nowrap", detail: "editor.wrap"},
+ 	{label: "Settings: Break Indent On", command: "set breakindent", detail: "editor.break_indent"},
+ 	{label: "Settings: Break Indent Off", command: "set nobreakindent", detail: "editor.break_indent"},
++	{label: "Settings: Breadcrumbs On", command: "set breadcrumbs", detail: "editor.breadcrumbs"},
++	{label: "Settings: Breadcrumbs Off", command: "set nobreadcrumbs", detail: "editor.breadcrumbs"},
+ 	{label: "Settings: Use Vim Keys", command: "keys vim", detail: "editor.keys"},
+ 	{label: "Settings: Use Select Keys", command: "keys select", detail: "editor.keys"},
+ 	{label: "Settings: Free Mouse Scrolling", command: "set scroll=free", detail: "editor.mouse_scroll"},
+diff --git a/internal/core/render.go b/internal/core/render.go
+index e9a1961..e2f4992 100644
+--- a/internal/core/render.go
++++ b/internal/core/render.go
+@@ -39,6 +39,10 @@ func (c *Core) renderEditor(g *ui.Grid) ui.Cursor {
+ 	g.Fill(0, 0, g.W, g.H, ' ', th.Text)
+ 	c.renderTabs(g)
+ 	y0 := c.tabRows()
++	if c.breadcrumbRows() > 0 {
++		c.renderBreadcrumbs(g, y0)
++		y0++
++	}
+ 	s := c.text()
+ 	mode := c.km.Mode()
+ 	c.sels = c.doc.ed.AppendSels(c.sels[:0])
+diff --git a/internal/core/structure_ui.go b/internal/core/structure_ui.go
+new file mode 100644
+index 0000000..b9c2896
+--- /dev/null
++++ b/internal/core/structure_ui.go
+@@ -0,0 +1,549 @@
++package core
++
++import (
++	"strconv"
++	"strings"
++	"unicode/utf8"
++
++	"github.com/DmitriiTrifonov/ezh/internal/edit"
++	"github.com/DmitriiTrifonov/ezh/internal/ui"
++)
++
++// structurePanelID is the tile id of the structure tool window.
++const structurePanelID = "structure"
++
++// structureNode is one declaration in the flattened outline. children holds
++// indices into structureState.nodes, parent the enclosing declaration.
++type structureNode struct {
++	name      string
++	kind      string // short kind tag, e.g. "fn"
++	path      string
++	line      int // 1-based line of the name
++	col       int // rune column of the name
++	startLine int // 0-based first line of the declaration
++	endLine   int // 0-based last line of the declaration
++	depth     int
++	parent    int // -1 at the top level
++	children  []int
++	collapsed bool
++}
++
++// structureRow is one visible outline row with its precomputed label, so
++// rendering the tile stays allocation-free.
++type structureRow struct {
++	node  int
++	label string
++}
++
++type structureState struct {
++	path      string
++	version   uint64
++	nodes     []structureNode
++	rows      []structureRow
++	selected  int // index into rows
++	top       int
++	active    int // index into nodes of the symbol under the cursor, -1
++	filter    string
++	filtering bool
++	status    string // precomputed status-line text
++}
++
++// crumbHit is the cell range of one breadcrumbs segment. node is the index
++// into structureState.nodes, or -1 for the file segment.
++type crumbHit struct {
++	start, end, node int
++}
++
++// crumbSeg is one breadcrumbs segment while rebuilding the bar.
++type crumbSeg struct {
++	text string
++	node int
++}
++
++// structureOpen reports whether the structure tile is docked.
++func (c *Core) structureOpen() bool { return c.terminalIndex(structurePanelID) >= 0 }
++
++// structureFocused reports whether the structure tile has keyboard focus.
++func (c *Core) structureFocused() bool { return c.terminal.id == structurePanelID }
++
++// structureVisibleRows is the number of rows visible in the structure tile.
++func (c *Core) structureVisibleRows() int {
++	if index := c.terminalIndex(structurePanelID); index >= 0 {
++		_, _, _, h := c.terminalRect(index)
++		return max(h-1, 1)
++	}
++	return max(c.h-3, 1)
++}
++
++// showStructurePanel docks the outline tile and focuses it.
++func (c *Core) showStructurePanel() {
++	c.showPanel(terminalState{id: structurePanelID, title: "Structure", kind: panelStructure, status: " STRUCTURE "})
++}
++
++// openStructure docks the outline tile and asks the language server for the
++// active document's symbols.
++func (c *Core) openStructure() {
++	c.showStructurePanel()
++	c.requestStructure()
++}
++
++func (c *Core) rowNode(row int) int {
++	if row < 0 || row >= len(c.structure.rows) {
++		return -1
++	}
++	return c.structure.rows[row].node
++}
++
++func (c *Core) rowOfNode(node int) int {
++	for i := range c.structure.rows {
++		if c.structure.rows[i].node == node {
++			return i
++		}
++	}
++	return -1
++}
++
++// structureMove selects a row delta away and scrolls it into view.
++func (c *Core) structureMove(delta int) {
++	st := &c.structure
++	if len(st.rows) == 0 {
++		return
++	}
++	st.selected = min(max(st.selected+delta, 0), len(st.rows)-1)
++	rows := c.structureVisibleRows()
++	if st.selected < st.top {
++		st.top = st.selected
++	}
++	if st.selected >= st.top+rows {
++		st.top = st.selected - rows + 1
++	}
++}
++
++// structureSelectNode selects the row showing node, if it is visible.
++func (c *Core) structureSelectNode(node int) {
++	if row := c.rowOfNode(node); row >= 0 {
++		c.structure.selected = row
++		c.structureMove(0)
++	}
++}
++
++// structureToggle folds or unfolds the selected container. h collapses an
++// expanded container or jumps to the parent; l unfolds a folded one or steps
++// into the first child.
++func (c *Core) structureToggle(collapse bool) {
++	st := &c.structure
++	idx := c.rowNode(st.selected)
++	if idx < 0 {
++		return
++	}
++	n := &st.nodes[idx]
++	switch {
++	case collapse && len(n.children) > 0 && !n.collapsed:
++		n.collapsed = true
++	case collapse:
++		if n.parent >= 0 {
++			c.structureSelectNode(n.parent)
++			return
++		}
++	case len(n.children) > 0 && n.collapsed:
++		n.collapsed = false
++	case len(n.children) > 0:
++		c.structureSelectNode(n.children[0])
++		return
++	}
++	c.rebuildStructureRows()
++}
++
++// structureActivate jumps to the selected symbol.
++func (c *Core) structureActivate() {
++	st := &c.structure
++	if st.selected < 0 || st.selected >= len(st.rows) {
++		return
++	}
++	n := &st.nodes[st.rows[st.selected].node]
++	if n.path == "" {
++		return
++	}
++	if err := c.RevealPath(n.path, n.line, max(n.col, 1)); err != nil {
++		c.fail(err.Error())
++		return
++	}
++	c.FocusEditor()
++}
++
++// structureKey handles keys while the structure tile is focused.
++func (c *Core) structureKey(key string) {
++	st := &c.structure
++	if st.filtering {
++		switch key {
++		case "<CR>":
++			st.filtering = false
++			c.rebuildStructureRows()
++		case "<Esc>":
++			st.filtering, st.filter = false, ""
++			c.rebuildStructureRows()
++		case "<BS>":
++			if r := []rune(st.filter); len(r) > 0 {
++				st.filter = string(r[:len(r)-1])
++				c.rebuildStructureRows()
++			}
++		default:
++			if utf8.RuneCountInString(key) == 1 {
++				st.filter += key
++				c.rebuildStructureRows()
++			}
++		}
++		return
++	}
++	switch key {
++	case "<Esc>", "<F10>":
++		c.FocusEditor()
++	case "j", "<Down>":
++		c.structureMove(1)
++	case "k", "<Up>":
++		c.structureMove(-1)
++	case "<PgDn>":
++		c.structureMove(c.structureVisibleRows())
++	case "<PgUp>":
++		c.structureMove(-c.structureVisibleRows())
++	case "<CR>":
++		c.structureActivate()
++	case "l", "<Tab>", "<Right>":
++		c.structureToggle(false)
++	case "h", "<Left>":
++		c.structureToggle(true)
++	case "/":
++		st.filtering = true
++		c.info("filter: type to narrow, Enter keeps, Esc clears")
++	case "q":
++		c.collapseTerminal(structurePanelID)
++	}
++}
++
++// structureTileMouse handles clicks and the wheel inside the structure tile.
++// Clicking a container's kind tag folds or unfolds it; any other click jumps.
++func (c *Core) structureTileMouse(panel *terminalState, x, y, w, h int, m Mouse) {
++	if m.Action == Press || m.Action == Context {
++		c.FocusTerminal(panel.id)
++	}
++	st := &c.structure
++	switch m.Action {
++	case WheelUp:
++		st.top = max(st.top-wheelStep, 0)
++	case WheelDown:
++		st.top = min(st.top+wheelStep, max(len(st.rows)-1, 0))
++	case Press:
++		row := m.Y - y
++		index := st.top + row
++		if row < 0 || row >= max(h-1, 0) || index < 0 || index >= len(st.rows) {
++			return
++		}
++		node := st.rows[index].node
++		n := &st.nodes[node]
++		tagX := x + 1 + 2*n.depth
++		if m.X >= tagX && m.X < tagX+2 && len(n.children) > 0 {
++			n.collapsed = !n.collapsed
++			st.selected = index
++			c.rebuildStructureRows()
++			return
++		}
++		st.selected = index
++		c.structureActivate()
++	}
++}
++
++// renderStructureTile draws the outline inside the tile content rect.
++func (c *Core) renderStructureTile(g *ui.Grid, x, y, w, h int, focused bool) {
++	st := &c.structure
++	if len(st.rows) == 0 {
++		msg := "No symbols"
++		if st.filter != "" {
++			msg = "No matching symbols"
++		}
++		g.Text(x+1, y, x+w, msg, c.theme.StatusDim)
++		return
++	}
++	for row := 0; row < h; row++ {
++		index := st.top + row
++		if index >= len(st.rows) {
++			break
++		}
++		r := &st.rows[index]
++		stl := c.theme.Text
++		if r.node == st.active {
++			stl.Bg = c.theme.Selection.Bg
++			stl.Attr |= ui.Bold
++		}
++		if index == st.selected {
++			stl = c.theme.Selection
++			if focused {
++				stl.Attr |= ui.Reverse
++			}
++		}
++		g.Fill(x, y+row, w, 1, ' ', stl)
++		g.Text(x+1, y+row, x+w, r.label, stl)
++	}
++}
++
++// rebuildStructureRows recomputes the flattened visible rows from the node
++// list, the fold state and the filter. Row labels are precomputed so render
++// never allocates. Selection follows the same node when it stays visible.
++func (c *Core) rebuildStructureRows() {
++	st := &c.structure
++	selNode := c.rowNode(st.selected)
++	st.rows = st.rows[:0]
++	filter := strings.ToLower(strings.TrimSpace(st.filter))
++	matches := func(idx int) bool {
++		return filter == "" || strings.Contains(strings.ToLower(st.nodes[idx].name), filter)
++	}
++	var subtreeMatches func(idx int) bool
++	subtreeMatches = func(idx int) bool {
++		if matches(idx) {
++			return true
++		}
++		for _, ch := range st.nodes[idx].children {
++			if subtreeMatches(ch) {
++				return true
++			}
++		}
++		return false
++	}
++	var visit func(idx int)
++	visit = func(idx int) {
++		if filter != "" && !subtreeMatches(idx) {
++			return
++		}
++		n := &st.nodes[idx]
++		st.rows = append(st.rows, structureRow{node: idx, label: c.structureLabel(idx)})
++		if filter == "" && n.collapsed {
++			return
++		}
++		for _, ch := range n.children {
++			visit(ch)
++		}
++	}
++	for i := range st.nodes {
++		if st.nodes[i].parent < 0 {
++			visit(i)
++		}
++	}
++	st.selected = 0
++	if selNode >= 0 {
++		if row := c.rowOfNode(selNode); row >= 0 {
++			st.selected = row
++		}
++	}
++	st.selected = min(st.selected, max(len(st.rows)-1, 0))
++	st.top = min(st.top, max(len(st.rows)-1, 0))
++	c.updateStructureStatus()
++}
++
++// structureLabel is the precomputed outline label: indentation, kind tag and
++// the declaration name.
++func (c *Core) structureLabel(idx int) string {
++	n := &c.structure.nodes[idx]
++	var b strings.Builder
++	b.WriteString(strings.Repeat("  ", n.depth))
++	b.WriteString(n.kind)
++	b.WriteString(" ")
++	b.WriteString(n.name)
++	return b.String()
++}
++
++// updateStructureStatus precomputes the tile status line.
++func (c *Core) updateStructureStatus() {
++	st := &c.structure
++	st.status = " STRUCTURE"
++	if st.filter != "" {
++		st.status += " /" + st.filter
++	}
++	st.status += "  " + strconv.Itoa(len(st.rows))
++}
++
++// structureKindTag maps LSP SymbolKind numbers to short outline tags.
++func structureKindTag(kind int) string {
++	switch kind {
++	case 1:
++		return "fl"
++	case 2:
++		return "md"
++	case 3:
++		return "ns"
++	case 4:
++		return "pk"
++	case 5:
++		return "cl"
++	case 6:
++		return "mn"
++	case 7:
++		return "pr"
++	case 8:
++		return "fd"
++	case 9:
++		return "ct"
++	case 10:
++		return "en"
++	case 11:
++		return "if"
++	case 12:
++		return "fn"
++	case 13:
++		return "vr"
++	case 14:
++		return "cn"
++	case 23:
++		return "sr"
++	}
++	if kind >= 15 && kind <= 22 {
++		return "sy"
++	}
++	return "sy"
++}
++
++// trackStructureCursor highlights the symbol enclosing the editor cursor. It
++// runs from follow(), so the outline never lags behind typing.
++func (c *Core) trackStructureCursor() {
++	st := &c.structure
++	prev := st.active
++	st.active = -1
++	if len(st.nodes) > 0 && st.path == c.doc.Path {
++		line := edit.LineOf(c.text(), c.primary().Head)
++		best := -1
++		for i := range st.nodes {
++			n := &st.nodes[i]
++			if n.startLine <= line && line <= n.endLine && (best < 0 || n.depth >= st.nodes[best].depth) {
++				best = i
++			}
++		}
++		st.active = best
++	}
++	if st.active != prev {
++		c.rebuildCrumbs()
++		if st.active >= 0 && c.structureOpen() {
++			c.scrollStructureToActive()
++		}
++	}
++}
++
++// scrollStructureToActive keeps the highlighted row inside the tile viewport.
++func (c *Core) scrollStructureToActive() {
++	st := &c.structure
++	row := c.rowOfNode(st.active)
++	if row < 0 {
++		return
++	}
++	rows := c.structureVisibleRows()
++	if row < st.top {
++		st.top = row
++	} else if row >= st.top+rows {
++		st.top = row - rows + 1
++	}
++}
++
++// breadcrumbRows is the height of the breadcrumbs bar above the editor pane.
++// The markdown preview keeps its own coordinate math, so it never shows it.
++func (c *Core) breadcrumbRows() int {
++	if c.cfg.Breadcrumbs && !c.markdownPreview {
++		return 1
++	}
++	return 0
++}
++
++// rebuildCrumbs precomputes the breadcrumbs text and its click ranges for
++// the active buffer. It runs on symbol, cursor, tab and size changes, never
++// per frame, so rendering stays allocation-free.
++func (c *Core) rebuildCrumbs() {
++	c.crumbHits = c.crumbHits[:0]
++	c.crumbText = ""
++	c.crumbLastStart = 0
++	if c.breadcrumbRows() == 0 {
++		return
++	}
++	name := c.doc.Name
++	if name == "" {
++		name = "[scratch]"
++	}
++	// Collect the chain from the cursor symbol up to the file, then show it
++	// root-first.
++	c.crumbChain = c.crumbChain[:0]
++	st := &c.structure
++	for i := st.active; i >= 0 && st.path == c.doc.Path; {
++		c.crumbChain = append(c.crumbChain, i)
++		i = st.nodes[i].parent
++	}
++	c.crumbSegs = c.crumbSegs[:0]
++	c.crumbSegs = append(c.crumbSegs, crumbSeg{text: name, node: -1})
++	for i := len(c.crumbChain) - 1; i >= 0; i-- {
++		c.crumbSegs = append(c.crumbSegs, crumbSeg{text: st.nodes[c.crumbChain[i]].name, node: c.crumbChain[i]})
++	}
++	// A path wider than the pane loses its leading symbols, not the file.
++	width := max(c.editorWidth()-2, 8)
++	total := 0
++	for i, seg := range c.crumbSegs {
++		w := utf8.RuneCountInString(seg.text)
++		if i > 0 {
++			w += len(crumbSep)
++		}
++		total += w
++	}
++	truncated := false
++	for total > width && len(c.crumbSegs) > 2 {
++		total -= len(crumbSep) + utf8.RuneCountInString(c.crumbSegs[1].text)
++		c.crumbSegs = append(c.crumbSegs[:1], c.crumbSegs[2:]...)
++		truncated = true
++	}
++	c.crumbBuf.Reset()
++	x := 0
++	if truncated {
++		c.crumbBuf.WriteString("… ")
++		x += 2
++	}
++	for i, seg := range c.crumbSegs {
++		if i > 0 {
++			c.crumbBuf.WriteString(crumbSep)
++			x += len(crumbSep)
++		}
++		start := x
++		c.crumbBuf.WriteString(seg.text)
++		w := utf8.RuneCountInString(seg.text)
++		x += w
++		c.crumbHits = append(c.crumbHits, crumbHit{start: start, end: x, node: seg.node})
++		if i == len(c.crumbSegs)-1 {
++			c.crumbLastStart = start
++		}
++	}
++	c.crumbText = c.crumbBuf.String()
++}
++
++// crumbSep separates the breadcrumbs segments.
++const crumbSep = " › "
++
++// renderBreadcrumbs draws the precomputed breadcrumbs bar on row y.
++func (c *Core) renderBreadcrumbs(g *ui.Grid, y int) {
++	g.Fill(0, y, g.W, 1, ' ', c.theme.Status)
++	if c.crumbText == "" {
++		return
++	}
++	g.Text(0, y, g.W, c.crumbText[:c.crumbLastStart], c.theme.StatusDim)
++	g.Text(c.crumbLastStart, y, g.W, c.crumbText[c.crumbLastStart:], c.theme.Status)
++}
++
++// breadcrumbClick navigates to the segment under a click on the bar: a
++// symbol jumps to its declaration, the file segment opens the structure tile.
++func (c *Core) breadcrumbClick(x int) {
++	for _, h := range c.crumbHits {
++		if x >= h.start && x < h.end {
++			if h.node < 0 {
++				c.openStructure()
++				return
++			}
++			n := &c.structure.nodes[h.node]
++			if err := c.RevealPath(n.path, n.line, max(n.col, 1)); err != nil {
++				c.fail(err.Error())
++				return
++			}
++			c.FocusEditor()
++			return
++		}
++	}
++}
+diff --git a/internal/core/structure_ui_test.go b/internal/core/structure_ui_test.go
+new file mode 100644
+index 0000000..f69ef65
+--- /dev/null
++++ b/internal/core/structure_ui_test.go
+@@ -0,0 +1,259 @@
++package core
++
++import (
++	"strings"
++	"testing"
++
++	"github.com/DmitriiTrifonov/ezh/internal/ui"
++)
++
++const structContent = "package main\n\n" +
++	"type Server struct {\n" +
++	"\tAddr string\n" +
++	"}\n" +
++	"\n" +
++	"func (s *Server) Start() {\n" +
++	"\ts.loop()\n" +
++	"}\n" +
++	"\n" +
++	"func main() {\n" +
++	"}\n"
++
++// structNodes is the outline the fake language server would return for
++// structContent: a struct with one field, a method and main.
++func structNodes() []StructureNode {
++	return []StructureNode{
++		{Name: "Server", Kind: 23, Line: 3, Col: 6, StartLine: 2, EndLine: 4, Children: []StructureNode{
++			{Name: "Addr", Kind: 8, Line: 4, Col: 2, StartLine: 3, EndLine: 3},
++		}},
++		{Name: "Start", Kind: 6, Line: 7, Col: 18, StartLine: 6, EndLine: 8},
++		{Name: "main", Kind: 12, Line: 11, Col: 6, StartLine: 10, EndLine: 11},
++	}
++}
++
++func showStruct(t *testing.T, c *Core) {
++	t.Helper()
++	c.ShowStructure(c.doc.Path, c.doc.buf.Version(), structNodes())
++}
++
++func structLabels(c *Core) []string {
++	out := make([]string, len(c.structure.rows))
++	for i, r := range c.structure.rows {
++		out[i] = r.label
++	}
++	return out
++}
++
++func TestStructureTileListsOutline(t *testing.T) {
++	c, _ := newCore(t, structContent)
++	c.Resize(80, 24)
++	keys(c, ":tile structure<CR>")
++	if !c.structureOpen() || c.terminal.id != structurePanelID {
++		t.Fatalf(":tile structure did not open the tile: open=%v focused=%q", c.structureOpen(), c.terminal.id)
++	}
++	if len(c.structure.rows) != 0 {
++		t.Fatal("outline rows exist before any server response")
++	}
++	showStruct(t, c)
++	want := []string{"sr Server", "  fd Addr", "mn Start", "fn main"}
++	if got := structLabels(c); strings.Join(got, "|") != strings.Join(want, "|") {
++		t.Fatalf("outline rows = %q, want %q", got, want)
++	}
++	if c.structure.status != " STRUCTURE  4" {
++		t.Fatalf("status = %q", c.structure.status)
++	}
++	lines, _ := rows(c)
++	if joined := strings.Join(lines, "\n"); !strings.Contains(joined, "sr Server") || !strings.Contains(joined, "fd Addr") {
++		t.Fatal("rendered tile does not show the outline")
++	}
++}
++
++func TestStructureFoldFilterAndJump(t *testing.T) {
++	c, _ := newCore(t, structContent)
++	c.Resize(80, 24)
++	keys(c, ":tile structure<CR>")
++	showStruct(t, c)
++
++	// h folds the selected container, hiding its children.
++	keys(c, "h")
++	if got := structLabels(c); strings.Join(got, "|") != "sr Server|mn Start|fn main" {
++		t.Fatalf("after fold rows = %q", got)
++	}
++	// l unfolds it again.
++	keys(c, "l")
++	if got := structLabels(c); len(got) != 4 {
++		t.Fatalf("after unfold rows = %q", got)
++	}
++
++	// / narrows the outline to matching subtrees.
++	keys(c, "/addr")
++	if got := structLabels(c); strings.Join(got, "|") != "sr Server|  fd Addr" {
++		t.Fatalf("after filter rows = %q", got)
++	}
++	keys(c, "<Esc>")
++	if got := structLabels(c); len(got) != 4 {
++		t.Fatalf("after clearing filter rows = %q", got)
++	}
++
++	// Enter jumps to the selected declaration and returns to the editor.
++	c.structure.selected = 3 // fn main
++	keys(c, "<CR>")
++	if c.terminal.id != "" {
++		t.Fatalf("Enter did not return focus to the editor: %q", c.terminal.id)
++	}
++	if line := strings.Count(text(c)[:head(c)], "\n"); line != 10 {
++		t.Fatalf("cursor on line %d, want line 11 (0-based 10)", line+1)
++	}
++
++	// q collapses the focused tile; Space 2 reopens it.
++	keys(c, " 2")
++	if c.terminal.id != structurePanelID {
++		t.Fatalf("Space 2 did not focus the tile: %q", c.terminal.id)
++	}
++	keys(c, "q")
++	if c.structureOpen() {
++		t.Fatal("q did not collapse the structure tile")
++	}
++	keys(c, " 2")
++	if !c.structureOpen() {
++		t.Fatal("Space 2 did not reopen the structure tile")
++	}
++}
++
++func TestStructureTracksCursor(t *testing.T) {
++	c, _ := newCore(t, structContent)
++	c.Resize(80, 24)
++	keys(c, ":tile structure<CR>")
++	showStruct(t, c)
++
++	activeName := func() string {
++		if c.structure.active < 0 {
++			return ""
++		}
++		return c.structure.nodes[c.structure.active].name
++	}
++	if err := c.Reveal(8, 1); err != nil { // inside Start
++		t.Fatal(err)
++	}
++	if activeName() != "Start" {
++		t.Fatalf("cursor in Start body: active = %q", activeName())
++	}
++	if err := c.Reveal(4, 1); err != nil { // the Addr field line
++		t.Fatal(err)
++	}
++	if activeName() != "Addr" {
++		t.Fatalf("cursor on Addr: active = %q, want the deepest match", activeName())
++	}
++	if err := c.Reveal(3, 1); err != nil { // the struct keyword line
++		t.Fatal(err)
++	}
++	if activeName() != "Server" {
++		t.Fatalf("cursor on Server: active = %q", activeName())
++	}
++	if err := c.Reveal(1, 1); err != nil { // no symbol here
++		t.Fatal(err)
++	}
++	if activeName() != "" {
++		t.Fatalf("cursor outside symbols: active = %q", activeName())
++	}
++}
++
++func TestStructureDropsStaleResponses(t *testing.T) {
++	c, _ := newCore(t, structContent)
++	showStruct(t, c)
++	version := c.doc.buf.Version()
++	c.ShowStructure("/somewhere/else.go", version, nil)
++	if len(c.structure.nodes) != 4 {
++		t.Fatalf("response for another path was applied: %d nodes", len(c.structure.nodes))
++	}
++	c.ShowStructure(c.doc.Path, version+1, nil)
++	if len(c.structure.nodes) != 4 {
++		t.Fatalf("response for an older version was applied: %d nodes", len(c.structure.nodes))
++	}
++}
++
++func TestBreadcrumbsToggleJumpAndRender(t *testing.T) {
++	c, _ := newCore(t, structContent)
++	// The temp dir path is long; a wide pane keeps the whole bar visible.
++	c.Resize(200, 24)
++	showStruct(t, c)
++	if c.breadcrumbRows() != 0 {
++		t.Fatal("breadcrumbs rows without the setting")
++	}
++
++	keys(c, ":set breadcrumbs<CR>")
++	if c.breadcrumbRows() != 1 {
++		t.Fatalf(":set breadcrumbs did not reserve a row: %d", c.breadcrumbRows())
++	}
++	if !strings.Contains(c.crumbText, "main.go") {
++		t.Fatalf("crumbs without a symbol = %q", c.crumbText)
++	}
++	if err := c.Reveal(8, 1); err != nil { // inside Start
++		t.Fatal(err)
++	}
++	if !strings.Contains(c.crumbText, "› Start") {
++		t.Fatalf("crumbs inside Start = %q", c.crumbText)
++	}
++	_, _, _, height := c.editorArea()
++	if c.textRows() != height-3 {
++		t.Fatalf("textRows = %d, want %d", c.textRows(), height-3)
++	}
++	lines, _ := rows(c)
++	if !strings.Contains(lines[0], "›") {
++		t.Fatalf("row 0 = %q, want the breadcrumbs bar", lines[0])
++	}
++
++	// Clicking the symbol segment jumps to its declaration.
++	hit := c.crumbHits[len(c.crumbHits)-1]
++	if hit.node < 0 {
++		t.Fatal("last crumb segment is not a symbol")
++	}
++	c.breadcrumbClick((hit.start + hit.end) / 2)
++	if line := strings.Count(text(c)[:head(c)], "\n"); line != 6 {
++		t.Fatalf("crumb click left the cursor on line %d, want line 7", line+1)
++	}
++
++	keys(c, ":set nobreadcrumbs<CR>")
++	if c.breadcrumbRows() != 0 || c.crumbText != "" {
++		t.Fatalf(":set nobreadcrumbs did not clear the bar: rows=%d text=%q", c.breadcrumbRows(), c.crumbText)
++	}
++}
++
++func TestStructureRenderDoesNotAllocate(t *testing.T) {
++	c, _ := newCore(t, structContent)
++	c.Resize(80, 24)
++	c.cfg.Breadcrumbs = true
++	c.rebuildCrumbs()
++	keys(c, ":tile structure<CR>")
++	showStruct(t, c)
++	if err := c.Reveal(8, 1); err != nil {
++		t.Fatal(err)
++	}
++	var g ui.Grid
++	c.Render(&g)
++	if n := testing.AllocsPerRun(50, func() { c.Render(&g) }); n != 0 {
++		t.Fatalf("Render with structure tile and breadcrumbs allocated %.2f times per frame", n)
++	}
++}
++
++func TestStructureLayoutPersisted(t *testing.T) {
++	c, _ := newCore(t, structContent)
++	c.Resize(80, 24)
++	keys(c, ":tile structure<CR>")
++	l := c.Layout()
++	found := false
++	for _, name := range l.Tiles {
++		if name == "structure" {
++			found = true
++		}
++	}
++	if !found {
++		t.Fatalf("layout tiles = %q, want structure", l.Tiles)
++	}
++	c2, _ := newCore(t, structContent)
++	c2.Resize(80, 24)
++	c2.ApplyLayout(l)
++	if !c2.structureOpen() {
++		t.Fatal("ApplyLayout did not restore the structure tile")
++	}
++}
+diff --git a/internal/core/terminal.go b/internal/core/terminal.go
+index ec651c6..4e24b73 100644
+--- a/internal/core/terminal.go
++++ b/internal/core/terminal.go
+@@ -22,6 +22,7 @@ const (
+ 	panelCommit
+ 	panelTest
+ 	panelDB
++	panelStructure
+ 	panelKindCount
+ )
+ 
+@@ -94,15 +95,16 @@ func defaultTileSides(t config.Tiles) [panelKindCount]string {
+ 		return fallback
+ 	}
+ 	return [panelKindCount]string{
+-		panelTerminal: pick(t.Terminal, def.Terminal),
+-		panelProject:  pick(t.Project, def.Project),
+-		panelDebug:    pick(t.Debug, def.Debug),
+-		panelGit:      pick(t.Git, def.Git),
+-		panelChat:     pick(t.Chat, def.Chat),
+-		panelProblems: pick(t.Problems, def.Problems),
+-		panelCommit:   pick(t.Commit, def.Commit),
+-		panelTest:     pick(t.Test, def.Test),
+-		panelDB:       pick(t.DB, def.DB),
++		panelTerminal:  pick(t.Terminal, def.Terminal),
++		panelProject:   pick(t.Project, def.Project),
++		panelDebug:     pick(t.Debug, def.Debug),
++		panelGit:       pick(t.Git, def.Git),
++		panelChat:      pick(t.Chat, def.Chat),
++		panelProblems:  pick(t.Problems, def.Problems),
++		panelCommit:    pick(t.Commit, def.Commit),
++		panelTest:      pick(t.Test, def.Test),
++		panelDB:        pick(t.DB, def.DB),
++		panelStructure: pick(t.Structure, def.Structure),
+ 	}
+ }
+ 
+@@ -1034,6 +1036,18 @@ func (c *Core) tileCommand(arg string) {
+ 			return
+ 		}
+ 		c.showTestPanel(true)
++	case "structure", "outline":
++		if direction != "" {
++			if err := c.setPanelKindSide(panelStructure, direction); err != nil {
++				c.fail(err.Error())
++				return
++			}
++		}
++		if c.structureOpen() {
++			c.FocusTerminal(structurePanelID)
++			return
++		}
++		c.openStructure()
+ 	case "db", "database":
+ 		if direction != "" {
+ 			if err := c.setPanelKindSide(panelDB, direction); err != nil {
+@@ -1047,7 +1061,7 @@ func (c *Core) tileCommand(arg string) {
+ 		}
+ 		c.dbOpenTile()
+ 	default:
+-		c.fail("unknown tile " + f[0] + ": try project, debug, git, chat, problems, commit, test or db")
++		c.fail("unknown tile " + f[0] + ": try project, structure, debug, git, chat, problems, commit, test or db")
+ 	}
+ }
+ 
+@@ -1085,6 +1099,8 @@ func (c *Core) componentKey(key string) {
+ 		c.testKey(key)
+ 	case panelDB:
+ 		c.dbTileKey(key)
++	case panelStructure:
++		c.structureKey(key)
+ 	}
+ }
+ 
+@@ -1107,6 +1123,8 @@ func (c *Core) componentMouse(panel *terminalState, x, y, w, h int, m Mouse) {
+ 		c.testTileMouse(panel, x, y, w, h, m)
+ 	case panelDB:
+ 		c.dbTileMouse(panel, x, y, w, h, m)
++	case panelStructure:
++		c.structureTileMouse(panel, x, y, w, h, m)
+ 	}
+ }
+ 
+@@ -1143,6 +1161,8 @@ func (c *Core) renderTerminalPanel(g *ui.Grid, panel *terminalState, x, y, w, h
+ 		c.renderTestTile(g, x, contentY, w, rows, focused)
+ 	case panelDB:
+ 		cur = c.renderDBTile(g, x, contentY, w, rows, focused)
++	case panelStructure:
++		c.renderStructureTile(g, x, contentY, w, rows, focused)
+ 	default:
+ 		f := &panel.frame
+ 		for row := 0; row < min(rows, f.Height); row++ {
+@@ -1179,6 +1199,8 @@ func (c *Core) renderTerminalPanel(g *ui.Grid, panel *terminalState, x, y, w, h
+ 		statusEnd = g.Text(x, statusY, x+w, c.testStatusLine(), statusStyle)
+ 	case panelDB:
+ 		statusEnd = g.Text(x, statusY, x+w, c.dbStatusLine(), statusStyle)
++	case panelStructure:
++		statusEnd = g.Text(x, statusY, x+w, c.structure.status, statusStyle)
+ 	default:
+ 		statusEnd = g.Text(x, statusY, x+w, panel.status, statusStyle)
+ 	}
+diff --git a/internal/core/test_ui.go b/internal/core/test_ui.go
+index 258a2dc..0669155 100644
+--- a/internal/core/test_ui.go
++++ b/internal/core/test_ui.go
+@@ -221,10 +221,10 @@ func (c *Core) testMark(line int) (rune, ui.Style) {
+ // testCaseAt maps an editor-pane cell (x relative to active pane, y relative
+ // to editorArea) to the test whose gutter play button was clicked.
+ func (c *Core) testCaseAt(x, y int) (task.TestCase, bool) {
+-	if x < 0 || y < c.tabRows() {
++	if x < 0 || y < c.tabRows()+c.breadcrumbRows() {
+ 		return task.TestCase{}, false
+ 	}
+-	row := y - c.tabRows()
++	row := y - c.tabRows() - c.breadcrumbRows()
+ 	if row >= c.textRows() {
+ 		return task.TestCase{}, false
+ 	}
+diff --git a/internal/core/tile_shortcuts.go b/internal/core/tile_shortcuts.go
+index 8a8709c..3874c62 100644
+--- a/internal/core/tile_shortcuts.go
++++ b/internal/core/tile_shortcuts.go
+@@ -1,8 +1,7 @@
+ package core
+ 
+ // Space 1..9 toggles docked tool windows, IDEA-style. The mapping is fixed
+-// and documented in :help; slot 2 (Structure) has no panel yet and reports
+-// that instead of doing anything. Every slot follows the same rule: hidden
++// and documented in :help. Every slot follows the same rule: hidden
+ // opens and focuses, visible but unfocused focuses, focused collapses — the
+ // same open/focus/collapse helpers the tool strip and :tile use.
+ 
+@@ -12,7 +11,7 @@ func (c *Core) toggleTileShortcut(digit string) {
+ 	case "1":
+ 		c.toggleProject()
+ 	case "2":
+-		c.info("structure: not implemented yet")
++		c.toggleTileByID(structurePanelID, c.openStructure)
+ 	case "3":
+ 		c.toggleTileByID(problemsPanelID, c.openProblems)
+ 	case "4":
+diff --git a/internal/core/tile_shortcuts_test.go b/internal/core/tile_shortcuts_test.go
+index ffd4a93..fdb358a 100644
+--- a/internal/core/tile_shortcuts_test.go
++++ b/internal/core/tile_shortcuts_test.go
+@@ -67,15 +67,9 @@ func TestTileShortcutsGitCommitDB(t *testing.T) {
+ 	}
+ }
+ 
+-func TestTileShortcutStructureUnimplemented(t *testing.T) {
++func TestTileShortcutStructure(t *testing.T) {
+ 	c, _ := newCore(t, "package main\n")
+-	keys(c, " 2")
+-	if len(c.terminals) != 0 || c.terminal.id != "" {
+-		t.Fatalf("Space 2 opened a tile: terminals=%v focused=%q", c.terminals, c.terminal.id)
+-	}
+-	if !strings.Contains(c.msg, "structure") {
+-		t.Fatalf("Space 2 message = %q, want structure notice", c.msg)
+-	}
++	cycleTile(t, c, "2", structurePanelID, true)
+ }
+ 
+ func TestTileShortcutAgentWithoutAgent(t *testing.T) {
+diff --git a/internal/core/toolstrip.go b/internal/core/toolstrip.go
+index eba17c8..2b2207f 100644
+--- a/internal/core/toolstrip.go
++++ b/internal/core/toolstrip.go
+@@ -6,7 +6,7 @@ const (
+ 	toolStripWidthCells = 4
+ 	toolStripIndicatorX = 0
+ 	toolStripIconX      = 1
+-	toolStripCount      = 7
++	toolStripCount      = 8
+ )
+ 
+ type toolStripItem struct {
+@@ -21,6 +21,7 @@ type toolStripItem struct {
+ // East Asian Ambiguous exception; ezh measures it as one cell.
+ var toolStripItems = [toolStripCount]toolStripItem{
+ 	{name: "project", icon: '≡', kind: panelProject, id: projectPanelID, hotkey: '1'},
++	{name: "structure", icon: '⧉', kind: panelStructure, id: structurePanelID, hotkey: '2'},
+ 	{name: "commit", icon: '✔', kind: panelCommit, id: commitPanelID, hotkey: '5'},
+ 	{name: "git", icon: '⇅', kind: panelGit, id: gitPanelID, hotkey: '4'},
+ 	{name: "problems", icon: '⊗', kind: panelProblems, id: problemsPanelID, hotkey: '3'},
+@@ -40,13 +41,13 @@ func (c *Core) toolStripRows() [toolStripCount]int {
+ 	var rows [toolStripCount]int
+ 	switch {
+ 	case c.h >= 17:
+-		rows = [toolStripCount]int{1, 3, 5, 7, 9, 11, 14}
++		rows = [toolStripCount]int{1, 3, 5, 7, 9, 11, 13, 15}
+ 	case c.h >= 12:
+-		rows = [toolStripCount]int{0, 2, 4, 6, 8, 10, 11}
++		rows = [toolStripCount]int{0, 2, 4, 6, 8, 9, 10, 11}
+ 	case c.h >= 8:
+-		rows = [toolStripCount]int{0, 1, 2, 3, 4, 5, 7}
++		rows = [toolStripCount]int{0, 1, 2, 3, 4, 5, 6, 7}
+ 	default:
+-		rows = [toolStripCount]int{0, 1, 2, 3, 4, 5, 6}
++		rows = [toolStripCount]int{0, 1, 2, 3, 4, 5, 6, 7}
+ 	}
+ 	for i, y := range rows {
+ 		if y >= c.h {
+@@ -133,7 +134,7 @@ func (c *Core) toolStripItemCollapsed(item toolStripItem) bool {
+ 
+ func isComponentPanelID(id string) bool {
+ 	switch id {
+-	case projectPanelID, debugPanelID, gitPanelID, problemsPanelID, commitPanelID, testPanelID, dbPanelID:
++	case projectPanelID, structurePanelID, debugPanelID, gitPanelID, problemsPanelID, commitPanelID, testPanelID, dbPanelID:
+ 		return true
+ 	}
+ 	return false
+@@ -170,6 +171,12 @@ func (c *Core) toggleToolStripItem(item toolStripItem) {
+ 		} else {
+ 			c.showProjectPanel()
+ 		}
++	case "structure":
++		if c.structureOpen() {
++			c.collapseTerminal(structurePanelID)
++		} else {
++			c.openStructure()
++		}
+ 	case "commit":
+ 		if c.commitOpen() {
+ 			c.collapseTerminal(commitPanelID)
+diff --git a/internal/core/toolstrip_test.go b/internal/core/toolstrip_test.go
+index 348931d..f265f09 100644
+--- a/internal/core/toolstrip_test.go
++++ b/internal/core/toolstrip_test.go
+@@ -47,6 +47,19 @@ func TestMultiSideIDEADefaults(t *testing.T) {
+ 	}
+ }
+ 
++// toolStripYFor finds the rendered row of a tool strip item by name, so the
++// tests survive icon order changes.
++func toolStripYFor(t *testing.T, c *Core, name string) int {
++	t.Helper()
++	for i, item := range toolStripItems {
++		if item.name == name {
++			return c.toolStripY[i]
++		}
++	}
++	t.Fatalf("no tool strip item %q", name)
++	return -1
++}
++
+ func TestToolStripClickTogglesTiles(t *testing.T) {
+ 	c, _ := newCore(t, "package main\n")
+ 	c.cfg.ToolStrip = true
+@@ -88,7 +101,7 @@ func TestToolStripClickTogglesTiles(t *testing.T) {
+ 	}
+ 
+ 	// Clicking the Problems icon opens Problems at the bottom.
+-	probY := c.toolStripY[3]
++	probY := toolStripYFor(t, c, "problems")
+ 	c.Mouse(Mouse{X: 1, Y: probY, Action: Press})
+ 	if !c.problemsOpen() {
+ 		t.Fatal("clicking problems icon did not open problems tile")
+@@ -98,7 +111,7 @@ func TestToolStripClickTogglesTiles(t *testing.T) {
+ 	}
+ 
+ 	// Clicking the Agent icon with no running agents queues AgentRun.
+-	agentY := c.toolStripY[5]
++	agentY := toolStripYFor(t, c, "agent")
+ 	c.Mouse(Mouse{X: 1, Y: agentY, Action: Press})
+ 	req, ok := c.TakeAgentRequest()
+ 	if !ok || req.Action != AgentRun {
+diff --git a/internal/lsp/lsp.go b/internal/lsp/lsp.go
+index 744b23e..afc4f48 100644
+--- a/internal/lsp/lsp.go
++++ b/internal/lsp/lsp.go
+@@ -99,6 +99,17 @@ type Symbol struct {
+ 	Container string `json:"containerName,omitempty"`
+ }
+ 
++// SymbolNode is one declaration with its nested declarations, as returned
++// by a hierarchical textDocument/documentSymbol response. Range spans the
++// whole declaration; SelRange is the name range used for jumping.
++type SymbolNode struct {
++	Name     string
++	Kind     int
++	Range    Range
++	SelRange Range
++	Children []SymbolNode
++}
++
+ // CallItem is one function or method in a call hierarchy.
+ type CallItem struct {
+ 	Name           string
+diff --git a/internal/lsp/manager.go b/internal/lsp/manager.go
+index 6ed811a..a914e73 100644
+--- a/internal/lsp/manager.go
++++ b/internal/lsp/manager.go
+@@ -304,6 +304,16 @@ func (m *Manager) DocumentSymbols(ctx context.Context, path string) ([]Symbol, e
+ 	return c.DocumentSymbols(ctx, path)
+ }
+ 
++// DocumentSymbolsTree lists one file's declarations as a tree for the outline
++// view. It returns no nodes when the server lacks document symbol support.
++func (m *Manager) DocumentSymbolsTree(ctx context.Context, path string) ([]SymbolNode, error) {
++	c, err := m.client(path)
++	if err != nil {
++		return nil, err
++	}
++	return c.DocumentSymbolsTree(ctx, path)
++}
++
+ // WorkspaceSymbols searches declarations across the workspace.
+ func (m *Manager) WorkspaceSymbols(ctx context.Context, path, query string) ([]Symbol, error) {
+ 	c, err := m.client(path)
+diff --git a/internal/lsp/requests.go b/internal/lsp/requests.go
+index c4df8f5..e018fa5 100644
+--- a/internal/lsp/requests.go
++++ b/internal/lsp/requests.go
+@@ -326,6 +326,53 @@ func parseSymbols(raw json.RawMessage, defaultPath string) []Symbol {
+ 	return out
+ }
+ 
++// DocumentSymbolsTree lists the declarations of one file as a tree, keeping
++// the hierarchy of the documentSymbol response for outline views.
++func (c *Client) DocumentSymbolsTree(ctx context.Context, path string) ([]SymbolNode, error) {
++	if !c.DocumentSymbolsSupported() {
++		return nil, nil
++	}
++	params := map[string]any{"textDocument": map[string]any{"uri": PathToURI(path)}}
++	var raw json.RawMessage
++	if err := c.request(ctx, "textDocument/documentSymbol", params, &raw); err != nil {
++		return nil, err
++	}
++	return parseSymbolTree(raw), nil
++}
++
++// parseSymbolTree converts a documentSymbol response into SymbolNode trees.
++// SymbolInformation responses have no children, so they stay single nodes.
++func parseSymbolTree(raw json.RawMessage) []SymbolNode {
++	if len(raw) == 0 || string(raw) == "null" {
++		return nil
++	}
++	var items []symbolJSON
++	if err := json.Unmarshal(raw, &items); err != nil {
++		return nil
++	}
++	var convert func(item symbolJSON) SymbolNode
++	convert = func(item symbolJSON) SymbolNode {
++		node := SymbolNode{Name: item.Name, Kind: item.Kind}
++		if item.SelectionRange != nil {
++			node.SelRange = *item.SelectionRange
++		}
++		if item.Range != nil {
++			node.Range = *item.Range
++		} else if item.SelectionRange != nil {
++			node.Range = *item.SelectionRange
++		}
++		for _, child := range item.Children {
++			node.Children = append(node.Children, convert(child))
++		}
++		return node
++	}
++	var out []SymbolNode
++	for _, item := range items {
++		out = append(out, convert(item))
++	}
++	return out
++}
++
+ type callItemJSON struct {
+ 	Name           string          `json:"name"`
+ 	Kind           int             `json:"kind"`
+diff --git a/internal/lsp/structure_test.go b/internal/lsp/structure_test.go
+new file mode 100644
+index 0000000..5f3d587
+--- /dev/null
++++ b/internal/lsp/structure_test.go
+@@ -0,0 +1,54 @@
++package lsp
++
++import (
++	"encoding/json"
++	"testing"
++)
++
++func TestParseSymbolTree(t *testing.T) {
++	raw := json.RawMessage(`[
++		{"name": "Server", "kind": 23,
++		 "range": {"start": {"line": 2, "character": 5}, "end": {"line": 8, "character": 1}},
++		 "selectionRange": {"start": {"line": 2, "character": 5}, "end": {"line": 2, "character": 11}},
++		 "children": [
++		 	{"name": "Addr", "kind": 8,
++		 	 "range": {"start": {"line": 3, "character": 1}, "end": {"line": 3, "character": 12}},
++		 	 "selectionRange": {"start": {"line": 3, "character": 1}, "end": {"line": 3, "character": 5}}}
++		 ]},
++		{"name": "main", "kind": 12,
++		 "range": {"start": {"line": 10, "character": 0}, "end": {"line": 12, "character": 1}},
++		 "selectionRange": {"start": {"line": 10, "character": 5}, "end": {"line": 10, "character": 9}}}
++	]`)
++	nodes := parseSymbolTree(raw)
++	if len(nodes) != 2 {
++		t.Fatalf("parsed %d roots, want 2", len(nodes))
++	}
++	if nodes[0].Name != "Server" || nodes[0].Kind != 23 || len(nodes[0].Children) != 1 {
++		t.Fatalf("root = %+v", nodes[0])
++	}
++	child := nodes[0].Children[0]
++	if child.Name != "Addr" || child.Kind != 8 || len(child.Children) != 0 {
++		t.Fatalf("child = %+v", child)
++	}
++	if child.Range.Start.Line != 3 || child.SelRange.Start.Line != 3 {
++		t.Fatalf("child ranges = %+v / %+v", child.Range, child.SelRange)
++	}
++	if nodes[1].Name != "main" || nodes[1].Range.End.Line != 12 {
++		t.Fatalf("second root = %+v", nodes[1])
++	}
++
++	// A SymbolInformation-style response without range falls back to the
++	// selection range.
++	flat := parseSymbolTree(json.RawMessage(
++		`[{"name": "x", "kind": 1, "selectionRange": {"start": {"line": 1, "character": 2}, "end": {"line": 1, "character": 3}}}]`))
++	if len(flat) != 1 || flat[0].Range != flat[0].SelRange {
++		t.Fatalf("range fallback = %+v", flat)
++	}
++
++	// Empty and malformed responses stay empty instead of failing.
++	for _, empty := range []json.RawMessage{nil, []byte("null"), []byte(""), []byte("not json")} {
++		if got := parseSymbolTree(empty); len(got) != 0 {
++			t.Fatalf("parseSymbolTree(%q) = %+v, want no nodes", string(empty), got)
++		}
++	}
++}
+diff --git a/internal/server/lsp.go b/internal/server/lsp.go
+index be50eb1..af55898 100644
+--- a/internal/server/lsp.go
++++ b/internal/server/lsp.go
+@@ -398,6 +398,15 @@ func (s *Session) handleLSPRequest(req core.LSPRequest) {
+ 		}
+ 		choices := s.symbolChoices(symbols)
+ 		s.run(func(c *core.Core) { c.ShowSymbols("Symbols", choices) })
++	case core.LSPDocumentStructure:
++		// The outline is a background refresh; a server without document
++		// symbol support or a failed request stays quiet.
++		nodes, err := s.lsp.DocumentSymbolsTree(ctx, req.Path)
++		if err != nil {
++			return
++		}
++		converted := s.structureNodes(req.Path, nodes)
++		s.run(func(c *core.Core) { c.ShowStructure(req.Path, req.Version, converted) })
+ 	case core.LSPWorkspaceSymbols:
+ 		symbols, err := s.lsp.WorkspaceSymbols(ctx, req.Path, req.Query)
+ 		if err != nil {
+@@ -444,6 +453,41 @@ func (s *Session) callChoices(items []lsp.CallItem) []core.LocationChoice {
+ 	return out
+ }
+ 
++// structureNodes converts an LSP symbol tree to core outline nodes, reading
++// the file at most once to translate UTF-16 columns.
++func (s *Session) structureNodes(path string, nodes []lsp.SymbolNode) []core.StructureNode {
++	if len(nodes) == 0 {
++		return nil
++	}
++	text, _ := os.ReadFile(path)
++	return structureNodesAt(path, nodes, text)
++}
++
++func structureNodesAt(path string, nodes []lsp.SymbolNode, text []byte) []core.StructureNode {
++	out := make([]core.StructureNode, 0, len(nodes))
++	for i := range nodes {
++		n := &nodes[i]
++		sel := n.SelRange
++		if sel == (lsp.Range{}) {
++			sel = n.Range
++		}
++		line, col := sel.Start.Line+1, sel.Start.Character+1
++		if text != nil {
++			line, col = positionLineCol(text, sel.Start)
++		}
++		cn := core.StructureNode{
++			Name: n.Name, Kind: n.Kind, Path: path,
++			Line: line, Col: col,
++			StartLine: n.Range.Start.Line, EndLine: n.Range.End.Line,
++		}
++		if len(n.Children) > 0 {
++			cn.Children = structureNodesAt(path, n.Children, text)
++		}
++		out = append(out, cn)
++	}
++	return out
++}
++
+ // symbolChoices converts LSP symbols to palette entries, reading each file at
+ // most once to translate UTF-16 columns.
+ func (s *Session) symbolChoices(symbols []lsp.Symbol) []core.SymbolChoice {
+diff --git a/internal/server/lsp_test.go b/internal/server/lsp_test.go
+index 95b9987..2548968 100644
+--- a/internal/server/lsp_test.go
++++ b/internal/server/lsp_test.go
+@@ -114,6 +114,7 @@ func TestLSPCompletionFlow(t *testing.T) {
+ 	if err := cli.Call(ctx, proto.MethodUIAttach, proto.AttachParams{Width: 60, Height: 20}, nil); err != nil {
+ 		t.Fatal(err)
+ 	}
++	var lastFrames []string
+ 	waitFrame := func(needle string) {
+ 		t.Helper()
+ 		deadline := time.After(5 * time.Second)
+@@ -123,7 +124,14 @@ func TestLSPCompletionFlow(t *testing.T) {
+ 				if frameContains(f, needle) {
+ 					return
+ 				}
++				lastFrames = append(lastFrames, frameText(f))
++				if len(lastFrames) > 8 {
++					lastFrames = lastFrames[1:]
++				}
+ 			case <-deadline:
++				for i, f := range lastFrames {
++					t.Logf("frame %d: %q", i, f)
++				}
+ 				t.Fatalf("no frame containing %q", needle)
+ 			}
+ 		}
+@@ -147,6 +155,69 @@ func TestLSPCompletionFlow(t *testing.T) {
+ 	}
+ }
+ 
++func TestLSPStructureFlow(t *testing.T) {
++	if os.Getenv("EZHLSP_SERVER_FAKE") == "1" {
++		fakeServerLSP()
++		return
++	}
++	t.Setenv("EZHLSP_SERVER_FAKE", "1")
++	opt, _, _, cleanup := newTestSessionWith(t, "package main\n", func(opt *Options) {
++		opt.Languages = map[string]config.Language{
++			"go": {
++				Extensions: []string{".go"}, RootMarkers: []string{"go.mod"},
++				Command: []string{os.Args[0], "-test.run=TestLSPStructureFlow"}, LanguageID: "go",
++			},
++		}
++	})
++	defer cleanup()
++
++	cli := dialSession(t, opt.Paths, opt.Name)
++	defer cli.Close()
++	initialize(t, cli)
++	frames := make(chan proto.Frame, 64)
++	cli.Handle(proto.MethodUIFrame, func(raw json.RawMessage) {
++		var f proto.Frame
++		if json.Unmarshal(raw, &f) == nil {
++			select {
++			case frames <- f:
++			default:
++			}
++		}
++	})
++	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
++	defer cancel()
++	// The temp dir path is long; a wide pane keeps the whole breadcrumbs bar
++	// visible so the test can assert on its separator.
++	if err := cli.Call(ctx, proto.MethodUIAttach, proto.AttachParams{Width: 200, Height: 24}, nil); err != nil {
++		t.Fatal(err)
++	}
++	waitFrame := func(needle string) {
++		t.Helper()
++		deadline := time.After(5 * time.Second)
++		for {
++			select {
++			case f := <-frames:
++				if frameContains(f, needle) {
++					return
++				}
++			case <-deadline:
++				t.Fatalf("no frame containing %q", needle)
++			}
++		}
++	}
++	waitFrame("package main")
++	// :tile structure asks the fake server for the document outline.
++	for _, k := range []string{":", "t", "i", "l", "e", " ", "s", "t", "r", "u", "c", "t", "u", "r", "e", "<CR>"} {
++		notify(t, cli, proto.MethodInputKey, proto.InputKey{Key: k})
++	}
++	waitFrame("fakeFunc")
++	// The structure tile took focus; Esc returns to the editor first.
++	for _, k := range []string{"<Esc>", ":", "s", "e", "t", " ", "b", "r", "e", "a", "d", "c", "r", "u", "m", "b", "s", "<CR>"} {
++		notify(t, cli, proto.MethodInputKey, proto.InputKey{Key: k})
++	}
++	waitFrame("›")
++}
++
+ func fakeServerLSP() {
+ 	r := bufio.NewReaderSize(os.Stdin, 64<<10)
+ 	write := func(v any) {
+@@ -184,9 +255,15 @@ func fakeServerLSP() {
+ 		switch msg.Method {
+ 		case "initialize":
+ 			reply(msg.ID, map[string]any{
+-				"capabilities": map[string]any{},
++				"capabilities": map[string]any{"documentSymbolProvider": true},
+ 				"serverInfo":   map[string]any{"name": "fake-lsp", "version": "1"},
+ 			})
++		case "textDocument/documentSymbol":
++			reply(msg.ID, []any{map[string]any{
++				"name": "fakeFunc", "kind": 12,
++				"range":          map[string]any{"start": lsp.Position{Line: 0, Character: 5}, "end": lsp.Position{Line: 0, Character: 16}},
++				"selectionRange": map[string]any{"start": lsp.Position{Line: 0, Character: 5}, "end": lsp.Position{Line: 0, Character: 13}},
++			}})
+ 		case "textDocument/didOpen", "textDocument/didChange":
+ 			var p struct {
+ 				TextDocument struct {

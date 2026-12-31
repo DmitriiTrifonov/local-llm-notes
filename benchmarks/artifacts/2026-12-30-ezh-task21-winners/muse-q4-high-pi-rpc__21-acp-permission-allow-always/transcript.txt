@@ -1,0 +1,422 @@
+connected to pi --mode rpc --no-session --offline --provider local --model muse-glimmer-1.5-30b-q4 --thinking high
+model: Muse Glimmer 1.5 30B Q4+DFlash (local) (local/muse-glimmer-1.5-30b-q4) · effort: high
+worktree: /Users/comanche_ak/.ezh/state/worktrees/bench-ezh-task21-winners/exp-ezh-task21-winners-muse-q4-high-pi-rpc__21-acp-permission-allow-always (branch exp/ezh-task21-winners/muse-q4-high-pi-rpc__21-acp-permission-allow-always)
+permissions: auto
+you: Read docs/tasks/21-acp-permission-allow-always.md and AGENTS.md. First write a concise checklist (5-15 lines: files to edit, exact change, tests) to .plan.md in the worktree root (do not commit .plan.md) and update it as you go. Implement task 21 inside this worktree following existing repo conventions, add focused tests, and run `go test ./...`. Remove .plan.md and commit your changes on this worktree branch when done (never commit or push to `main` or `master`).
+thinking: Read docs/tasks/21-acp-permission-allow-always.md and AGENTS.md. First write concise checklist (5-15 lines: files to edit, exact change, tests) to .plan.md in worktree root (do not commit .plan.md) and update it as you go. Implement task 21 inside worktree following existing repo conventions, add focused tests, and run `go test ./...`. Remove .plan.md and commit changes on this worktree branch when done (never commit or push to main or master).
+
+Need read files.
+agent: Reading task 21 spec and repo conventions, then drafting the plan.
+tool: read docs/tasks/21-acp-permission-allow-always.md [running]
+tool: read AGENTS.md [running]
+tool: read completed (1ms)
+tool: read completed (2ms)
+thinking: Explore acp permission code.
+tool: bash git status --short --branch; git log --oneline -3; grep -rn "pickPermission\|... [running]
+tool: bash completed (103ms)
+tool: read internal/server/acp.go [running]
+tool: read internal/core/approval.go [running]
+tool: read internal/server/policy.go [running]
+tool: read internal/acp/elicitation.go [running]
+tool: read completed (1ms)
+tool: read completed (2ms)
+tool: read completed (1ms)
+tool: read completed (2ms)
+thinking: Check acp types, tests, api handling, approval tests
+tool: bash grep -n "PermissionOption\|PermissionRequest\|PermissionOutcome" -r internal ... [running]
+tool: bash completed (53ms)
+tool: read internal/acp/client.go [running]
+tool: read internal/core/approval_test.go [running]
+tool: read internal/server/acp_test.go [running]
+tool: read docs/tasks/README.md [running]
+tool: read completed (1ms)
+tool: read completed (1ms)
+tool: read completed (2ms)
+tool: read completed (2ms)
+thinking: Design decision.
+
+Need expose allow_always / reject_always in approval popup, show every standard option present, keep binary for only once, preserve auto/semi/ask and IsChoicePermission, journal distinct, keyboard fast.
+
+Existing approval flow: core approvalState list is queue of requests (multiple agents). Selection j/k selects request, y/n decide selected, a/s switch mode for ACP. Server approvalEntry result chan bool, permissions string.
+
+We need extend to decision enum.
+
+Simplest robust: Add to core:
+
+ApprovalDecision kind: allow bool + always bool + permissions string. Or enum ApprovalDecisionKind: RejectOnce, AllowOnce, RejectAlways, AllowAlways ?
+
+But existing tests use TakeApprovalDecision returning (id, allow, permissions, ok). Changing signature breaks? Search callers: api.go only + tests. Could extend return to include always bool. That is clean.
+
+Alternatively keep TakeApprovalDecision signature and add ??? Better extend: (id string, allow, always bool, permissions string, ok bool)
+
+Server: approvalEntry.result chan approvalResult struct {allow, always bool} ??? Or chan permissionDecision.
+
+policy.go: askApprovalFor returns (allow, answered) used by guard (MCP). Keep that wrapper calling new askApprovalDecision which returns decision. ACP permission uses askApprovalDecision directly.
+
+ApprovalEntry needs distinguish: if always only meaningful for ACP tool? For MCP, y/n => allow once / reject once (always false). For ACP, when request has *_always options, user can pick A? Wait conflict: 'a' currently means allow+switch to auto mode. That's different. Task says: "Keep keyboard navigation fast and consistent ... (y / a / n or arrow keys + Enter, Esc to cancel)" and scope says show every standard option.
+
+Need decide keys:
+
+Options present in p.Options determine available decisions. But core approval currently doesn't know options! ApprovalInfo only ID/Agent/Method/Detail. Need propagate option kinds / availability to core so modal can show choices and know which keys valid.
+
+Approach: ApprovalInfo gains field e.g. `Options []ApprovalOption` ??? Or booleans `HasAllowAlways, HasRejectAlways`? But task says show every standard option actually present. So pass kinds.
+
+Better: add to ApprovalInfo: `AllowAlways bool` and `RejectAlways bool`? Simpler than generic list, and render lines? Wait modal currently lists requests, not options. Need per-request options display.
+
+Alternative design: When ACP request has any *_always option, approval modal becomes ??? Could switch to a per-request decision sub-state: core shows options for selected request and navigates with j/k + Enter? But existing j/k navigates requests; mixing confusing.
+
+Simpler UX preserving current: keep request list navigation, and add keys for always variants that only work when selected request offers them:
+
+- y / Enter : allow once (if allow_once present? fallback to allow_always if only that? pickPermission logic handles)
+- n / Esc : reject once (fallback reject_always)
+- ??? Allow Always: need distinct key not conflicting with 'a' (auto mode switch). Task suggestion: "y / a / n or arrow keys + Enter". Maybe reinterpret: 'A' (shift-a) = Allow Always, 'N' ??? But current code: "y","Y" allow, "n","N" reject, "a","A" auto, "s","S" semi. So uppercase already used.
+
+Could use:
+- `A` (already auto) — no.
+- Use `Shift` ??? Hmm.
+
+Alternative: When always options present, show footer: `y allow · Y allow always · n deny · N deny always · a auto · s semi ...` and remap: Y = allow always (instead of allow once), N = reject always. But then existing tests? Check tests using Y/N? No, only y,n,a,s. Changing Y/N semantics only when always options present is safe and preserves y/n. When only once options, Y/N remain once (fallback). That fits "y / a / n" hint? a still auto mode.
+
+But is Y intuitive? Footer explains. Also maybe add arrow navigation for options? Task acceptance: "user sees and can select Allow Always" and "keyboard navigation fast and consistent (y / a / n or arrow keys + Enter, Esc to cancel)". Could also support: pressing ??? Let's think of design that is testable and clear:
+
+Add fields to ApprovalInfo: `AllowAlways, RejectAlways bool` (derived server-side from p.Options kinds). Core decides:
+
+- y: allow once
+- Y: allow always if available else allow once
+- n: reject once
+- N: reject always if available else reject once
+- Esc: currently mapped to reject (decideApproval(false)). Task says Esc to cancel. Existing behavior: Esc = reject (answered=false in server? Wait check: decideApproval(false) sets decision, resolveApproval sends false, askApprovalFor returns allow=false, answered=true. So ACP returns reject once, not cancelled. Hmm task acceptance: "Unit/server tests cover allow_always selection, allow_once fallback, and cancel (Esc)". So Esc should be ??? In existing code Esc is reject. Need distinguish unanswered/cancelled: add decision kind Cancelled? That would be new: Esc produces no decision? But then modal stays? Or decision with answered=false.
+
+Check existing tests for Esc? Search.
+agent: Current flow hardcodes `always=false` and `Esc` rejects. Checking how cancel is handled elsewhere before designing the decision enum.
+tool: bash grep -rn "Esc" internal/core/*_test.go internal/server/*_test.go | head -n 10... [running]
+tool: bash completed (15ms)
+thinking: Existing Esc in approval = reject. Task says tests cover cancel (Esc). Possibly they expect Esc -> cancelled outcome for ACP. That would be change: Esc should produce unanswered decision? But then how does queue progress? Decision entry removed but result channel gets "cancelled" signal distinct from reject.
+
+Design decision enum in server:
+
+type approvalDecision struct { allow, always, answered bool ??? } Or enum: approvalCancel, approvalRejectOnce, approvalRejectAlways, approvalAllowOnce, approvalAllowAlways, plus permissions mode switch (implies allow once? Existing a/s: allow, pickPermission with false => allow_once preferring order, and switch mode. Preserve.)
+
+Simplify core: approvalDecision { id string; allow bool; always bool; permissions string; answered bool; set bool } where answered false = Esc cancel. TakeApprovalDecision returns (id, allow, always, permissions, answered, ok?) Hmm need distinguish set vs ... Let's define return: (id string, allow, always, permissions string, answered, ok bool) ??? Too many.
+
+Alternative cleaner: introduce type in core:
+
+type ApprovalDecisionKind int const (ApprovalDeny, ApprovalAllow, ApprovalCancel?) plus Always bool field? But existing callers...
+
+Maybe define struct return:
+
+func (c *Core) TakeApprovalDecision() (ApprovalDecision, bool)
+
+type ApprovalDecision struct { ID string; Allow bool; Always bool; Permissions string; Answered bool }
+
+But then updating existing tests/api is straightforward. However task says "Do not break existing MCP/tool approval callers that only need binary (allow, answered)". Internal API change is okay if wrappers preserve.
+
+Server side: approvalEntry.result chan approvalResult where struct {allow, always, answered bool} ??? Or use core.ApprovalDecision minus ID.
+
+Simpler plumbing: keep TakeApprovalDecision signature extended by one bool: (id string, allow, always bool, permissions string, answered bool, ok bool) - 6 returns clunky but minimal diff, tests readable. Hmm.
+
+I prefer struct approach: clean, extensible, tests check fields. Look at similar patterns in core: TakeQuestionAnswer returns struct, ReviewKey returns decision enum. So struct fits conventions.
+
+Check all usages of TakeApprovalDecision:
+tool: bash grep -rn "TakeApprovalDecision\|resolveApproval\|askApprovalFor\|askApproval\... [running]
+tool: bash completed (71ms)
+thinking: Only few places. Use struct decision.
+
+Plan design final:
+
+Core:
+- ApprovalInfo add `Options []string` ? Or bools. To "show every standard option actually present", render modal: for selected ACP entry, show option labels line(s) e.g. `  Allow once · Allow always · Reject once · Reject always` derived from kinds. Need mapping kind->label: allow_once="Allow once", allow_always="Allow always", reject_once="Reject once", reject_always="Reject always". Generic: store kinds []string in ApprovalInfo (`PermissionKinds []string`). Server sets from p.Options (dedup preserving order). Core SetApprovals precomputes ??? Render path allocation-free: lines already preformatted in SetApprovals. Add `optionLines []string` parallel? Or single `optionsLine` per entry? Simpler: approvalState add `options []string` parallel to list, precomputed in SetApprovals using helper labelForKind (no alloc per frame? SetApprovals is off render path, called via s.run - acceptable, existing lines preformatted there). Render: if selected entry has optionsLine, draw it under selected line? But height calculation needs account. Easier: append options as extra line in `lines`? But then lines index != list index for selection removal logic. Currently decide removes both list and lines at selected index 1:1. So keep separate slice `optionLines` aligned.
+
+Render height: min(len(lines)+4+ (1 if selected has options?), ...) Need draw options line below selected row, shifting subsequent rows? Complex. Alternative: show options in footer area dynamically: footer text varies per selected entry: if has always options, footer = " y allow · Y allow always · n deny · N deny always · a auto · s semi · Esc cancel · j/k select · Ctrl-q d detach" else existing ACP footer plus " · Esc cancel" ? That shows options via footer, no layout shift. Plus maybe append option labels to selected row line in SetApprovals? Eg line becomes `agent  acp.tool  edit main.go [allow once · allow always · reject once]` That is preformatted, width accounted, visible for selected? Actually all rows would show, that's good - "sees every standard option". But length...
+
+Simpler and clear: In SetApprovals, if PermissionKinds non-empty, append ` — ` + joined human labels to line. Render footer per selected: if AllowAlways or RejectAlways present, use always footer; else ACP footer. And Esc => cancel.
+
+Keys:
+- y, Enter (CR) : allow once
+- Y : allow always if available else allow once (fallback)
+- n : reject once
+- N : reject always if available else reject once
+- Esc : cancel (answered=false, remove entry, server sends cancelled result, ACP returns cancelled, MCP returns approval required error)
+- a/s : allow once + switch mode (preserve; note if only allow_always offered, pickPermission(..., false) fallback will pick allow_always because loop includes always - preserve existing behavior; journal? For a/s, server permission() will see allow=true, always=false, but pickPermission false returns first allow_* in order, could be always. Journal result should reflect picked option kind, not just allow/always flag. So journal logic based on chosen option kind.)
+- j/k, arrows: select request (existing)
+
+Need guard: Y/N always only if selected entry is ACP? PermissionKinds only set for ACP, so check availability via PermissionKinds contains kind. If not available, fallback to once decision (same as y/n) - preserves uppercase behavior previously. But if entry has allow_always but no allow_once, Y picks always, y picks ??? pickPermission(allow,false) returns first allow_* which is always - fine. Journal derived from picked option.
+
+What about decision when permissions mode switch and always? Keep always=false.
+
+Core decision struct:
+```
+type ApprovalDecision struct {
+ ID string
+ Allow bool
+ Always bool
+ Permissions string
+ Answered bool // false = Esc cancel
+}
+func (c *Core) TakeApprovalDecision() (ApprovalDecision, bool) // second bool = set
+```
+Internal field rename to `decision ApprovalDecision` + need set flag separate? Add `decisionSet bool` or include Set unexported in struct returned? Keep internal type separate? Simplify: field `approvalDecision ApprovalDecision` and `approvalDecisionSet bool`.
+
+decideApproval(allow, always bool), decideApprovalMode(allow bool, permissions string) => calls with always false. cancelApproval() => decision {ID, Answered:false}, remove entry.
+
+Helper: hasPermissionKind(a ApprovalInfo, kind string) bool
+selectedPermissionKinds() ...
+
+Render footer selection: compute from selected entry's kinds.
+
+Server policy.go:
+```
+type approvalResult struct { allow, always, answered bool }
+approvalEntry.result chan approvalResult
+func (s *Session) askApprovalFor(...) (allow, answered bool) { d, ok := s.askApprovalDecision(...); return d.Allow, ok && d.Answered } ??? Need signature for ACP.
+```
+Better:
+```
+func (s *Session) askApprovalDecision(ctx, agent, method, detail string, kinds []string) (approvalDecision, bool) // returns struct + answered? Define type approvalDecisionResult?
+```
+Define in policy.go:
+```
+type approvalDecision struct { allow, always, answered bool }
+func (s *Session) askApprovalFor(...) (allow, answered bool) { d, _ := s.askApprovalDecision(..., nil); return d.allow, d.answered }
+func (s *Session) askApprovalDecision(...) (approvalDecision, bool) // bool = decided (channel received vs ctx/quit) ; inside answered flag distinguishes Esc.
+```
+Wait cancelApprovals sends false previously; now send {answered:false}. dropApproval on ctx done: no send, waiter returns unanswered.
+
+resolveApproval(d core.ApprovalDecision) : find, if d.Permissions!="" && allow && answered && ACP then setAgentPermissions, send approvalDecision{allow:d.Allow, always:d.Always, answered:d.Answered}, close.
+
+pendingApprovals copies PermissionKinds.
+
+ACP permission():
+```
+dec, decided := a.s.askApprovalDecision(..., permissionKinds(p.Options))
+if !decided || !dec.answered { return cancelled }
+want := "reject"; if dec.allow {want="allow"}
+option := pickPermission(p.Options, want, dec.always)
+if option=="" return cancelled
+result := ... derive from option kind: allow_always->allowed-always, reject_always->rejected-always, allow_*->allowed, reject_*->rejected (fallback based on want if kind unknown prefix)
+journal...
+```
+Helper `permissionResultFor(optionKind, allow bool) string` or inspect chosen option. pickPermission returns only id; add helper `pickPermissionOption` returning option struct, keep pickPermission wrapper for autoPermissionOption tests? autoPermissionOption uses pickPermission, keep it. In permission(), use pickPermissionOption to get kind for journal. Also auto-approved journal: existing "auto-approved" - keep? Task says record actual decision distinctly; auto mode already picks always via pickPermission(true) but journal says auto-approved - maybe keep, or distinct? Acceptance: Journal records allowed-always / rejected-always distinctly - for manual. Could also make auto use same helper? Safer keep auto-approved for auto (existing tests maybe check? grep).
+tool: bash grep -rn "auto-approved\|allowed\|rejected" internal --include="*.go" | head ... [running]
+tool: bash completed (51ms)
+thinking: Write .plan.md now (5-15 lines).
+tool: write .plan.md [running]
+tool: write completed (1ms)
+thinking: Check help.go snippet and ARCHITECTURE lines exact.
+tool: read internal/core/help.go [running]
+tool: bash sed -n '112,118p;172,188p' docs/ARCHITECTURE.md; grep -n "func newCore\|func ... [running]
+tool: read completed (1ms)
+tool: bash completed (13ms)
+compact: started (threshold)
+compact: done (50,411 -> 27,065 tokens)
+thinking: Now implement core approval.go rewrite sections.
+
+Edits batch:
+
+1. core.go field: `approvalDecision approvalDecision` + add set bool. Check line 80-90 context.
+agent: Plan written. Now implementing the core approval decision (always variants + cancel).
+tool: read internal/core/core.go [running]
+tool: read completed (1ms)
+tool: edit internal/core/core.go [running]
+tool: edit completed (2ms)
+thinking: Now rewrite approval.go whole file via write? It's small, complete rewrite safer, preserves logic + new.
+tool: write internal/core/approval.go [running]
+tool: write completed (1ms)
+thinking: Wait decideApproval logic flawed: decideApprovalMode sets decision then I patch Always — ok but if selected out of range guard returns before patch, fine. But cleaner: pass always through. Refactor: decideApprovalMode(allow, always, permissions). Simpler, less hack.
+tool: edit internal/core/approval.go [running]
+tool: edit completed (1ms)
+thinking: Now layout.go footer usage.
+tool: edit internal/core/layout.go [running]
+tool: edit failed
+  Could not find the exact text in internal/core/layout.go. The old text must match exactly including all whitespace and newlines.
+tool: read internal/core/layout.go [running]
+tool: read failed
+  Offset 1755 is beyond end of file (122 lines total)
+thinking: 122 lines? layout maybe different file? grep result earlier said internal/core/layout.go but maybe renderApproval in ...
+tool: bash grep -rn "Esc reject\|approvalFooter\|func.*[Aa]pproval.*[Rr]ender\|renderApp... [running]
+tool: bash completed (35ms)
+tool: bash grep -rn "renderApprovals" internal/core/; grep -rln "Approvals" internal/core/ [running]
+tool: bash completed (17ms)
+thinking: renderApprovals undefined? Maybe previous summary hallucinated? Check build.
+tool: bash go build ./internal/core/ 2>&1 | head -n 30; git status --short; git diff --stat [running]
+tool: bash completed (497ms)
+thinking: Interesting - renderApprovals was missing before my change too? Check git stash? git show HEAD:internal/core/approval.go | grep render
+tool: bash git show HEAD:internal/core/approval.go | grep -n "render\|footer\|Esc" ; git... [running]
+tool: bash completed (15ms)
+thinking: My rewrite dropped renderApprovals! I hadn't seen it (file truncated earlier?). Restore it from HEAD, adapting footer.
+agent: My rewrite dropped `renderApprovals` — restoring it from HEAD with the new footer.
+tool: bash git show HEAD:internal/core/approval.go | sed -n '1,200p' [running]
+tool: bash completed (8ms)
+thinking: Important differences: original had Russian layout keys, Ctrl-q detach handling in approvalKey, wrap navigation, SetAgentStatus (in approval.go! I dropped it), title fmt.Sprintf. Need restore all, adapting decisions.
+
+My version lost SetAgentStatus - check if elsewhere.
+tool: bash grep -rn "SetAgentStatus\|agentsText" internal/ --include="*.go" | grep -v ap... [running]
+tool: bash completed (36ms)
+thinking: Rewrite approval.go properly incorporating original behaviors:
+
+- detachPrefix / Ctrl-q handling (need check core.go detachPrefix field exists - yes presumably)
+- wrap j/k
+- Russian keys: y/Y н/Н, n/N т/Т, a/A ф/Ф, s/S ы/Ы, j о, k л. What about Y vs y distinction with Russian? "Н" is Y on Russian layout (Shift-н). So Y case includes "Н". Similarly N = "Т". Keep.
+- a/s guard non-ACP inside decideApprovalMode (original). Keep that guard - my version guarded at key level; keep guard inside decideApprovalMode as original plus always only ACP? decideApproval Y/N: if non-ACP, PermissionKinds empty so always false - fine.
+- Title: fmt.Sprintf(" Agents waiting (%d) ", len(list))
+- SetApprovals: active = len>0, title always recomputed, selected clamp max(len-1,0)
+- SetAgentStatus restore.
+- Approvals() return c.approval.list (original returned slice directly; my copy safer but change? Keep original direct? Tests? Keep copy - harmless? pendingApprovals server uses Approvals? No, server builds its own. Keep copy.)
+- decideApprovalMode(allow, always, permissions): guard permissions!="" && non-ACP return (no decision). Set decision, remove row, clamp, active.
+- cancelApproval: remove row, decision Answered false, no mode.
+- approvalKey returns true always when active (consume all keys) - original. My version returned false for unknown; change to always true (preserve detach handling). Need check how approvalKey invoked in core.go.
+tool: bash grep -n "approvalKey\|detachPrefix" internal/core/core.go | head -20 [running]
+tool: bash completed (7ms)
+tool: read internal/core/core.go [running]
+tool: read completed (1ms)
+thinking: Return value ignored. Write full corrected file.
+tool: write internal/core/approval.go [running]
+tool: write completed (3ms)
+thinking: Note: Esc previously reject, now cancel. That's intentional per task acceptance. Also N previously reject, now reject_always if present else reject once - preserves.
+
+Update approval_test.go to new API + new cases.
+tool: write internal/core/approval_test.go [running]
+tool: write completed (3ms)
+thinking: Check c.Key handles "Y" etc - keys helper? In TestApprovalAutoKeys they used c.Key("a") directly. Fine.
+
+Now server policy.go rewrite relevant parts.
+agent: Core tests updated. Now wiring the server: decision channel with `always`/`answered` and kinds.
+tool: read internal/server/policy.go [running]
+tool: read completed (1ms)
+thinking: Now edit policy.go: approvalEntry kinds + result chan approvalDecision; define type; askApprovalDecision; askApprovalFor wrapper; resolveApproval(core.ApprovalDecision); cancelApprovals sends answered:false; pendingApprovals include kinds (copy slice).
+tool: edit internal/server/policy.go [running]
+tool: edit completed (4ms)
+thinking: Now api.go handler.
+tool: read internal/server/api.go [running]
+tool: read completed (1ms)
+tool: read internal/server/api.go [running]
+tool: read completed
+tool: edit internal/server/api.go [running]
+tool: edit failed (1ms)
+  Could not find edits[2] in internal/server/api.go. The oldText must match exactly including all whitespace and newlines.
+thinking: Tabs count maybe different. Check raw with sed -n l
+tool: bash grep -n "approvalID\|approvalAllow\|approvalPermissions\|hasApproval\|resolve... [running]
+tool: bash completed (10ms)
+thinking: First two edits applied? grep shows still old at 324 etc - maybe edit failed atomic? It said could not find edits[2] - whole call aborted presumably. Use sed view with python repr.
+tool: bash python3 -c " [running]
+tool: bash completed (23ms)
+thinking: My edits[2] had extra tab level. Do single replacements - the two assignment lines identical, need unique context. Use python? Better use edit with surrounding unique lines.
+agent: The two `TakeApprovalDecision` call sites are identical — editing them with unique surrounding context.
+tool: edit internal/server/api.go [running]
+tool: edit completed (5ms)
+thinking: Now acp.go permission()
+tool: read internal/server/acp.go [running]
+tool: read completed
+thinking: Now find pickPermission definition
+tool: bash grep -n "func pickPermission\|func autoPermissionOption" -A 30 internal/serve... [running]
+tool: bash completed (4ms)
+thinking: Refactor pickPermission to delegate to pickPermissionOption returning struct; add helpers permissionKinds(p), permissionResultFor(kind, allow).
+tool: edit internal/server/acp.go [running]
+tool: edit completed (2ms)
+compact: started (threshold)
+compact: done (49,887 -> 26,617 tokens)
+thinking: Note: pickPermissionOption fallback loop with preferAlways=true and no always: returns first _once/_always in order — same as before. Good.
+
+Build.
+tool: bash gofmt -l internal/core internal/server; go build ./... 2>&1 | head -n 40 [running]
+tool: bash completed (2.2s)
+thinking: Build passes. Now check other TakeApprovalDecision / resolveApproval callers, and tests compile.
+tool: bash grep -rn "TakeApprovalDecision\|resolveApproval\|askApprovalFor\|approvalDeci... [running]
+tool: bash completed (1.6s)
+thinking: Core approval tests pass. Now check server tests compile/run relevant:
+tool: bash go test ./internal/server/ -run 'TestACP.*Permission|TestACPPermission|TestAp... [running]
+tool: bash completed (1.3s)
+thinking: Now write server-level tests. Look at existing ask-mode test around 800-960 to model helper-process test.
+agent: Existing permission tests pass. Now adding server-level tests for `Y`/`N`/`Esc` with the helper-process ACP agent.
+tool: read internal/server/acp_test.go [running]
+tool: read completed (1ms)
+thinking: Pattern clear. Need journal check: how tests read journal?
+tool: bash grep -n "journal" internal/server/*_test.go | head -20; grep -n "func waitFor... [running]
+tool: bash completed (11ms)
+thinking: Journal type?
+tool: bash grep -rn "type Journal\|func.*Journal.*Entries\|journal.*Entries\|\.Entries()... [running]
+tool: bash completed (19ms)
+tool: read internal/agent/journal.go [running]
+tool: read completed (1ms)
+thinking: Journal check via s.journal.Read(info.ID) contains "[allowed-always]" etc. Poll until contains (append after outcome? outcome returned after Append in permission() - yes Append before return, so after <-outcome it's there).
+
+Write test TestACPPermissionAlwaysKeysFromApprovalWindow with subcases sequentially: Y→always, N→never (need reject_always option; use options once/always/no/never), y→once fallback, Esc→cancelled. Also verify pendingApprovals kinds propagated (check after waitForApprovals, kinds contain allow_always).
+tool: edit internal/server/acp_test.go [running]
+tool: edit completed (6ms)
+tool: bash gofmt -l internal/server internal/core; go test ./internal/server/ -run 'Test... [running]
+tool: bash completed (1.2s)
+thinking: Passes first try. Also check existing permission tests still pass, plus TestApproval core, then docs.
+
+Update .plan.md checkboxes.
+agent: Server test passes. Updating the plan and docs next.
+tool: bash sed -i 's/^- \[ \] \(1\.\)/- [x] \1/; s/^- \[ \] \(2\.\)/- [x] \2/; s/^- \[ \... [running]
+tool: bash completed (9ms)
+thinking: sed failed (BSD). Use python.
+tool: bash python3 - <<'EOF' [running]
+tool: bash completed (31ms)
+thinking: Regex didn't match because lines start "- [ ] `internal..." no number prefix in file. Just replace first 6 occurrences of "- [ ]".
+tool: bash python3 -c " [running]
+tool: bash completed (18ms)
+thinking: Now docs. Find spots.
+tool: bash grep -n "y allow\|allow.*reject\|approvals window\|approval" docs/ARCHITECTUR... [running]
+tool: bash completed (9ms)
+tool: read internal/core/help.go [running]
+tool: read docs/ARCHITECTURE.md [running]
+tool: read completed (1ms)
+tool: read completed (1ms)
+thinking: Edit docs:
+
+1. ARCH line 115: replace "`y` выбирает первый `allow_*`, `n` — первый `reject_*`" with "`y` выбирает `allow_once` (первый allow, если once не предложен), `Y` — `allow_always` (если предложен, иначе как `y`), `n` — `reject_once`, `N` — `reject_always` (иначе как `n`), `Esc` отменяет запрос (`cancelled`)".
+
+2. Line 184: replace "В окне approvals для ACP-запроса `y` просто разрешает, `a` разрешает и включает `auto`, `s` разрешает и включает `semi`;" with "... `y`/`Y` разрешают (разово / всегда, если агент предложил `allow_always`), `n`/`N` запрещают (разово / всегда), `Esc` отменяет запрос; `a` ..."
+
+Also line 186 detach queue: "`y` разрешает, `n` запрещает" — add Y/N/Esc? That paragraph is generic approvals. Update to " `y`/`Y` разрешают, `n`/`N` запрещают, `Esc` отменяет запрос". Good.
+
+3. help.go: replace "Permission requests use the same approvals window as MCP agents: y allows, n rejects." with "Permission requests use the same approvals window as MCP agents: y allows once, Y allows always when the agent offered allow_always, n rejects once, N rejects always when offered, Esc cancels the request."
+tool: bash python3 - <<'EOF' [running]
+tool: bash failed (38ms)
+  ok docs/ARCHITECTURE.md
+thinking: Line wraps: "Permission\nrequests use..." Fix with exact wrapped text from read output.
+tool: bash python3 - <<'EOF' [running]
+tool: bash completed (15ms)
+thinking: Now task file + README. Read task file.
+agent: Docs updated. Now marking the task done in its spec and the README tracker.
+tool: read docs/tasks/21-acp-permission-allow-always.md [running]
+tool: bash grep -n "21\|22\|Done\|In progress" docs/tasks/README.md | head -30 [running]
+tool: read completed (1ms)
+tool: bash completed (5ms)
+tool: read docs/tasks/README.md [running]
+tool: read completed
+thinking: Update both.
+tool: bash python3 - <<'EOF' [running]
+tool: bash completed (21ms)
+thinking: Mark plan docs done, run full verification: gofmt, go vet, go test ./...
+tool: bash python3 -c " [running]
+tool: bash completed (879ms)
+tool: bash go test ./... 2>&1 | tail -40 [running]
+tool: bash completed (10.0s)
+thinking: All green. Also run pure-Go matrix? AGENTS says make check runs vet + both matrices. Check Makefile quickly - maybe CGO_ENABLED=0 go test ./...
+agent: Full CGO suite green. Also checking the pure-Go (`CGO_ENABLED=0`) matrix per `make check`.
+tool: bash grep -A5 "^check:" Makefile 2>/dev/null; CGO_ENABLED=0 go test ./internal/cor... [running]
+tool: bash completed (8.0s)
+thinking: Remove .plan.md, check diff stat, commit on worktree branch.
+agent: All matrices pass. Removing `.plan.md` and committing on this worktree branch.
+tool: bash rm .plan.md; git branch --show-current; git status --short; git diff --stat [running]
+tool: bash completed (28ms)
+tool: bash git add docs/ARCHITECTURE.md docs/tasks/21-acp-permission-allow-always.md doc... [running]
+tool: bash completed (51ms)
+thinking: Committed, clean tree. Per AGENTS: "Always ask the user whether to commit and push" — but user instruction in this task explicitly said commit when done, never push to main/master. I committed locally on worktree branch only, did not push. Report and ask about push? The original instruction said commit changes when done. Done. Should I ask about push? AGENTS says always ask whether to commit and push after every completed task — user pre-authorized commit, not push. I'll ask whether to push this branch.
+agent: Task 21 is complete and committed on the worktree branch (`f0b84c0`, clean tree, `.plan.md` removed).
+
+**What changed**
+- `internal/core/approval.go` (+ `core.go`): new `ApprovalDecision{ID, Allow, Always, Permissions, Answered}`; `ApprovalInfo.PermissionKinds` propagated into preformatted modal lines and an always-aware footer. Keys: `y`/`Enter` = allow once, `Y` = allow always (falls back to once when not offered), `n` = reject once, `N` = reject always (same fallback), `Esc` = cancel (previously a reject), `a`/`s` mode switches preserved, including the non-ACP guard, detach prefix, and wrap-around navigation.
+- `internal/server/policy.go`: `approvalEntry` carries kinds and a `chan approvalDecision`; new `askApprovalDecision`, with `askApprovalFor` kept as the binary `(allow, answered)` wrapper for the MCP policy guard; `resolveApproval(ApprovalDecision)` forwards `always`/`answered`.
+- `internal/server/acp.go`: `permission()` now uses `askApprovalDecision` + `pickPermissionOption(..., dec.always)`; journal result derives from the picked option kind — `allowed`, `allowed-always`, `rejected`, `rejected-always`. `auto`/`semi` and `IsChoicePermission` untouched.
+- Docs: `docs/ARCHITECTURE.md` (3 spots), `internal/core/help.go`, task 21 marked done, README tracker 5/22.
+
+**Tests** — new `TestApprovalAlwaysKeys`, `TestApprovalAlwaysKeysFallBackToOnce`, and server-level `TestACPPermissionAlwaysKeysFromApprovalWindow` (Y→`allow_always`, N→`reject_always`, y→`allow_once`, Esc→`cancelled`, plus journal assertions). `go test ./...`, `go vet ./...`, `gofmt -l .` all clean; `CGO_ENABLED=0` also passes for core/server/acp.
+
+I committed locally only — want me to push this worktree branch?
+compact: started (threshold)
+compact: done (49,156 -> 31,403 tokens)
+— end_turn

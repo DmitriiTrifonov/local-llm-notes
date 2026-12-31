@@ -1,0 +1,39 @@
+{
+  "topic": "ezh-task03-muse",
+  "repo": "$HOME/Developer/ezh",
+  "port": 8080,
+  "timeout_s": 3600,
+  "manage_server": true,
+  "stop_server_after": true,
+  "keep_agents": false,
+  "configs": [
+    {
+      "id": "muse-q4-high-pi-rpc",
+      "kind": "rpc",
+      "command": [
+        "pi",
+        "--no-session",
+        "--offline",
+        "--provider",
+        "local",
+        "--model",
+        "muse-glimmer-1.5-30b-q4",
+        "--thinking",
+        "high"
+      ],
+      "permissions": "auto",
+      "server_target": "muse-q4",
+      "server_arg": "65536",
+      "setup_commands": []
+    }
+  ],
+  "tasks": [
+    {
+      "id": "03-structure-breadcrumbs",
+      "prompt": "Read docs/tasks/03-structure-breadcrumbs.md and AGENTS.md. First write a concise checklist (5-15 lines: files to edit, exact change, tests) to .plan.md in the worktree root (do not commit .plan.md) and update it as you go. Implement task 03 inside this worktree following existing repo conventions, add focused tests, and run `go test ./...`. Remove .plan.md and commit your changes on this worktree branch when done (never commit or push to `main` or `master`).",
+      "verify_cmd": "go test ./...",
+      "verify_timeout_s": 240,
+      "timeout_s": 3600
+    }
+  ]
+}

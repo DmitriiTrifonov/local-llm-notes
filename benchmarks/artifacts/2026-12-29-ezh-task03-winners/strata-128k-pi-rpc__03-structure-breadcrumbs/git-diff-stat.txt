@@ -1,0 +1,35 @@
+=== commits ahead of 6502233: 1 ===
+
+=== git diff --stat 6502233 ===
+AGENTS.md                              |   2 +-
+ docs/ARCHITECTURE.md                   |   9 +-
+ docs/ide.md                            |   6 +-
+ docs/tasks/03-structure-breadcrumbs.md |  16 +-
+ docs/tasks/README.md                   |   4 +-
+ internal/config/config.go              |  40 +--
+ internal/core/agent_tabs_test.go       |   2 +-
+ internal/core/core.go                  |  35 ++-
+ internal/core/help.go                  |   7 +-
+ internal/core/layout_state.go          |  12 +-
+ internal/core/lsp.go                   |  78 +++++
+ internal/core/mouse.go                 |   8 +-
+ internal/core/palette.go               |   3 +
+ internal/core/render.go                |   4 +
+ internal/core/structure_ui.go          | 549 +++++++++++++++++++++++++++++++++
+ internal/core/structure_ui_test.go     | 259 ++++++++++++++++
+ internal/core/terminal.go              |  42 ++-
+ internal/core/test_ui.go               |   4 +-
+ internal/core/tile_shortcuts.go        |   5 +-
+ internal/core/tile_shortcuts_test.go   |  10 +-
+ internal/core/toolstrip.go             |  19 +-
+ internal/core/toolstrip_test.go        |  17 +-
+ internal/lsp/lsp.go                    |  11 +
+ internal/lsp/manager.go                |  10 +
+ internal/lsp/requests.go               |  47 +++
+ internal/lsp/structure_test.go         |  54 ++++
+ internal/server/lsp.go                 |  44 +++
+ internal/server/lsp_test.go            |  79 ++++-
+ 28 files changed, 1302 insertions(+), 74 deletions(-)
+
+=== git status --porcelain ===
+(clean)
