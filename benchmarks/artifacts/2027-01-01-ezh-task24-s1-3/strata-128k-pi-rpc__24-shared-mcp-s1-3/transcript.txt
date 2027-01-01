@@ -1,0 +1,685 @@
+connected to pi --mode rpc --no-session --offline --provider local --model qwen4-35b-a3b-128k
+model: Qwen4 35B A3B 128K (local) (local/qwen4-35b-a3b-128k) · effort: high
+worktree: /Users/comanche_ak/.ezh/state/worktrees/bench-ezh-task24-s1-3/exp-ezh-task24-s1-3-strata-128k-pi-rpc__24-shared-mcp-s1-3 (branch exp/ezh-task24-s1-3/strata-128k-pi-rpc__24-shared-mcp-s1-3)
+permissions: auto
+you: Read `/Users/comanche_ak/Developer/llm/benchmarks/artifacts/2027-01-01-ezh-plan-shared-mcp-r2/24-shared-mcp.md` and `AGENTS.md` in this worktree.
+
+First write a concise checklist (5-15 lines: files to edit, exact change, tests) to `.plan.md` in the worktree root (do not commit `.plan.md`) and update it as you go.
+
+This branch already includes **S1.1a, S1.1b (`6365444`) and S1.2 (`6228fef`)**. Implement **Subtask S1.3** (profile selection plumbing for ACP agents) inside this worktree:
+
+- `internal/proto/proto.go`: add `MCPProfile string` with `json:"mcp_profile,omitempty"` to `AgentRunParams` (matching repo `snake_case` convention).
+- `internal/core/agent.go`: add `MCPProfile string` to `AgentRequest`; parse `--mcp-profile <name>` in the `acp` branch (validate missing value → usage error); update `agentUsage`. Do NOT add `--mcp-profile` to `:agent rpc`.
+- `internal/server/agents.go`: pass `MCPProfile` through the `MethodAgentACP` handler, queued-start drain, and `acpRun` call path into `startACPAgent`.
+- `internal/server/acp.go`: pass `profile` into `s.agentMCPServers(dir, profile)` so precedence is: explicit `--mcp-profile` flag > `s.opts.MCPProfile` (`EZH_MCP_PROFILE`) > project `default_profile` > global `default_profile`.
+- `cmd/ezh/agent.go`: add `--mcp-profile` flag to `agentACPCmd` and pass it in `AgentRunParams.MCPProfile`. Do NOT add `--mcp-profile` to `ezh agent rpc`.
+- Focused tests:
+  - `internal/core/agent_test.go` (or existing agent test file): `:agent acp --mcp-profile foo` parsing, missing-value usage error, and `:agent rpc --mcp-profile` rejected.
+  - `internal/server/mcp_test.go`: server integration asserting explicit `--mcp-profile` overrides `Options.MCPProfile` and reaches recorded `session/new`, and unknown profile fails fast.
+  - `cmd/ezh` CLI flag test if applicable.
+
+**Out of scope for this PR:** `ezh mcp config` / `doctor` changes (`S1.4`), docs updates (`S1.5`), and `:agent rpc` MCP support (Stage 2).
+
+Verify with:
+- `go test -count=1 -race ./internal/server -run 'TestACPAgent.*MCPServers|TestACPClearPromptClearsTranscript'`
+- `go test ./internal/core ./internal/proto ./internal/server ./cmd/ezh`
+- `go vet ./internal/core ./internal/proto ./internal/server ./cmd/ezh`
+- `gofmt -l internal/core internal/proto internal/server cmd/ezh`
+
+Remove `.plan.md` and commit your changes on this worktree branch when done (never commit or push to `main` or `master`).
+
+thinking: Let's start by reading the task file and AGENTS.md to understand the worktree.
+tool: read /Users/comanche_ak/Developer/llm/benchmarks/artifacts/2027-01-01-ezh-plan-sha... [running]
+tool: bash cd /Users/comanche_ak/.ezh/state/worktrees/bench-ezh-task24-s1-3/exp-ezh-task... [running]
+tool: read completed (7ms)
+tool: bash completed (30ms)
+thinking: Let's read the relevant files to understand the current state:
+1. `internal/proto/proto.go` - AgentRunParams
+2. `internal/core/agent.go` - AgentRequest, parsing
+3. `internal/server/agents.go` - MethodAgentACP handler
+4. `internal/server/acp.go` - startACPAgent, agentMCPServers
+5. `cmd/ezh/agent.go` - agentACPCmd
+
+Let's take a look at these files.
+tool: bash cd /Users/comanche_ak/.ezh/state/worktrees/bench-ezh-task24-s1-3/exp-ezh-task... [running]
+tool: bash cd /Users/comanche_ak/.ezh/state/worktrees/bench-ezh-task24-s1-3/exp-ezh-task... [running]
+tool: bash completed (7ms)
+tool: bash completed (37ms)
+thinking: Let me look at the rest of agent.go (parsing logic for agentACPArgs, agentRPCArgs), AgentRunParams in proto.go, the relevant parts of server/agents.go, server/acp.go, and cmd/ezh/agent.go.
+tool: bash cd /Users/comanche_ak/.ezh/state/worktrees/bench-ezh-task24-s1-3/exp-ezh-task... [running]
+tool: bash cd /Users/comanche_ak/.ezh/state/worktrees/bench-ezh-task24-s1-3/exp-ezh-task... [running]
+tool: bash completed (5ms)
+tool: bash completed (8ms)
+thinking: Next, let's take a closer look at internal/server/agents.go — the handler part, and the drain processing part for start requests queued up (where startACPAgent is called from the request queue). I'll check the entire agents.go file around the relevant lines, and also check where `startACPAgent` is called.
+tool: bash cd /Users/comanche_ak/.ezh/state/worktrees/bench-ezh-task24-s1-3/exp-ezh-task... [running]
+tool: bash cd /Users/comanche_ak/.ezh/state/worktrees/bench-ezh-task24-s1-3/exp-ezh-task... [running]
+tool: bash completed (5ms)
+tool: bash completed (15ms)
+tool: bash cd /Users/comanche_ak/.ezh/state/worktrees/bench-ezh-task24-s1-3/exp-ezh-task... [running]
+tool: bash cd /Users/comanche_ak/.ezh/state/worktrees/bench-ezh-task24-s1-3/exp-ezh-task... [running]
+tool: bash completed (5ms)
+tool: bash completed (8ms)
+thinking: Let's check cmd/ezh/agent.go and the existing tests. Also, let's check how the queued-start drain works — the task says "the drain for queued starts". Let's search for where the agent request queue gets drained. Probably inside session.go, or in a "pending agent start" mechanism that runs the request queue after the session starts (e.g., an agent that's queued to start when the client attaches). Let's search for "queued" inside internal/server.
+tool: bash cd /Users/comanche_ak/.ezh/state/worktrees/bench-ezh-task24-s1-3/exp-ezh-task... [running]
+tool: read /Users/comanche_ak/.ezh/state/worktrees/bench-ezh-task24-s1-3/exp-ezh-task24-... [running]
+tool: read completed (2ms)
+tool: bash completed (15ms)
+thinking: The task mentions "draining of queued starts" in `internal/server/agents.go`. Let's search for where `handleAgentRequest` or `acpRun` is called with queued arguments. Maybe there's a "pending agent" mechanism where an agent gets started when a session is created. I'll try searching for "agentReqs" and other places that call acpRun or startACPAgent.
+
+Actually, from the earlier grep results, the places calling `startACPAgent` are:
+- `internal/server/agents.go:53` (MethodAgentACP handler)
+- `internal/server/agents.go:486` (acpRun)
+
+And acpRun is called from line 427 of handleAgentRequest. Let me check if there's another path. Maybe there's a `startACPAgentPending` or a mechanism to queue an agent at session startup. I'll search for "agentReqs".
+tool: bash cd /Users/comanche_ak/.ezh/state/worktrees/bench-ezh-task24-s1-3/exp-ezh-task... [running]
+tool: bash cd /Users/comanche_ak/.ezh/state/worktrees/bench-ezh-task24-s1-3/exp-ezh-task... [running]
+tool: bash completed (19ms)
+tool: bash completed (40ms)
+thinking: Let me check session.go:560 (the drain of queued agent requests — is it when the session starts up, or when a client is attached?) and mcp_test.go to understand the testing infrastructure. Also, I'll check core/agent_test.go for existing agent test patterns.
+tool: bash cd /Users/comanche_ak/.ezh/state/worktrees/bench-ezh-task24-s1-3/exp-ezh-task... [running]
+tool: bash cd /Users/comanche_ak/.ezh/state/worktrees/bench-ezh-task24-s1-3/exp-ezh-task... [running]
+tool: bash completed (7ms)
+tool: bash completed (8ms)
+thinking: Let's check the existing tests in internal/server/mcp_test.go (especially TestACPAgentMCPServersProfileFilter and TestACPAgentMCPServersResolveErrorFailsStart) to understand the testing patterns, and also look at TestACPClearPromptClearsTranscript. Also, let's check the parsing tests in internal/core/agent_test.go.
+tool: bash cd /Users/comanche_ak/.ezh/state/worktrees/bench-ezh-task24-s1-3/exp-ezh-task... [running]
+tool: bash cd /Users/comanche_ak/.ezh/state/worktrees/bench-ezh-task24-s1-3/exp-ezh-task... [running]
+tool: bash completed (4ms)
+tool: bash completed (5ms)
+thinking: Now I understand the structure. The task states "draining of queued starts" inside agents.go. Looking at the code, `handleAgentRequest` handles `core.AgentACP` → `acpRun`. "drain" probably refers to `handleAgentRequest` (which drains from the `s.agentReqs` channel). I'll check whether there are other places calling `acpRun`, or places where an agent might be queued at startup (e.g., `ezh agent acp` from the CLI uses the RPC handler, and `:agent acp` from the core uses handleAgentRequest). Just to be safe, I'll also search for other places calling `startACPAgent` or `acpRun`... already done: only the MethodAgentACP handler and acpRun.
+
+Wait, the task says "pass MCPProfile through the MethodAgentACP handler, the drain for queued starts, and the acpRun call path all the way to startACPAgent." So:
+1. The MethodAgentACP handler (agents.go:48-53): pass `in.MCPProfile`.
+2. `handleAgentRequest` (drain): `s.acpRun(req.Command, req.Worktree, req.Permissions, req.MCPProfile)`.
+3. `acpRun`: new parameter → `startACPAgent(command, worktree, permissions, profile)`.
+4. `startACPAgent`: add `profile` parameter → `s.agentMCPServers(dir, profile)`.
+
+Hmm, but changing the signature of `startACPAgent` will affect tests in mcp_test.go that call `s.startACPAgent(...)` with 3 arguments. Those tests will need updating. Alternatively I could add the profile parameter... The task says to pass it through to startACPAgent. So the signature becomes `startACPAgent(command []string, worktree, permissions, profile string)`. I need to update all existing call sites, including tests in mcp_test.go and other tests (acp_test.go?). Let me grep for calls to startACPAgent inside tests.
+
+Also check the proto AgentRunParams — the `MCPProfile` field is added with the `mcp_profile,omitempty` tag.
+
+Core: add `MCPProfile string` to AgentRequest; parse `--mcp-profile <name>` in `agentACPArgs`; update `agentUsage`.
+
+Note that agentACPArgs currently returns (command, worktree, permissions, ok). I need to add the mcpProfile return value. Usage string: update to include `--mcp-profile <name>` in the acp usage line. Current usage: `:agent [run] [--worktree <branch>] [--] <command> · antigravity|agy|pi · acp [--worktree <branch>] [--permissions ask|semi|auto] -- <command> · acp antigravity|agy · rpc [--worktree <branch>] [--permissions ask|auto] -- <command> · rpc pi · ...`
+
+Add `--mcp-profile <name>` to the acp part: `acp [--worktree <branch>] [--permissions ask|semi|auto] [--mcp-profile <name>] -- <command>`.
+
+Also the fail messages inside agentACPArgs should probably mention the flag. The task says "update agentUsage." Update agentACPArgs's usage errors too — but minimally: add a case for `--mcp-profile`:
+
+```go
+case "--mcp-profile":
+    if len(command) < 2 {
+        c.fail("usage: :agent acp --mcp-profile <name> -- <command>")
+        return nil, "", "", "", false
+    }
+    mcpProfile = command[1]
+    command = command[2:]
+```
+
+Hmm, the existing usage messages inside agentACPArgs are inconsistent (the worktree case shows the full usage, and the permissions case shows a different one). Keep style consistent.
+
+Also `agentRun`'s case in agentCommand: `c.agentReq = &AgentRequest{Action: AgentACP, Command: command, Worktree: worktree, Permissions: permissions, MCPProfile: profile}`.
+
+And the empty-command usage: `c.fail("usage: :agent acp [--worktree <branch>] [--permissions ask|semi|auto] -- <command>")` — should probably add `--mcp-profile <name>` here too. Also the empty-command warning in server's acpRun: `s.acpRun` warns "usage: :agent acp [--worktree <branch>] [--permissions ask|semi|auto] -- <command>" — update it to include the flag? The task says update `agentUsage`; updating related usage messages is good for consistency. Update agentUsage and the messages in agentACPArgs's missing-value cases. The `:agent rpc` path should reject `--mcp-profile`: currently agentRPCArgs doesn't know that flag, so `--mcp-profile` falls through to the `default` case and becomes part of the command — meaning `:agent rpc --mcp-profile foo pi` would try to run a command starting with `--mcp-profile`... actually no: in agentRPCArgs, the loop breaks on "--" or a non-flag argument. `--mcp-profile` is not `--worktree`/`-w`/`--permissions`/`-p`, so it hits `default: return command, worktree, permissions, true` — returning command = ["--mcp-profile", "foo", "pi", ...]. Then the rpc agent would try to execute `--mcp-profile`. The task's tests require that "`:agent rpc --mcp-profile` is rejected." So we need to explicitly reject this flag in agentRPCArgs:
+
+```go
+case "--mcp-profile":
+    c.fail("usage: :agent rpc [--worktree <branch>] [--permissions ask|auto] -- <command>; --mcp-profile is ACP-only")
+    return nil, "", "", false
+```
+
+Hmm, but what message? Let me think about what makes a good test: `:agent rpc --mcp-profile foo pi` should produce a usage error (no request created, error message). I'll craft the message to contain "usage" and ":agent rpc".
+
+Similarly, in the `:agent run` case? The task only mentions that rpc should reject. Leave run alone (agentRunArgs breaks on the first non-flag argument anyway; `--mcp-profile` becomes part of the command — same as today; not in scope).
+
+Next, the CLI: add a `--mcp-profile` flag to agentACPCmd in cmd/ezh/agent.go, pass it into AgentRunParams.MCPProfile, update the usage line inside agentACPCmd and the agentUsage function. Don't add it to agentRPCCmd.
+
+Wait — should `ezh agent rpc --mcp-profile` be rejected? The task says for the core tests, ":agent rpc --mcp-profile is rejected," and for the CLI it says "do not add --mcp-profile to ezh agent rpc." Go's flag package: passing an unknown flag `-mcp-profile` to flag.Parse fails with "flag provided but not defined" → returns 2. So the CLI inherently rejects it. Good.
+
+Next, server changes:
+
+agents.go MethodAgentACP handler:
+```go
+info, err := s.startACPAgent(in.Command, in.Worktree, in.Permissions, in.MCPProfile)
+```
+
+handleAgentRequest:
+```go
+case core.AgentACP:
+    s.acpRun(req.Command, req.Worktree, req.Permissions, req.MCPProfile)
+```
+
+acpRun:
+```go
+func (s *Session) acpRun(command []string, worktree, permissions, mcpProfile string) {
+    ...
+    info, err := s.startACPAgent(command, worktree, permissions, mcpProfile)
+```
+
+acp.go startACPAgent:
+```go
+func (s *Session) startACPAgent(command []string, worktree, permissions, profile string) (agent.Info, error) {
+...
+mcpServers, err := s.agentMCPServers(dir, profile)
+```
+
+agentMCPServers already handles the `profile == ""` → `s.opts.MCPProfile` fallback. Priority chain: explicit flag > s.opts.MCPProfile > project default_profile > global default_profile — the latter two are inside ResolveMCP when Profile == "". Let me check ResolveMCP in config/mcp.go to verify how the default profile is handled.
+
+Also, I need to update all existing test call sites of startACPAgent (add ""). Let me grep for test files.
+
+Also, check whether cmd/ezh/main.go has anything related to "queued-start drain" — the task mentions the drain in agents.go; that's the handleAgentRequest/serveAgentRequests path. No problem.
+
+Next, tests:
+
+1. `internal/core/agent_test.go`: add parsing tests to TestAgentCommandParsing or create a new test. Add cases:
+   - `:agent acp --mcp-profile foo -- kimi acp` → req.MCPProfile == "foo", command "kimi acp".
+   - `:agent acp --mcp-profile<CR>` (missing value) → no request, error message.
+   - `:agent rpc --mcp-profile foo pi` → rejected.
+   Maybe also test combinations with other flags. Where to add: a new test function `TestAgentACPProfileFlag`, or extend existing tests. Extend TestAgentCommandParsing with acp flag cases and add to the TestAgentCommandErrors list: `:agent acp --mcp-profile<CR>`, `:agent rpc --mcp-profile foo pi<CR>`. Note: TestAgentCommandErrors checks that the message contains ":agent" or "permission". My rpc rejection message contains ":agent rpc" — good.
+
+2. `internal/server/mcp_test.go`: new test `TestACPAgentMCPServersExplicitProfileOverridesSession`, or as specified: "A server integration test that asserts an explicit --mcp-profile overrides Options.MCPProfile and reaches the recorded session/new, and that an unknown profile fails fast."
+   - Set `o.MCPProfile = "db"` (session level) and `o.MCP = ...` with profiles. Start an agent with explicit profile "coding" via startACPAgent(..., "coding"). Assert that the recorded session/new mcpServers contains only the profile "coding" servers, not db's.
+   - Unknown profile: startACPAgent with profile "nope" → error, agent not started.
+
+   Note that existing tests call `s.startACPAgent([]string{...}, "", "")` — with the new signature, add a "" for profile. Let me check all call sites in tests.
+
+3. cmd/ezh CLI flag test if applicable: check whether cmd/ezh has existing tests for agent flags. Let me grep main_test.go for agentACP or flag tests.
+
+Also verify ResolveMCP's default profile handling and error for unknown profile in config/mcp.go.
+
+Let me look at the remaining parts: ResolveMCP in config/mcp.go, TestACPAgentMCPServersProfileFilter/ResolveErrorFailsStart in mcp_test.go, and check the cmd/ezh tests.
+agent: Now let me look at the remaining pieces: `ResolveMCP` profile precedence, the profile/resolve-error server tests, and any cmd/ezh CLI flag tests.
+tool: bash cd /Users/comanche_ak/.ezh/state/worktrees/bench-ezh-task24-s1-3/exp-ezh-task... [running]
+tool: bash cd /Users/comanche_ak/.ezh/state/worktrees/bench-ezh-task24-s1-3/exp-ezh-task... [running]
+tool: bash completed (7ms)
+tool: bash completed (15ms)
+thinking: The `startACPAgent` signature change affects many test call sites (acp_config_test.go, acp_quota_test.go, acp_test.go, mcp_test.go). Options:
+
+1. Add a 4th parameter `profile string` and update all call sites (about 20+).
+2. Change the signature to take a struct.
+
+The task explicitly says to pass it through to `startACPAgent`. Adding a 4th string parameter is the minimal approach. Let me count the call sites: acp_config_test.go (3), acp_quota_test.go (1), acp_test.go (many), mcp_test.go (several), agents.go (2 places). Let me count precisely.
+
+Alternative: keep `startACPAgent(command, worktree, permissions)` and add a new method `startACPAgentWithProfile`. But the task says "pass MCPProfile through ... to the acpRun call path and into startACPAgent", suggesting that startACPAgent receives profile. Add a 4th parameter and update all call sites with sed (adding `, ""` before the closing paren). Carefully: call sites have the form `s.startACPAgent([]string{...}, "", "")`. We can use a regex to append `, ""`: replace `startACPAgent\((.*)\)$` → hmm, it's multi-line. Most calls fit on one line. Let me check each call site.
+
+Actually, a cleaner approach: since the tests pass `""` for worktree/permissions/profile, we can use perl to update:
+`perl -pi -e 's/(startACPAgent\(\[\]string\{[^}]*\}, "", "")\)/$1, "")/'` — risky if the string contains `}`. Let me look at the actual lines first.
+
+Or, we could not change the signature of startACPAgent and instead make profile part of… no, the task explicitly requires passing it to startACPAgent. Let's go with the 4-parameter version.
+
+Let me list all call sites:
+agent: The signature change to `startACPAgent` affects many test call sites. Let me enumerate them all:
+tool: bash cd /Users/comanche_ak/.ezh/state/worktrees/bench-ezh-task24-s1-3/exp-ezh-task... [running]
+tool: bash cd /Users/comanche_ak/.ezh/state/worktrees/bench-ezh-task24-s1-3/exp-ezh-task... [running]
+tool: bash completed (10ms)
+tool: bash completed (12ms)
+thinking: All test call sites are on a single line, ending with `, "", "")` or `, "", config.ACPXXX)`, or with a `branch` variable. We can update with perl regex: replace `startACPAgent(...)` lines — all ending with `)` — by appending `, ""`. Patterns:
+
+- `s.startACPAgent([]string{os.Args[0], "-test.run=TestACPServerHelperProcess"}, "", "")` → append `, ""`
+- `s.startACPAgent([]string{os.Args[0], "-test.run=TestACPServerHelperProcess"}, "", config.ACPAuto)` → append `, ""`
+- `s.startACPAgent([]string{os.Args[0], "-test.run=TestACPServerHelperProcess"}, "", config.ACPAsk)`
+- `s.startACPAgent([]string{"antigravity"}, "", "")`
+- `s.startACPAgent([]string{script, "acp"}, "", "")`
+- `s.startACPAgent([]string{agyBin, "acp"}, "", "")`
+- `s.startACPAgent([]string{os.Args[0], "-test.run=TestACPServerHelperProcess"}, branch, "")`
+
+Simple approach: for test files, `perl -pi -e 's/(startACPAgent\(.*?), "", "\)$/.../'`. Hmm, all lines end with `)` at end of line (need to confirm no trailing comment). According to the grep output, all are single-line. We can use sed to append `, ""` before the final `)` on lines matching `startACPAgent(`:
+
+`sed -i '' '/startACPAgent(/ s/)$/, ""/' file` — but be careful about lines in agents.go (production code, to be edited manually) and the `func` definition line (which contains "startACPAgent(" — the definition is `func (s *Session) startACPAgent(command []string, worktree, permissions string) (agent.Info, error) {`, which doesn't end with `)` at end of line… it ends with `{`). Actually the definition ends with `(agent.Info, error) {`. So `/startACPAgent(/ s/)$/, ""/` only matches lines that end with `)`. Definition line ends with `{` so it's safe. But wait, line 53 of agents.go `info, err := s.startACPAgent(in.Command, in.Worktree, in.Permissions)` ends with `)` — this gets handled manually anyway; the sed to the test file only touches _test.go files.
+
+Plan:
+1. Write .plan.md.
+2. Edit proto.go.
+3. Edit core/agent.go.
+4. Edit server/agents.go, server/acp.go.
+5. sed test files to append `, ""`.
+6. Edit cmd/ezh/agent.go.
+7. Add tests.
+8. Run tests, vet, gofmt.
+9. Delete .plan.md and commit.
+
+Let me also check how the "queued start drain" works. In handleAgentRequest — the ACP case. This is the drain (serveAgentRequests reads from s.agentReqs). OK.
+
+Also check whether the docs mention it… S1.5 is out of scope. Also check the comment about agentMCPServers in `internal/server/mcp.go` — already mentions per-agent profile. Good.
+
+Also verify that `ResolveMCP`'s precedence handles `sel.Profile` explicitly — yes: if empty → project.DefaultProfile → global.DefaultProfile. And the explicit flag passes profile non-empty, so it wins over s.opts.MCPProfile via agentMCPServers's fallback logic.
+
+One subtle point: if the explicit flag is given and it's an unknown profile, ResolveMCP fails with "unknown profile" → start fails fast. The test covers this.
+
+Now about the core `agentACPArgs` signature change: currently returns `(command []string, worktree, permissions string, ok bool)`. Add mcpProfile → return `(command []string, worktree, permissions, mcpProfile string, ok bool)`.
+
+Update agentUsage:
+Current: `":agent [run] [--worktree <branch>] [--] <command> · antigravity|agy|pi · acp [--worktree <branch>] [--permissions ask|semi|auto] -- <command> · acp antigravity|agy · rpc [--worktree <branch>] [--permissions ask|auto] -- <command> · rpc pi · permissions [<id>] ask|semi|auto · list · show <id> · log <id> · review [id] · close <id> · tile left|right|top|bottom · resize <cells> · full · hide · focus"`
+
+New acp portion: `acp [--worktree <branch>] [--permissions ask|semi|auto] [--mcp-profile <name>] -- <command>`.
+
+agentACPArgs case:
+
+```go
+case "--mcp-profile":
+    if len(command) < 2 {
+        c.fail("usage: :agent acp --mcp-profile <name> -- <command>")
+        return nil, "", "", "", false
+    }
+    mcpProfile = command[1]
+    command = command[2:]
+```
+
+Hmm, existing usage messages: the worktree case uses the full usage line; the permissions case uses a shorter line. Match the permissions case style: `c.fail("usage: :agent acp --mcp-profile <name> -- <command>")`. Hmm, but maybe it's better to include the full usage. The permissions case's message is `"usage: :agent acp --permissions ask|semi|auto] -- <command>"` (note: there's actually an unbalanced bracket typo in the existing code: `[--permissions ask|semi|auto]` — wait, let me look: `c.fail("usage: :agent acp --permissions ask|semi|auto] -- <command>")` — yes, there's a typo with an extra `]`, but it's pre-existing; leave it). For consistency, make mine `"usage: :agent acp --mcp-profile <name> -- <command>"`.
+
+Also, the empty-command failure inside the "acp" case: `c.fail("usage: :agent acp [--worktree <branch>] [--permissions ask|semi|auto] -- <command>")` — update to include `[--mcp-profile <name>]`. And the server's acpRun warning: `c.Warn("usage: :agent acp [--worktree <branch>] [--permissions ask|semi|auto] -- <command>")` — also update to include the flag. These are user-facing usage strings; consistency is good. The task says "update agentUsage" — minimal requirement; but updating related usage messages aligns with the intent. Let me check if any test asserts on these exact strings… TestAgentCommandErrors only checks that the message contains ":agent" or "permission". The cmd/ezh test checks that stderr contains "ezh agent acp" and "kimi acp". OK.
+
+In the rpc branch, explicitly reject --mcp-profile:
+
+```go
+case "--mcp-profile":
+    c.fail("usage: :agent rpc does not support --mcp-profile; MCP servers use the session profile")
+```
+
+Hmm — what message is best? Something clear: "`:agent rpc` has no MCP support; --mcp-profile is ACP-only". Test asserts error and no request. Let me write: `c.fail(":agent rpc does not accept --mcp-profile (ACP-only; see :agent acp)")`. Contains ":agent". Good.
+
+Wait, should `:agent run` also reject it? Out of scope; leave as is (the flag becomes part of the command and fails to execute, same as today).
+
+Next, cmd/ezh/agent.go's agentACPCmd:
+
+```go
+mcpProfileFlag := fs.String("mcp-profile", "", "narrow the shared MCP servers to this [mcp] profile (default: $EZH_MCP_PROFILE or [mcp] default_profile)")
+```
+
+And pass `MCPProfile: *mcpProfileFlag`. Update usage line:
+
+```
+usage: ezh agent acp [--session <s>] [--no-attach] [--worktree <branch>] [--permissions ask|semi|auto] [--mcp-profile <name>] -- <command> [args...]
+```
+
+And also the acp line in the agentUsage function.
+
+Also, should the CLI validate the profile name? No — the server resolves and fails fast. The CLI just passes it through.
+
+CLI flag test: the existing pattern `TestAgentACPRequiresCommand` runs `run([]string{"agent", "acp", "--no-attach"}, ...)` without a session → exit 2 (usage). For the `--mcp-profile` flag: without a running session, `ezh agent acp --mcp-profile foo` fails with connectAgent → exit 1 "no session". Hmm, that tests connection, not flag parsing. Better test: unknown flag rejection on rpc: `ezh agent rpc --mcp-profile foo pi` → flag package error "flag provided but not defined: -mcp-profile" → exit 2. And on acp, the flag is accepted — but then connectAgent fails (no session). Still, we can assert exit != 0 and that stderr doesn't complain about an undefined flag. Let me check how `run` works in main_test.go, and whether there are existing tests that use a live session with the agent CLI… let me look at main_test.go more to see if there's a session-based test for the agent command.
+
+Actually, a good CLI test: run `ezh agent acp --mcp-profile foo` with EZH_HOME set to a temp dir; expect exit code 1 (no session running) and stderr contains "no session" — proving the flag parsed successfully (otherwise flag parse error → exit 2, stderr would contain "flag provided but not defined"). And for rpc: `ezh agent rpc --mcp-profile foo pi` → exit 2, stderr contains "flag provided but not defined". Let me check the behavior of `run` in main_test.go, and confirm "no session" message: connectAgent returns error "no session %q is running" → agentACPCmd prints "ezh agent acp: no session ... is running" and returns 1.
+
+Wait — but namedSession might create a session or require config… `namedSession(nameFlag)` — let me check what it does when there's no session flag and no running session. It might derive a name from the project folder. Then server.Dial fails → "no session ... is running". Exit 1. Good.
+
+Let me check main_test.go's run helper and whether tests set EZH_HOME. TestAgentACPRequiresCommand sets EZH_HOME to a temp dir and runs `agent acp --no-attach` → exit 2 (usage because no command). If we add a command and --mcp-profile, flag parse succeeds, then connectAgent fails → exit 1 with "no session".
+
+Hmm wait, actually there may be a subtlety: `namedSession` with empty flag — does it look up running sessions? If no sessions at all, it might error differently. Let me check namedSession.
+
+Also, a more end-to-end CLI test with a real session is possible but heavy; the task says "CLI flag test for cmd/ezh if applicable". Let me stick with flag parsing tests.
+
+Now, server integration test for mcp_test.go:
+
+```go
+func TestACPAgentMCPServersExplicitProfileOverridesSession(t *testing.T) {
+    // session profile "db", explicit flag "coding" → only code servers.
+}
+```
+
+Use the same mcp fixture as ProfileFilter. Set `o.MCPProfile = "db"`, start agent with explicit profile "coding", assert recorded session/new servers == [search], and a.mcpServers == [search]. Also add an unknown explicit profile case: `s.startACPAgent(..., "", "nope")` → error containing "unknown profile", no agent exposed, no record file.
+
+Also the test name pattern from the verification command: `-run 'TestACPAgent.*MCPServers|TestACPClearPromptClearsTranscript'`. New test names should match `TestACPAgent.*MCPServers` — e.g., `TestACPAgentMCPServersExplicitProfile`. Good.
+
+Core tests: add to agent_test.go. Add cases to TestAgentCommandParsing:
+
+```go
+keys(c, ":agent acp --mcp-profile coding -- kimi acp<CR>")
+if req, ok = c.TakeAgentRequest(); !ok || req.Action != AgentACP || req.MCPProfile != "coding" || strings.Join(req.Command, " ") != "kimi acp" {
+    t.Fatalf("acp with mcp profile: %+v, ok=%v", req, ok)
+}
+
+keys(c, ":agent acp --mcp-profile coding -w review -p auto antigravity<CR>")
+...
+```
+
+And add to TestAgentCommandErrors:
+- `:agent acp --mcp-profile<CR>` (missing value)
+- `:agent rpc --mcp-profile coding pi<CR>` (rejected)
+
+The error check requires message to contain ":agent" or "permission". Both my messages contain ":agent". Good.
+
+Wait — TestAgentCommandErrors's `:agent acp --mcp-profile<CR>`: after `--mcp-profile` with no value → my case fails with usage. But note: `strings.Fields(":agent acp --mcp-profile")` → f = [acp, --mcp-profile]; agentACPArgs(["--mcp-profile"]) → case --mcp-profile, len(command) < 2 → fail. Good.
+
+Also `:agent acp --mcp-profile` with missing value — the task says "missing value → usage error". ✓.
+
+Next, proto change:
+
+```go
+// AgentRunParams starts a command in a server-owned PTY and shows its panel.
+// Worktree, when set, creates an isolated git worktree on a new branch of that
+// name and runs the agent with it as the working directory. Permissions is ACP
+// only: "ask", "semi" or "auto"; empty uses the configured default. MCPProfile
+// is ACP only: it narrows the shared MCP server set to one [mcp] profile,
+// overriding the session-level EZH_MCP_PROFILE selection; empty uses the
+// configured default_profile chain.
+type AgentRunParams struct {
+	Command     []string `json:"command"`
+	Worktree    string   `json:"worktree,omitempty"`
+	Permissions string   `json:"permissions,omitempty"`
+	MCPProfile  string   `json:"mcp_profile,omitempty"`
+}
+```
+
+Core AgentRequest:
+
+```go
+type AgentRequest struct {
+	Action      AgentAction
+	Command     []string // AgentRun: command and arguments; empty uses agents.default
+	Worktree    string   // AgentRun: create this branch/worktree and run the agent there
+	Permissions string   // AgentACP: initial mode; AgentPermissions: ACP mode or PTY diff-review mode
+	MCPProfile  string   // AgentACP: [mcp] profile narrowing the shared MCP server set
+	ID          string   // AgentShow, AgentClose, AgentPermissions
+}
+```
+
+Server agents.go handler: `s.startACPAgent(in.Command, in.Worktree, in.Permissions, in.MCPProfile)`.
+
+handleAgentRequest: `s.acpRun(req.Command, req.Worktree, req.Permissions, req.MCPProfile)`.
+
+acpRun signature: `func (s *Session) acpRun(command []string, worktree, permissions, mcpProfile string)`, update usage warning, `s.startACPAgent(command, worktree, permissions, mcpProfile)`.
+
+acp.go: `func (s *Session) startACPAgent(command []string, worktree, permissions, profile string)`, and `s.agentMCPServers(dir, profile)`. Update doc comment: "profile is the per-agent --mcp-profile selection; empty falls back to Options.MCPProfile and the configured default_profile chain."
+
+Let me also double-check no other callers of acpRun (only handleAgentRequest). Also check for callers of startACPAgent in cmd/ezh or elsewhere: none.
+
+Now, about the "queued start drain" — could there be a mechanism where `:agent acp` requested before session ready gets queued? serveAgentRequests handles it. OK.
+
+Let me write the plan file first, then make the edits.
+
+Also need to check `internal/server/agent_control.go` or other places calling acpRun… grep shows only agents.go:427. Good.
+
+One more check: does the core's `agentCommand` "acp" case pass the new field, and are there tests that construct AgentRequest with positional fields? grep for `AgentRequest{` across the repo.
+agent: I have the full picture now. Let me check a couple more things (positional `AgentRequest` literals, `namedSession` behavior for the CLI test), then write the plan.
+tool: bash cd /Users/comanche_ak/.ezh/state/worktrees/bench-ezh-task24-s1-3/exp-ezh-task... [running]
+tool: bash completed (70ms)
+thinking: All the literals of AgentRequest use keyed fields, so adding fields is safe. Alright, let me write out the plan.
+agent: All `AgentRequest` literals are keyed, so adding a field is safe. Writing the plan now:
+tool: write /Users/comanche_ak/.ezh/state/worktrees/bench-ezh-task24-s1-3/exp-ezh-task24-... [running]
+tool: write completed (1ms)
+thinking: Alright, let's proceed with the edits. Starting with proto.go and core/agent.go.
+agent: Now the code changes. First `internal/proto/proto.go` and `internal/core/agent.go`:
+tool: edit /Users/comanche_ak/.ezh/state/worktrees/bench-ezh-task24-s1-3/exp-ezh-task24-... [running]
+tool: edit /Users/comanche_ak/.ezh/state/worktrees/bench-ezh-task24-s1-3/exp-ezh-task24-... [running]
+tool: edit completed (7ms)
+tool: edit completed (7ms)
+thinking: Wait — in the rpc branch, I placed the rejection of `--mcp-profile` before `--permissions`. This is fine (since it's a switch on command[0], the order doesn't matter).
+
+Hmm, but there's one issue: `:agent rpc --mcp-profile` — should it be rejected even when there's no value? Yes, my case rejects it regardless of whether there's a value or not. Good.
+
+Next up is server/agents.go and server/acp.go.
+agent: Now the server plumbing (`agents.go` + `acp.go`):
+tool: edit /Users/comanche_ak/.ezh/state/worktrees/bench-ezh-task24-s1-3/exp-ezh-task24-... [running]
+tool: edit /Users/comanche_ak/.ezh/state/worktrees/bench-ezh-task24-s1-3/exp-ezh-task24-... [running]
+tool: edit completed (5ms)
+tool: edit completed (5ms)
+thinking: Next, I'll update the existing test call sites for `startACPAgent` (all on a single line, ending with `)`). I'll add `, ""` using sed. Target files: mcp_test.go, acp_test.go, acp_config_test.go, acp_quota_test.go. I need to be careful to only modify lines that are calls to `startACPAgent(` and end with `)`. The function definition is in acp.go (not a test file). Let me check whether any of the test call lines end with something else (like a comment). From the grep results, they all end with `)` on the same line. I'll use perl:
+
+`perl -pi -e 's/startACPAgent\((.*)\)$/startACPAgent($1, "")/' internal/server/*_test.go`
+
+But wait — this would also match lines like `s.startACPAgent(...)` — that's fine, since the prefix is preserved. However, it would also match the definition line `func (s *Session) startACPAgent(...) (agent.Info, error) {` — but that ends with `{`, not `)`. Safe. Also, are there any lines that reference startACPAgent in some other form, like comments? For now, let me just run it and then check the diff.
+agent: Now update the existing test call sites of `startACPAgent` (all single-line calls ending in `)`):
+tool: bash cd /Users/comanche_ak/.ezh/state/worktrees/bench-ezh-task24-s1-3/exp-ezh-task... [running]
+tool: bash completed (54ms)
+thinking: All test invocation sites have been updated (nothing remains that doesn't end with `, "")$`). Next up is cmd/ezh/agent.go: add a `--mcp-profile` flag to agentACPCmd, update the usage string, and also update the agentUsage function. Don't touch agentRPCCmd.
+agent: All call sites updated. Now `cmd/ezh/agent.go`:
+tool: edit /Users/comanche_ak/.ezh/state/worktrees/bench-ezh-task24-s1-3/exp-ezh-task24-... [running]
+tool: edit completed (1ms)
+thinking: Next, I'll check the build, and after that I'll add tests. First, let me quickly build the affected packages.
+agent: Quick compile check, then add the tests:
+tool: bash cd /Users/comanche_ak/.ezh/state/worktrees/bench-ezh-task24-s1-3/exp-ezh-task... [running]
+tool: bash completed (3.0s)
+thinking: Build and vet are clean. Next, add tests.
+
+1. `internal/core/agent_test.go` — add parsing cases to TestAgentCommandParsing, and add error cases to TestAgentCommandErrors.
+
+Add after the existing acp flag tests inside TestAgentCommandParsing:
+
+```go
+	keys(c, ":agent acp --mcp-profile coding -- kimi acp<CR>")
+	if req, ok = c.TakeAgentRequest(); !ok || req.Action != AgentACP || req.MCPProfile != "coding" || strings.Join(req.Command, " ") != "kimi acp" {
+		t.Fatalf("acp with mcp profile: %+v, ok=%v", req, ok)
+	}
+
+	keys(c, ":agent acp -w review --mcp-profile coding -p auto antigravity<CR>")
+	if req, ok = c.TakeAgentRequest(); !ok || req.Worktree != "review" || req.MCPProfile != "coding" || req.Permissions != "auto" || strings.Join(req.Command, " ") != "antigravity" {
+		t.Fatalf("acp with all flags: %+v, ok=%v", req, ok)
+	}
+```
+
+Wait — the "all flags" case: `:agent acp -w review --mcp-profile coding -p auto antigravity`. Parsing: -w review → worktree; --mcp-profile coding → profile; -p auto → permissions; then "antigravity" → default → return command. Good.
+
+Errors to add to TestAgentCommandErrors:
+- `":agent acp --mcp-profile<CR>"` — missing value.
+- `":agent rpc --mcp-profile coding pi<CR>"` — rejected.
+- Should I also add `":agent acp --mcp-profile<CR>"`… already added.
+
+The error test asserts that the message contains ":agent" or "permission". My rpc rejection message: ":agent rpc does not accept --mcp-profile (ACP-only; see :agent acp)" — contains ":agent". ✓
+
+2. `internal/server/mcp_test.go` — add TestACPAgentMCPServersExplicitProfile:
+
+```go
+func TestACPAgentMCPServersExplicitProfile(t *testing.T) {
+	mcp := config.MCP{
+		Profiles: map[string]config.MCPProfile{
+			"coding": {Tags: []string{"code"}},
+			"db":     {Tags: []string{"db"}},
+		},
+		Servers: map[string]config.MCPServer{
+			"search": {Enabled: mcpBoolPtr(true), Command: []string{"search-cmd"}, Tags: []string{"code"}},
+			"dbtool": {Enabled: mcpBoolPtr(true), Command: []string{"dbtool-cmd"}, Tags: []string{"db"}},
+			"plain":  {Enabled: mcpBoolPtr(true), Command: []string{"plain-cmd"}},
+		},
+	}
+
+	// An explicit per-agent profile overrides the session-level
+	// Options.MCPProfile (EZH_MCP_PROFILE) and reaches session/new.
+	t.Run("explicit profile overrides session profile", func(t *testing.T) {
+		t.Setenv("GO_WANT_SERVER_ACP", "1")
+		recordPath := filepath.Join(t.TempDir(), "session-new.jsonl")
+		t.Setenv("EZH_TEST_ACP_MCP_FILE", recordPath)
+
+		_, s, _, cleanup := newTestSessionWith(t, "package main\n", func(o *Options) {
+			o.MCP = mcp
+			o.MCPProfile = "db"
+		})
+		defer cleanup()
+
+		info, err := s.startACPAgent([]string{os.Args[0], "-test.run=TestACPServerHelperProcess"}, "", "", "coding")
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = s.closeACPAgent(info.ID) }()
+
+		a := s.acpAgent(info.ID)
+		if a == nil {
+			t.Fatal("ACP agent not found")
+		}
+		if want := []string{"search"}; !reflect.DeepEqual(mcpNames(a.mcpServers), want) {
+			t.Fatalf("server names = %v, want %v", mcpNames(a.mcpServers), want)
+		}
+		records := readSessionNewRecords(t, recordPath)
+		if len(records) != 1 {
+			t.Fatalf("recorded %d session/new requests, want 1", len(records))
+		}
+		if !reflect.DeepEqual(mcpRecordServers(t, records[0]), a.mcpServers) {
+			t.Fatalf("wire servers = %v, want %v", mcpRecordServers(t, records[0]), a.mcpServers)
+		}
+	})
+
+	// An unknown explicit profile fails the start fast, just like an unknown
+	// session profile; nothing is published and no session/new is recorded.
+	t.Run("unknown explicit profile fails start", func(t *testing.T) {
+		t.Setenv("GO_WANT_SERVER_ACP", "1")
+		recordPath := filepath.Join(t.TempDir(), "session-new.jsonl")
+		t.Setenv("EZH_TEST_ACP_MCP_FILE", recordPath)
+
+		_, s, _, cleanup := newTestSessionWith(t, "package main\n", func(o *Options) {
+			o.MCP = mcp
+		})
+		defer cleanup()
+
+		_, err := s.startACPAgent([]string{os.Args[0], "-test.run=TestACPServerHelperProcess"}, "", "", "nope")
+		if err == nil || !strings.Contains(err.Error(), "unknown profile") {
+			t.Fatalf("startACPAgent error = %v, want one containing %q", err, "unknown profile")
+		}
+		s.acpMu.Lock()
+		published := len(s.acpSet)
+		s.acpMu.Unlock()
+		if published != 0 {
+			t.Fatal("a failed agent start published an agent")
+		}
+		if _, statErr := os.Stat(recordPath); !os.IsNotExist(statErr) {
+			t.Fatalf("session/new was recorded despite the resolve error: %v", statErr)
+		}
+	})
+}
+```
+
+Check the "unknown profile" error message from ResolveMCP — the existing test "unknown session profile" expects "unknown profile". Let me check the exact message in config/mcp.go. Grep for "unknown profile".
+
+3. cmd/ezh CLI tests. Check how `run` is defined in main_test.go, and add the following:
+
+```go
+func TestAgentACPProfileFlagParses(t *testing.T) {
+	t.Setenv("EZH_HOME", t.TempDir())
+	var stdout, stderr bytes.Buffer
+	// No session is running, so the start fails after flag parsing; the flag
+	// itself must be accepted (a flag error would exit 2 with "flag provided
+	// but not defined").
+	if code := run([]string{"agent", "acp", "--no-attach", "--mcp-profile", "coding", "kimi", "acp"}, &stdout, &stderr); code != 1 {
+		t.Fatalf("exit %d, stderr %q", code, stderr.String())
+	}
+	if strings.Contains(stderr.String(), "flag provided but not defined") || strings.Contains(stderr.String(), "usage:") {
+		t.Fatalf("unexpected flag/usage error: %q", stderr.String())
+	}
+}
+
+func TestAgentRPCRejectsProfileFlag(t *testing.T) {
+	t.Setenv("EZH_HOME", t.TempDir())
+	var stdout, stderr bytes.Buffer
+	if code := run([]string{"agent", "rpc", "--no-attach", "--mcp-profile", "coding", "pi"}, &stdout, &stderr); code != 2 {
+		t.Fatalf("exit %d, stderr %q", code, stderr.String())
+	}
+	if !strings.Contains(stderr.String(), "mcp-profile") {
+		t.Fatalf("missing flag rejection: %q", stderr.String())
+	}
+}
+```
+
+Wait — for the acp case with no session: connectAgent → namedSession("") → sessionArg(nil). What does sessionArg do when there's no flag? Let me check. It might error out if there's no session. The error path returns exit 1 with "ezh agent acp: ...". Let me check sessionArg.
+
+Also, flag.ContinueOnError: unknown flag → fs.Parse returns an error and outputs "flag provided but not defined: -mcp-profile" → agentACPCmd returns 2. For rpc: exit 2. Good.
+
+Let me check sessionArg to make sure that when EZH_HOME is a temp directory, `ezh agent acp --mcp-profile coding kimi acp` deterministically fails with exit 1.
+agent: Build and vet are clean. Next, I'll check the error message for `ResolveMCP` and the behavior of `sessionArg` for the CLI test:
+tool: bash cd /Users/comanche_ak/.ezh/state/worktrees/bench-ezh-task24-s1-3/exp-ezh-task... [running]
+tool: bash completed (9ms)
+thinking: `sessionArg` derives the name from cwd. Then `server.Dial(p, name, time.Second)` fails with "no session %q is running" → exit 1. But wait — there's a possibility that a session with that name is actually running on this dev machine (the worktree's directory name might match a running ezh session!). To be safe, should I pass an explicit `--session` with a name that's guaranteed not to exist? `--session` needs to pass `server.ValidName`. Use something like `--session nosuchsession-s13`. But ValidName might have constraints — let me quickly check ValidName. Actually, an easier approach: set the EZH_SESSION environment variable? t.Setenv("EZH_SESSION", "ezh-s13-no-such-session")? Hmm, but then connectAgent uses that name, Dial fails → "no session ... is running" → exit 1. This is deterministic regardless of running sessions... unless a session with that name exists (extremely unlikely with a unique name).
+
+Wait, but actually — is there a risk that Dial to a non-existent socket hangs or succeeds? server.Dial connects to a unix socket under Paths.Run; if it doesn't exist → error. No problem.
+
+Actually, hold on — is exit code 1 guaranteed? connectAgent error → `fmt.Fprintln(stderr, "ezh agent acp:", err); return 1`. Yes.
+
+But hmm, one more consideration: `config.Resolve(config.OSEnv)` with EZH_HOME set to a temp directory — no problem, no config file needed.
+
+Let me check ValidName to pick a valid name.
+tool: bash cd /Users/comanche_ak/.ezh/state/worktrees/bench-ezh-task24-s1-3/exp-ezh-task... [running]
+tool: bash completed (11ms)
+thinking: Alright. So I'll write three test additions.
+
+1. core/agent_test.go — extend TestAgentCommandParsing and TestAgentCommandErrors.
+2. server/mcp_test.go — new TestACPAgentMCPServersExplicitProfile.
+3. cmd/ezh/main_test.go — two CLI flag tests. For the acp case, use `--session s13-nosuch` to avoid interference from a running session (ValidName: letters/digits/./_/- → "s13-nosuch" is valid). Actually, wait — if I pass `--session`, connectAgent → namedSession("s13-nosuch") → ValidName OK → Dial fails → "no session \"s13-nosuch\" is running" → exit 1. Deterministic.
+
+Hmm, but wait: is there a possibility that a test in this repo creates a session socket under a temp EZH_HOME? The socket path is under Paths.Run which is derived from EZH_HOME (temp directory) — so even with cwd-derived names, Dial would look inside the temp EZH_HOME and find nothing. Actually, server.Dial(p, name, ...) uses p (the resolved config path), which is the temp EZH_HOME. So no interference at all. But for extra safety, I'll pass an explicit --session.
+
+Okay, let me write the tests.
+agent: Now add the tests — core parsing, server integration, and CLI flag tests:
+tool: edit /Users/comanche_ak/.ezh/state/worktrees/bench-ezh-task24-s1-3/exp-ezh-task24-... [running]
+tool: edit /Users/comanche_ak/.ezh/state/worktrees/bench-ezh-task24-s1-3/exp-ezh-task24-... [running]
+tool: edit completed (2ms)
+tool: edit completed (2ms)
+thinking: Next is the CLI test in cmd/ezh/main_test.go. I'll add it after TestAgentACPRequiresCommand. To place it in the appropriate location, let me check the area around TestAgentRPCRequiresCommand.
+agent: Now the CLI flag tests in `cmd/ezh/main_test.go`:
+tool: bash cd /Users/comanche_ak/.ezh/state/worktrees/bench-ezh-task24-s1-3/exp-ezh-task... [running]
+tool: bash completed (7ms)
+thinking: Add two tests after TestAgentRPCRequiresCommand. For the acp case: `ezh agent acp --session s13-nosuch --mcp-profile coding --no-attach kimi acp` → flag parsing succeeds, connectAgent fails ("no session ... is running") → exit 1. Assert that stderr does not contain "flag provided but not defined" and does not contain "usage:" either.
+
+Wait — note: the usage output of agentACPCmd is only emitted when the command is empty. When --mcp-profile is given together with the command "kimi acp", the command is not empty. connectAgent fails → exit 1, stderr becomes "ezh agent acp: no session \"s13-nosuch\" is running".
+
+Hmm, one thing to confirm: `run([]string{"agent", "acp", ...})` — the top-level run dispatches "agent" → agentCmd. No problem.
+
+For the rpc case: `ezh agent rpc --mcp-profile coding pi` → flag package error → exit 2, stderr contains "flag provided but not defined: -mcp-profile". Go's flag error message: `flag provided but not defined: -mcp-profile`. assert that it contains "mcp-profile" and exit 2.
+tool: edit /Users/comanche_ak/.ezh/state/worktrees/bench-ezh-task24-s1-3/exp-ezh-task24-... [running]
+tool: edit completed (1ms)
+thinking: Wait — about TestAgentACPProfileFlag: `--session s13-nosuch` — connectAgent calls namedSession("s13-nosuch") → ValidName OK → then `config.Resolve`, `server.Dial(p, name, time.Second)`. The socket path is under Paths.Run of the temporary EZH_HOME → doesn't exist → error "no session %q is running". Exit code 1.
+
+But hmm — could `server.Dial` possibly try to connect via TCP or something? No, it's a unix socket. No problem.
+
+One concern: the `run` function — does `ezh agent acp ...` require a config file? connectAgent → config.Resolve(config.OSEnv) with EZH_HOME=tempdir — Resolve probably doesn't require the file to exist. TestAgentACPRequiresCommand also uses the same setup and reaches usage display (exit code 2 before connect). Let me check whether any of the existing tests reach connectAgent... TestAgentRunRequiresCommand also exits at usage display. Hmm, my test is the first one that reaches connectAgent with a temporary EZH_HOME. config.Resolve(config.OSEnv) — resolves the path; if there's no config file it should be fine (ezh works without a config file).
+
+Alright, let's run the tests.
+agent: Now run the verification suite:
+tool: bash cd /Users/comanche_ak/.ezh/state/worktrees/bench-ezh-task24-s1-3/exp-ezh-task... [running]
+tool: bash completed (4.9s)
+thinking: Wait — `internal/proto` has no test files? The task said to run `go test ./internal/proto` — that's fine, it's just that there are no tests. Hmm, but let me double-check whether there's a proto test file somewhere else... `?   ... [no test files]` — OK.
+
+Next is the server test with the specified filter, and after that the full server package.
+tool: bash cd /Users/comanche_ak/.ezh/state/worktrees/bench-ezh-task24-s1-3/exp-ezh-task... [running]
+tool: bash completed (5.3s)
+thinking: All filtered tests pass. Next, run the full test suite for the four packages, and additionally run vet and gofmt.
+agent: All targeted tests pass. Now the full package suite, vet, and gofmt:
+tool: bash cd /Users/comanche_ak/.ezh/state/worktrees/bench-ezh-task24-s1-3/exp-ezh-task... [running]
+tool: bash completed (9.2s)
+thinking: All green. Since AGENTS.md states that `make check` should be run before completion, let's also run `make check`... The task's verification list is narrower, but AGENTS.md says "Before completion: `make check` (vet + test matrix for CGO and pure Go `notreesitter`) and `gofmt -l .` must be clean." The task instructions give specific verification commands. Running the full `make check` could take a long time. Let me check what `make check` does — it runs the test matrix for both CGO and notreesitter. Since I've only touched core/proto/server/cmd, and the task explicitly enumerates the verification commands, running the full matrix might be overkill, but AGENTS.md is a hard rule ("Before completion"). Let me try `make check` with a timeout — it might take a few minutes. Let me first check the Makefile.
+agent: All clean. AGENTS.md requires `make check` before finishing — let me run it (CGO + pure-Go matrices):
+tool: bash cd /Users/comanche_ak/.ezh/state/worktrees/bench-ezh-task24-s1-3/exp-ezh-task... [running]
+tool: bash completed (7ms)
+thinking: `make check` = vet + test + test-pure. `test` probably runs the entire test suite with CGO. It might take a while, but this is the gate. Let's run it with a generous timeout.
+tool: bash cd /Users/comanche_ak/.ezh/state/worktrees/bench-ezh-task24-s1-3/exp-ezh-task... [running]
+tool: bash completed (18.3s)
+thinking: `make check` passed (vet + CGO test + test-pure). Next, update .plan.md to reflect completion, delete it, and commit.
+
+Also, check gofmt -l . across the whole thing (AGENTS.md requires gofmt -l . to be clean) — I've already run it against the 4 directories I modified. Just to be safe, run it against the whole thing, and also check git status to make sure there are no extraneous files. After that, commit on the current branch (exp/ezh-task24-s1-3/strata-128k-pi-rpc__24-shared-mcp-s1-3 — not main/master ✓).
+
+The task says "when done, delete .plan.md and commit the changes on this worktree's branch." So: rm .plan.md, git add the changed files, commit. Don't push (the task doesn't ask for a push; AGENTS.md says to confirm with the user about commit and push — here the task explicitly instructs to commit; push is not instructed, so don't push).
+
+Commit message style: follow the previous ones: "feat(server): wire shared MCP into ACP agent starts (task 24 S1.2)". Mine: "feat(agents): plumb --mcp-profile selection into ACP agent starts (task 24 S1.3)".
+agent: `make check` passes. Update the plan, then clean up and commit:
+tool: bash cd /Users/comanche_ak/.ezh/state/worktrees/bench-ezh-task24-s1-3/exp-ezh-task... [running]
+tool: bash completed (52ms)
+thinking: gofmt -l . is clean (no output). .plan.md is untracked — don't commit it. Delete it and commit the 11 modified files.
+tool: bash cd /Users/comanche_ak/.ezh/state/worktrees/bench-ezh-task24-s1-3/exp-ezh-task... [running]
+tool: bash completed (60ms)
+thinking: Committed to the worktree branch `exp/ezh-task24-s1-3/strata-128k-pi-rpc__24-shared-mcp-s1-3` (not main/master ✓). `.plan.md` has been deleted and not committed. Working tree is clean.
+
+Summary of what was done. All verification commands passed:
+- `go test -count=1 -race ./internal/server -run 'TestACPAgent.*MCPServers|TestACPClearPromptClearsTranscript'` ✓
+- `go test ./internal/core ./internal/proto ./internal/server ./cmd/ezh` ✓
+- `go vet` on the 4 packages ✓
+- `gofmt -l` clean (both the 4 directories and the entire repo) ✓
+- Additionally, the `make check` gate from AGENTS.md also ✓
+
+Per AGENTS.md: "After task completion, always confirm with the user whether to commit and push." — The task explicitly instructed to commit (done), but did not instruct to push. Therefore, I'll confirm about pushing.
+agent: Done. Subtask S1.3 is implemented and committed as `87d342d` on `exp/ezh-task24-s1-3/strata-128k-pi-rpc__24-shared-mcp-s1-3` (`.plan.md` removed, never committed; working tree clean).
+
+## Changes
+
+**Plumbing (precedence: `--mcp-profile` flag > `Options.MCPProfile`/`EZH_MCP_PROFILE` > project `default_profile` > global `default_profile`):**
+- `internal/proto/proto.go` — `AgentRunParams.MCPProfile` with `json:"mcp_profile,omitempty"` (additive; doc notes ACP-only).
+- `internal/core/agent.go` — `AgentRequest.MCPProfile`; `agentACPArgs` parses `--mcp-profile <name>` (missing value → usage error); `agentRPCArgs` explicitly rejects `--mcp-profile` ("ACP-only; see :agent acp"); `agentUsage` + acp usage strings updated.
+- `internal/server/agents.go` — `MethodAgentACP` handler, `handleAgentRequest` (queued `:agent` drain) and `acpRun` pass the profile into `startACPAgent`.
+- `internal/server/acp.go` — `startACPAgent(command, worktree, permissions, profile)` → `s.agentMCPServers(dir, profile)` (existing fallback to `s.opts.MCPProfile` there; `ResolveMCP` handles the `default_profile` chain; unknown profile fails start fast, snapshot stays immutable for `/clear`).
+- `cmd/ezh/agent.go` — `--mcp-profile` flag on `agentACPCmd` only (+ usage); `ezh agent rpc` untouched (flag package rejects it).
+
+**Tests:**
+- `internal/core/agent_test.go` — `:agent acp --mcp-profile coding` parsing (alone + combined with `-w`/`-p`); errors for `:agent acp --mcp-profile` (missing value) and `:agent rpc --mcp-profile coding pi`.
+- `internal/server/mcp_test.go` — `TestACPAgentMCPServersExplicitProfile`: explicit profile overrides `Options.MCPProfile` and reaches recorded `session/new`; unknown explicit profile fails fast (no agent published, no record). Existing `startACPAgent` call sites updated with the new arg.
+- `cmd/ezh/main_test.go` — `TestAgentACPProfileFlag` (flag accepted; fails later on no session, exit 1) and `TestAgentRPCRejectsProfileFlag` (exit 2).
+
+**Verification (all green):** the targeted `-race` filter, `go test` on the four packages, `go vet`, `gofmt -l` (also full-repo), plus the AGENTS.md `make check` gate (vet + CGO + pure-Go matrices).
+
+Out of scope items left for later PRs as specified: `ezh mcp config`/`doctor` (S1.4), docs (S1.5), `:agent rpc` MCP (Stage 2).
+
+Want me to push the branch?
+— end_turn

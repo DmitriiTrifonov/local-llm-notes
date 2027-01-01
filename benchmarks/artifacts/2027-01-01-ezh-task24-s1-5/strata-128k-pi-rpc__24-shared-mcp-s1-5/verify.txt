@@ -1,0 +1,65 @@
+CMD: make check && make size-check && test -z "$(gofmt -l .)"
+RC: 0
+STDOUT:
+go vet ./...
+go test ./...
+ok  	github.com/DmitriiTrifonov/ezh/cmd/ezh	2.780s
+ok  	github.com/DmitriiTrifonov/ezh/internal/acp	(cached)
+ok  	github.com/DmitriiTrifonov/ezh/internal/agent	(cached)
+ok  	github.com/DmitriiTrifonov/ezh/internal/buffer	(cached)
+ok  	github.com/DmitriiTrifonov/ezh/internal/client	2.217s
+ok  	github.com/DmitriiTrifonov/ezh/internal/config	(cached)
+ok  	github.com/DmitriiTrifonov/ezh/internal/core	(cached)
+ok  	github.com/DmitriiTrifonov/ezh/internal/dap	(cached)
+ok  	github.com/DmitriiTrifonov/ezh/internal/db	(cached)
+ok  	github.com/DmitriiTrifonov/ezh/internal/edit	(cached)
+ok  	github.com/DmitriiTrifonov/ezh/internal/git	1.256s
+?   	github.com/DmitriiTrifonov/ezh/internal/keymap	[no test files]
+ok  	github.com/DmitriiTrifonov/ezh/internal/lsp	0.110s
+ok  	github.com/DmitriiTrifonov/ezh/internal/mcp	0.236s
+ok  	github.com/DmitriiTrifonov/ezh/internal/merge	(cached)
+ok  	github.com/DmitriiTrifonov/ezh/internal/pirpc	(cached)
+ok  	github.com/DmitriiTrifonov/ezh/internal/plugin	1.224s
+?   	github.com/DmitriiTrifonov/ezh/internal/proto	[no test files]
+ok  	github.com/DmitriiTrifonov/ezh/internal/remote	2.402s
+ok  	github.com/DmitriiTrifonov/ezh/internal/rpc	(cached)
+ok  	github.com/DmitriiTrifonov/ezh/internal/server	7.376s
+ok  	github.com/DmitriiTrifonov/ezh/internal/syntax	0.354s
+ok  	github.com/DmitriiTrifonov/ezh/internal/task	(cached)
+ok  	github.com/DmitriiTrifonov/ezh/internal/term	(cached)
+?   	github.com/DmitriiTrifonov/ezh/internal/ui	[no test files]
+?   	github.com/DmitriiTrifonov/ezh/internal/undo	[no test files]
+ok  	github.com/DmitriiTrifonov/ezh/internal/vim	(cached)
+CGO_ENABLED=0 go test -tags notreesitter ./...
+ok  	github.com/DmitriiTrifonov/ezh/cmd/ezh	2.808s
+ok  	github.com/DmitriiTrifonov/ezh/internal/acp	(cached)
+ok  	github.com/DmitriiTrifonov/ezh/internal/agent	(cached)
+ok  	github.com/DmitriiTrifonov/ezh/internal/buffer	(cached)
+ok  	github.com/DmitriiTrifonov/ezh/internal/client	2.183s
+ok  	github.com/DmitriiTrifonov/ezh/internal/config	(cached)
+ok  	github.com/DmitriiTrifonov/ezh/internal/core	(cached)
+ok  	github.com/DmitriiTrifonov/ezh/internal/dap	(cached)
+ok  	github.com/DmitriiTrifonov/ezh/internal/db	(cached)
+ok  	github.com/DmitriiTrifonov/ezh/internal/edit	(cached)
+ok  	github.com/DmitriiTrifonov/ezh/internal/git	1.192s
+?   	github.com/DmitriiTrifonov/ezh/internal/keymap	[no test files]
+ok  	github.com/DmitriiTrifonov/ezh/internal/lsp	0.089s
+ok  	github.com/DmitriiTrifonov/ezh/internal/mcp	0.200s
+ok  	github.com/DmitriiTrifonov/ezh/internal/merge	(cached)
+ok  	github.com/DmitriiTrifonov/ezh/internal/pirpc	(cached)
+ok  	github.com/DmitriiTrifonov/ezh/internal/plugin	1.157s
+?   	github.com/DmitriiTrifonov/ezh/internal/proto	[no test files]
+ok  	github.com/DmitriiTrifonov/ezh/internal/remote	2.380s
+ok  	github.com/DmitriiTrifonov/ezh/internal/rpc	(cached)
+ok  	github.com/DmitriiTrifonov/ezh/internal/server	7.259s
+ok  	github.com/DmitriiTrifonov/ezh/internal/syntax	(cached)
+ok  	github.com/DmitriiTrifonov/ezh/internal/task	(cached)
+ok  	github.com/DmitriiTrifonov/ezh/internal/term	(cached)
+?   	github.com/DmitriiTrifonov/ezh/internal/ui	[no test files]
+?   	github.com/DmitriiTrifonov/ezh/internal/undo	[no test files]
+ok  	github.com/DmitriiTrifonov/ezh/internal/vim	(cached)
+go build -trimpath -ldflags '-s -w -X main.version=v0.3.13-5-g7098f3a' -o bin/ezh ./cmd/ezh
+bin/ezh: 13835362 bytes (limit 15728640)
+
+STDERR:
+

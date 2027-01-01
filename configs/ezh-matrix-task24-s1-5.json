@@ -1,0 +1,37 @@
+{
+  "topic": "ezh-task24-s1-5",
+  "repo": "$HOME/.ezh/state/worktrees/bench-ezh-task24-s1-4/exp-ezh-task24-s1-4-strata-128k-pi-rpc__24-shared-mcp-s1-4",
+  "port": 8080,
+  "timeout_s": 2400,
+  "manage_server": true,
+  "stop_server_after": true,
+  "keep_agents": false,
+  "configs": [
+    {
+      "id": "strata-128k-pi-rpc",
+      "kind": "rpc",
+      "command": [
+        "pi",
+        "--no-session",
+        "--offline",
+        "--provider",
+        "local",
+        "--model",
+        "qwen4-35b-a3b-128k"
+      ],
+      "permissions": "auto",
+      "server_target": "strata",
+      "server_arg": "",
+      "setup_commands": []
+    }
+  ],
+  "tasks": [
+    {
+      "id": "24-shared-mcp-s1-5",
+      "prompt_file": "ezh-task24-s1-5-prompt.md",
+      "verify_cmd": "make check && make size-check && test -z \"$(gofmt -l .)\"",
+      "verify_timeout_s": 300,
+      "timeout_s": 2400
+    }
+  ]
+}

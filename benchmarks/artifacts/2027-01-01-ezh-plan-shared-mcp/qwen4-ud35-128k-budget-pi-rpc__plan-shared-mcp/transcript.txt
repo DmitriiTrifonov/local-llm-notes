@@ -1,0 +1,906 @@
+connected to pi --mode rpc --no-session --offline --no-mcp --tools read,grep,find,ls --provider local --model qwen4-35b-a3b-128k
+model: Qwen4 35B A3B 128K (local) (local/qwen4-35b-a3b-128k) · effort: high
+worktree: /Users/comanche_ak/.ezh/state/worktrees/bench-ezh-plan-shared-mcp/exp-ezh-plan-shared-mcp-qwen4-ud35-128k-budget-pi-rpc__plan-shared-mcp (branch exp/ezh-plan-shared-mcp/qwen4-ud35-128k-budget-pi-rpc__plan-shared-mcp)
+permissions: auto
+you: You are working in **strict read-only planning mode** (do NOT edit or create any files; return your full architectural plan and subtask breakdown directly in your final response).
+
+## Task: Architectural Plan & Subtask Breakdown for `shared MCP` in `ezh`
+
+Design a concrete, implementation-ready plan for a **unified `shared MCP` subsystem** in `ezh`, allowing parallel agents (ACP, external/PTY, and future RPC support) to share a single declarative set of MCP servers.
+
+First inspect the real repository (read `AGENTS.md`, `docs/ARCHITECTURE.md` relevant sections, `docs/agents.md`, `docs/tasks/23-spannercg.md`, `docs/tasks/09-mcp-core-api-parity.md`, `internal/config/config.go`, `internal/server/spannercg.go`, `internal/server/acp.go`, `internal/acp/client.go`, `internal/mcp/bridge.go`, and `cmd/ezh/main.go`). Cite only real files, types, and functions you actually read.
+
+### Requirements to cover
+
+1. **Configuration hierarchy & schema** (`global → project → session/task`):
+   - How servers are declared in `config.toml` (`EZH_HOME`), `.ezh.toml` (project), and per-session/per-task overrides.
+   - Explicit `enable`/`disable` semantics and backwards compatibility / migration from existing `[spannercg]`.
+   - **Profiles / tags** so local LLMs are not hit with prompt/context bloat from unnecessary MCP tool schemas.
+   - Env merging, secret hygiene (no secrets committed to `.ezh.toml`), deterministic ordering, and validation rules.
+2. **Isolation & safety guards**:
+   - `worktree_root` / `cwd` isolation for parallel agents running in separate git worktrees.
+   - Strict `--offline` / network-deny guards (no unapproved outbound calls, no telemetry).
+   - Hard repo rules: never write outside `EZH_HOME`, never edit other agents' config files (snippet printing only via `ezh mcp config`), no I/O on the `core` goroutine, immutable snapshot on `/clear`.
+3. **Clear split between Stage 1 (MVP) and Stage 2**:
+   - **Stage 1 (MVP):** unified config merge, validation, profile/tag filtering, ACP `session/new` `mcpServers` + `/clear` snapshot, and `ezh mcp config` rendering (including backwards compatibility for `--server ezh|spannercg|all`).
+   - **Stage 2 (optional later):** local `127.0.0.1` MCP multiplexer/proxy with request auditing, permission gating, lifecycle/health management, and note on how `pi` RPC could consume it.
+4. **Independent, testable subtasks**:
+   - Break Stage 1 (and high-level Stage 2 stubs) into ordered, PR-sized subtasks.
+   - For each subtask give: exact files to touch, contract/API surface, explicit boundaries (what is out of scope), test plan (`go test` / `-race` / `CGO_ENABLED=0`), and merge order / dependencies.
+5. **Key risks & pitfalls**:
+   - Worktree/cwd mismatch, context bloat on 35B local models, parallel session startup races, TOML validation regressions, secret leakage, and migration edges.
+
+### Output format
+
+Write a structured Markdown spec ready to save into `docs/tasks/` (use English, matching `docs/tasks/*.md`). Be concise, concrete, and avoid fluff or invented symbols. Include a short section at the end listing any **open design questions** requiring user decision before implementation.
+
+thinking: First, in order to understand the actual codebase, let's start by investigating the repository structure. I need to read the files listed in the task:
+
+1. `AGENTS.md` (already provided in the project context)
+2. Related sections of `docs/ARCHITECTURE.md`
+3. `docs/agents.md`
+4. `docs/tasks/23-spannercg.md`
+5. `docs/tasks/09-mcp-core-api-parity.md`
+6. `internal/config/config.go`
+7. `internal/server/spannercg.go`
+8. `internal/server/acp.go`
+9. `internal/acp/client.go`
+10. `internal/mcp/bridge.go`
+11. `cmd/ezh/main.go`
+
+I'll start with the directory listing and reading the main files in parallel.
+tool: ls /Users/comanche_ak/.ezh/state/worktrees/bench-ezh-plan-shared-mcp/exp-ezh-pla... [running]
+tool: ls /Users/comanche_ak/.ezh/state/worktrees/bench-ezh-plan-shared-mcp/exp-ezh-pla... [running]
+tool: ls completed (1ms)
+tool: ls completed (1ms)
+tool: read /Users/comanche_ak/.ezh/state/worktrees/bench-ezh-plan-shared-mcp/exp-ezh-pla... [running]
+tool: read /Users/comanche_ak/.ezh/state/worktrees/bench-ezh-plan-shared-mcp/exp-ezh-pla... [running]
+tool: read completed (1ms)
+tool: read completed (2ms)
+thinking: Alright, let's read the configuration file and the main server file.
+tool: read /Users/comanche_ak/.ezh/state/worktrees/bench-ezh-plan-shared-mcp/exp-ezh-pla... [running]
+tool: read /Users/comanche_ak/.ezh/state/worktrees/bench-ezh-plan-shared-mcp/exp-ezh-pla... [running]
+tool: read completed (1ms)
+tool: read completed (1ms)
+thinking: Next, I'll read acp.go (the server) and the ACP client, plus bridge.go and main.go. These might be large, so let me check the sizes first. No, let's just read them directly.
+tool: read /Users/comanche_ak/.ezh/state/worktrees/bench-ezh-plan-shared-mcp/exp-ezh-pla... [running]
+tool: read /Users/comanche_ak/.ezh/state/worktrees/bench-ezh-plan-shared-mcp/exp-ezh-pla... [running]
+tool: read completed (1ms)
+tool: read completed (2ms)
+thinking: Alright, I'll read `internal/mcp/bridge.go` and `cmd/ezh/main.go`. Since main.go might be large, I'll first check its size, and along with that I'll also read bridge.go.
+tool: read /Users/comanche_ak/.ezh/state/worktrees/bench-ezh-plan-shared-mcp/exp-ezh-pla... [running]
+tool: ls /Users/comanche_ak/.ezh/state/worktrees/bench-ezh-plan-shared-mcp/exp-ezh-pla... [running]
+tool: read completed (1ms)
+tool: ls completed (1ms)
+thinking: Next, let's check `cmd/ezh/main.go`. Since it's probably a large file, I'll first check its size and then search for the `mcp config` handling.
+tool: grep /Users/comanche_ak/.ezh/state/worktrees/bench-ezh-plan-shared-mcp/exp-ezh-pla... [running]
+tool: ls /Users/comanche_ak/.ezh/state/worktrees/bench-ezh-plan-shared-mcp/exp-ezh-pla... [running]
+tool: ls completed (2ms)
+tool: grep completed (21ms)
+tool: read /Users/comanche_ak/.ezh/state/worktrees/bench-ezh-plan-shared-mcp/exp-ezh-pla... [running]
+tool: read completed (1ms)
+thinking: I'll read the remaining part of main.go, and also check the related sections of docs/ARCHITECTURE.md and docs/agents.md. Additionally, I need to check the Options struct in server/session.go, the worktree creation in server (createWorktree), and the .ezh.toml at the root of the repository.
+tool: read /Users/comanche_ak/.ezh/state/worktrees/bench-ezh-plan-shared-mcp/exp-ezh-pla... [running]
+tool: read /Users/comanche_ak/.ezh/state/worktrees/bench-ezh-plan-shared-mcp/exp-ezh-pla... [running]
+tool: grep /Users/comanche_ak/.ezh/state/worktrees/bench-ezh-plan-shared-mcp/exp-ezh-pla... [running]
+tool: read completed (5ms)
+tool: read completed (5ms)
+tool: grep completed (14ms)
+tool: read /Users/comanche_ak/.ezh/state/worktrees/bench-ezh-plan-shared-mcp/exp-ezh-pla... [running]
+tool: read completed (1ms)
+thinking: Now, I'll read the relevant sections of docs/ARCHITECTURE.md and docs/agents.md. First, let me check their sizes and search for the related sections (SpannerCG, MCP, agents).
+tool: grep /Users/comanche_ak/.ezh/state/worktrees/bench-ezh-plan-shared-mcp/exp-ezh-pla... [running]
+tool: grep /Users/comanche_ak/.ezh/state/worktrees/bench-ezh-plan-shared-mcp/exp-ezh-pla... [running]
+tool: grep completed (10ms)
+tool: grep completed (7ms)
+tool: read /Users/comanche_ak/.ezh/state/worktrees/bench-ezh-plan-shared-mcp/exp-ezh-pla... [running]
+tool: read /Users/comanche_ak/.ezh/state/worktrees/bench-ezh-plan-shared-mcp/exp-ezh-pla... [running]
+tool: read completed (1ms)
+tool: read completed (1ms)
+thinking: I've gained a sufficient understanding of the architecture. Next, I'll check the SpannerCG section of `docs/agents.md`, and also take a look at the session's Options struct, the pirpc agent (to check how the pi RPC agent operates), and the README of docs/tasks to confirm the tracker format. I'll also check `internal/server/session.go` for `Options` and `SpannerCG` fields, as well as the test conventions (`spannercg_test.go`).
+tool: grep /Users/comanche_ak/.ezh/state/worktrees/bench-ezh-plan-shared-mcp/exp-ezh-pla... [running]
+tool: grep /Users/comanche_ak/.ezh/state/worktrees/bench-ezh-plan-shared-mcp/exp-ezh-pla... [running]
+tool: grep completed (10ms)
+tool: grep completed (7ms)
+thinking: Let me check how the session loads the project (`.ezh.toml`) — where `s.project` is set, and also check the `agentMCPServers` call sites and pirpc.go for RPC agents. Additionally, check the README tracker in `docs/tasks` for formatting. Also, let me check `internal/server/spannercg_test.go` to understand the test conventions, and check the fake helper in `acp_test.go` too.
+tool: grep /Users/comanche_ak/.ezh/state/worktrees/bench-ezh-plan-shared-mcp/exp-ezh-pla... [running]
+tool: read /Users/comanche_ak/.ezh/state/worktrees/bench-ezh-plan-shared-mcp/exp-ezh-pla... [running]
+tool: read completed (4ms)
+tool: grep completed (12ms)
+thinking: OK, let's check the README of docs/tasks (tracker format), the session.go around where the project is loaded, and the spannercg tests to understand the testing conventions. Also, let's check the mcp config tests in cmd/ezh/main_test.go, and the `agent` package for `OptionsFor`/`Resolve`. Let's also check `internal/pirpc` regarding how pi RPC handles sessions (new_session) — for the "notes on how pi RPC can utilize it" part of Stage 2.
+tool: read /Users/comanche_ak/.ezh/state/worktrees/bench-ezh-plan-shared-mcp/exp-ezh-pla... [running]
+tool: read /Users/comanche_ak/.ezh/state/worktrees/bench-ezh-plan-shared-mcp/exp-ezh-pla... [running]
+tool: read completed (1ms)
+tool: read completed (3ms)
+thinking: Next, to understand the testing conventions, I'll check `internal/server/spannercg_test.go` and `internal/config/spannercg_test.go`, and additionally check the fake helpers in `acp_test.go`, as well as the CLI tests in main_test.go for `mcp config`. I also need to check whether `internal/pirpc` has any MCP-related concepts (e.g., does `new_session` receive MCP servers?), and I also need to check the `agent` package's `OptionsFor` and `Info`. Furthermore, I'll check `docs/pi-rpc.md` for details on Pi RPC, and check whether there's an `--offline` concept anywhere in the codebase.
+tool: read /Users/comanche_ak/.ezh/state/worktrees/bench-ezh-plan-shared-mcp/exp-ezh-pla... [running]
+tool: grep /Users/comanche_ak/.ezh/state/worktrees/bench-ezh-plan-shared-mcp/exp-ezh-pla... [running]
+tool: read completed (14ms)
+tool: grep completed (32ms)
+thinking: Alright. `--offline` doesn't exist yet — this is a new requirement for the task. Next, let me check `internal/agent` regarding the `OptionsFor`, `Info`, and `Resolve` functions, and take a quick look at `internal/pirpc` to see if there's an MCP concept. I'll also check the `mcp config` tests in `cmd/ezh/main_test.go`. And I'll take a look at `docs/pi-rpc.md` too. Let me check the remaining important parts.
+tool: grep /Users/comanche_ak/.ezh/state/worktrees/bench-ezh-plan-shared-mcp/exp-ezh-pla... [running]
+tool: grep /Users/comanche_ak/.ezh/state/worktrees/bench-ezh-plan-shared-mcp/exp-ezh-pla... [running]
+tool: grep completed (13ms)
+tool: grep completed (9ms)
+tool: read /Users/comanche_ak/.ezh/state/worktrees/bench-ezh-plan-shared-mcp/exp-ezh-pla... [running]
+tool: grep /Users/comanche_ak/.ezh/state/worktrees/bench-ezh-plan-shared-mcp/exp-ezh-pla... [running]
+tool: read completed (7ms)
+tool: grep completed (8ms)
+thinking: With this I've got a good grasp of the overall picture. To confirm the remaining details, I'll do a few more targeted reads:
+
+1. `internal/config/spannercg_test.go` — the testing conventions for config merging.
+2. The `NewSessionDetailed` call and the `agentMCPServers` call in `internal/server/acp.go` — already confirmed.
+3. `docs/pi-rpc.md` — for notes on Stage 2 pi RPC usage.
+4. The `EZH_TEST_ACP_MCP_FILE` helper in `acp_test.go` — the fake ACP server helper.
+5. Check `internal/config/paths.go` for Paths (State, etc.).
+6. Check how `ezh mcp config` is resolved in `cmd/ezh/main.go` — done.
+
+I'll skim the headers of pi-rpc.md and paths.go, and also check the helper in acp_test.go.
+tool: grep /Users/comanche_ak/.ezh/state/worktrees/bench-ezh-plan-shared-mcp/exp-ezh-pla... [running]
+tool: grep /Users/comanche_ak/.ezh/state/worktrees/bench-ezh-plan-shared-mcp/exp-ezh-pla... [running]
+tool: grep completed (13ms)
+tool: grep completed (13ms)
+thinking: I've got a pretty good grasp of the overall picture now. Let me quickly check `docs/pi-rpc.md` to look for details related to the Stage 2 note on how pi RPC uses MCP, and also check the section in `docs/agents.md` about how `ezh mcp config` works. Also, let me verify whether the `agent.Info` type and the `internal/server/api.go` / policy middleware exist. I'll do a few more greps and then write up the plan.
+tool: read /Users/comanche_ak/.ezh/state/worktrees/bench-ezh-plan-shared-mcp/exp-ezh-pla... [running]
+tool: grep /Users/comanche_ak/.ezh/state/worktrees/bench-ezh-plan-shared-mcp/exp-ezh-pla... [running]
+tool: read completed (7ms)
+tool: grep completed (9ms)
+thinking: Alright, I've got a comprehensive overall picture now. Let me quickly check a few remaining details:
+
+1. `internal/server/api.go` or wherever `agentMCPServers` is called from — already confirmed it's called inside `startACPAgent`.
+2. Check the `config.Resolve` function to understand how paths are resolved — briefly.
+3. Check `cmd/ezh/main.go` around lines 60–120 for the command dispatch, and around lines 780–800 for the help text.
+
+Also, let me verify whether there's any mention of "profiles" or "tags" anywhere in the config, and check the task format in docs/tasks to match the style. Additionally, let me look at the `internal/config/spannercg_test.go` file to check the testing conventions.
+tool: read /Users/comanche_ak/.ezh/state/worktrees/bench-ezh-plan-shared-mcp/exp-ezh-pla... [running]
+tool: read /Users/comanche_ak/.ezh/state/worktrees/bench-ezh-plan-shared-mcp/exp-ezh-pla... [running]
+tool: read completed (1ms)
+tool: read completed (3ms)
+thinking: I now have a thorough understanding of the codebase. Let me quickly double-check a few more points:
+
+1. `internal/server/api.go` — how the policy middleware is wired up for MCP connections (for the Stage 2 audit/permission gating notes).
+2. The `agent.Info` struct — the fields.
+3. The `Makefile` — for the test commands.
+
+Actually, I have enough information. Let me also quickly check the `config.Resolve` signature and `Paths.State`. Already confirmed. And I'll check `docs/agents.md` around lines 23–90 for the full text of the SpannerCG section, and also check whether `ezh mcp config` has any other flags.
+
+Let me also quickly check the `Makefile` targets.
+tool: read /Users/comanche_ak/.ezh/state/worktrees/bench-ezh-plan-shared-mcp/exp-ezh-pla... [running]
+tool: read /Users/comanche_ak/.ezh/state/worktrees/bench-ezh-plan-shared-mcp/exp-ezh-pla... [running]
+tool: read completed (1ms)
+tool: read completed (1ms)
+thinking: I now have a comprehensive overall picture. Before writing the plan, let me verify a few more things at the end:
+
+1. `internal/server/api.go` — where the MCP policy middleware is applied (for the Stage 2 note).
+2. The `agent.Info` struct in `internal/agent/agent.go` or a similar file.
+3. The `config.Resolve` function.
+
+Actually, that's enough already. Let me also quickly check the `internal/agent` package for the `Info` type and the `Hub` type, and check the `:agent acp` command parsing in `internal/core` to figure out where the per-session/per-task overrides might get integrated (e.g., `--mcp-profile` flag?). Let me grep for `AgentRequest` inside core.
+tool: grep /Users/comanche_ak/.ezh/state/worktrees/bench-ezh-plan-shared-mcp/exp-ezh-pla... [running]
+tool: grep /Users/comanche_ak/.ezh/state/worktrees/bench-ezh-plan-shared-mcp/exp-ezh-pla... [running]
+tool: grep completed (27ms)
+tool: grep completed (14ms)
+thinking: With this, I've got a pretty complete overall picture of the codebase. To make the plan accurate, let me verify a few more details:
+
+1. `internal/server/api.go` — how the MCP bridge gets connected via middleware (for the Stage 2 audit notes).
+2. The `:agent acp` command parsing inside core — to know where per-session/per-task overrides get injected (`:agent acp --mcp-profile`?). Let me check how the `:agent` command gets parsed in core.
+3. Check the `config.Resolve` function signature.
+
+Also, let me confirm that the `agent.OptionsFor` preset doesn't have an MCP-related flag, and check where `EZH_MCP` or similar environment variables get passed to PTY agents (`agentEnvironment`).
+tool: grep /Users/comanche_ak/.ezh/state/worktrees/bench-ezh-plan-shared-mcp/exp-ezh-pla... [running]
+tool: grep /Users/comanche_ak/.ezh/state/worktrees/bench-ezh-plan-shared-mcp/exp-ezh-pla... [running]
+tool: grep completed (9ms)
+tool: grep completed (15ms)
+thinking: I've now got a comprehensive overall picture of the codebase. Let me quickly confirm a few more things:
+
+1. How `:agent acp` parses commands within core (for the per-session/per-task override entry point) — check the parsing of `AgentACP` in `internal/core`'s command handling. Actually, `core.AgentRequest` has `Command`, `Worktree`, `Permissions`. Per-task overrides could potentially come via `[tasks.<name>]` in `.ezh.toml`… actually, the requirement mentions "per-session/per-task overrides". Let me check how tasks are defined and whether agents can be tied to tasks. In config, `Task` has `Command` and `Dir`. The requirement is about MCP servers per-session/per-task — this could potentially be realized via `[tasks.<name>.mcp]`, or via session-level `ezh mcp` env vars. Let me look at core's `:agent` parsing to see where flags like `--worktree`/`--permissions` are parsed. That's where `--mcp-profile` would be added.
+
+2. Check `internal/server/api.go` to understand the wiring of the policy middleware for the Stage 2 notes.
+
+Let me search for the `:agent` parsing within core.
+tool: grep /Users/comanche_ak/.ezh/state/worktrees/bench-ezh-plan-shared-mcp/exp-ezh-pla... [running]
+tool: grep /Users/comanche_ak/.ezh/state/worktrees/bench-ezh-plan-shared-mcp/exp-ezh-pla... [running]
+tool: grep completed (10ms)
+tool: grep completed (14ms)
+thinking: Let's check where the policy middleware is connected (policy.go), and also check the parsing of `:agent acp` around lines 216-260 of `internal/core/agent.go`, so that we can figure out where to add the `--mcp-profile` flag (for per-session overrides). I'll read through that part.
+tool: read /Users/comanche_ak/.ezh/state/worktrees/bench-ezh-plan-shared-mcp/exp-ezh-pla... [running]
+tool: read /Users/comanche_ak/.ezh/state/worktrees/bench-ezh-plan-shared-mcp/exp-ezh-pla... [running]
+tool: read completed (1ms)
+tool: read completed (1ms)
+thinking: I've grasped a comprehensive overall picture of the codebase. Just to be safe, let me quickly verify a few more points:
+
+1. `internal/server/acp_config.go` — how `/model` and `/effort` are handled (not needed).
+2. Check `docs/acp.md` for details on the `session/new` mcpServers wire format — already covered in task 23.
+3. Check `config.Project` — has `Agents`, `Tasks`, `SpannerCG`. The new `[mcp]` section will be added here.
+4. Check whether `LoadProject` validates `SpannerCG` — yes, it does.
+
+I think I've got everything I need. Just to be safe, let me also briefly check `internal/server/api.go` to see how the MCP bridge connection is established with the policy (for the Stage 2 audit note) — I've already seen `guard` in policy.go. That's enough.
+
+One more thing: the task says "per-session/per-task overrides." The `Task` struct in `.ezh.toml` has `Command` and `Dir`. Per-task MCP overrides could be `[tasks.<name>.mcp]`, or a new `[mcp.profiles.<name>]` that tasks can reference. Let me think about how to design this.
+
+Also, let me check the `ezh agent acp` CLI flags in main.go to figure out where to add `--mcp-profile` / `--offline`.
+tool: grep /Users/comanche_ak/.ezh/state/worktrees/bench-ezh-plan-shared-mcp/exp-ezh-pla... [running]
+tool: grep completed (22ms)
+thinking: Let's check the implementation of the `agentCmd` in main.go to understand the CLI flags for `ezh agent acp`.
+tool: grep /Users/comanche_ak/.ezh/state/worktrees/bench-ezh-plan-shared-mcp/exp-ezh-pla... [running]
+tool: grep completed (9ms)
+thinking: Let's try searching for the agent command in main.go using a different method.
+tool: grep /Users/comanche_ak/.ezh/state/worktrees/bench-ezh-plan-shared-mcp/exp-ezh-pla... [running]
+tool: grep completed (16ms)
+thinking: Now I have a very complete overall picture. Let me quickly check `proto.AgentRunParams` and `cmd/ezh/agent.go` around lines 100–140 to figure out exactly which fields exist, and also check the `agentCall` helper. I'll also verify that `internal/proto` has `AgentRunParams`.
+tool: read /Users/comanche_ak/.ezh/state/worktrees/bench-ezh-plan-shared-mcp/exp-ezh-pla... [running]
+tool: grep /Users/comanche_ak/.ezh/state/worktrees/bench-ezh-plan-shared-mcp/exp-ezh-pla... [running]
+tool: read completed (5ms)
+tool: grep completed (13ms)
+thinking: Now I have all the information I need. Let me put together the complete architectural plan. Key facts gathered from reading:
+
+**Current state (real files/types/functions):**
+
+1. `internal/config/config.go`:
+   - `Config` struct has `SpannerCG SpannerCG \`toml:"spannercg"\``.
+   - `SpannerCG` struct: `Enabled *bool`, `Command []string`, `Env map[string]string`, `Tools string`; methods `IsEnabled()`, `MCPCommand()`, `MCPEnv()`.
+   - `ResolveSpannerCG(global, project SpannerCG) SpannerCG` — project's enabled/command/non-empty tools take precedence; env maps get merged with project winning.
+   - `Project` struct: `Agents ProjectAgents`, `Tasks map[string]Task`, `SpannerCG SpannerCG`.
+   - `Task` struct: `Command []string`, `Dir string`.
+   - `Load(path)` uses `toml.NewDecoder` + `DisallowUnknownFields`, calls `c.validate(path)`.
+   - `LoadProject(root)` reads `.ezh.toml`, `DisallowUnknownFields`, validates policies/tasks/spannercg via `validateSpannerCG(path, "spannercg", ...)`.
+   - `validateSpannerCG` checks that command[0] isn't blank and that env keys aren't blank.
+
+2. `internal/server/spannercg.go`:
+   - `func (s *Session) agentMCPServers() []acp.MCPServer` — resolves SpannerCG from `s.opts.SpannerCG` + `s.project.SpannerCG`, builds a single `acp.MCPServer{Name: "spannercg", ...}` with env sorted by name.
+
+3. `internal/server/acp.go`:
+   - `startACPAgent(command []string, worktree, permissions string)` — computes `mcpServers := s.agentMCPServers()` before launching; stores it immutably in `acpAgent.mcpServers`; calls `cli.NewSessionDetailed(ctx, dir, mcpServers...)`.
+   - `clearSession()` reuses `a.mcpServers` snapshot (immutable), calls `NewSessionDetailed(ctx, a.dir, a.mcpServers...)`.
+   - `acpAgent` struct holds `mcpServers []acp.MCPServer`, `dir`, `worktree`.
+   - Worktree: `s.createWorktree(worktree)` → `s.git.WorktreeAdd` → directory under `Paths.State/worktrees/<session>/<slug>` (via `worktreeDir`, validated to stay inside `Paths.State`).
+
+4. `internal/acp/client.go`:
+   - `MCPServer{Name, Command, Args []string, Env []MCPEnvVar}` with JSON tags `name`, `command`, `args`, `env` (no `type` field).
+   - `NewSessionDetailed(ctx, cwd string, mcpServers ...MCPServer)` — normalizes nil Args/Env to empty arrays, sends `session/new` with `cwd` + `mcpServers`.
+
+5. `cmd/ezh/main.go`:
+   - `mcpConfigCmd` — `--server ezh|spannercg|all`, `--client antigravity|agy|generic`, `--session`, `--agent`. For `ezh`: prints `{"mcpServers": {"ezh": {"command": "ezh", "args": ["mcp", "--session", name, ...]}}}`. For `spannercg`: prints spannercg entry even when disabled; `all` includes spannercg only when enabled. Uses `config.Load(p.ConfigFile())`, `config.LoadProject(".")`, `config.ResolveSpannerCG`.
+   - `serveCmd` passes `SpannerCG: cfg.SpannerCG` into `server.Options`.
+
+6. `internal/server/session.go`:
+   - `Options.SpannerCG config.SpannerCG`; `Session.project config.Project` loaded via `config.LoadProject(s.dir)` inside `New` (on the core loop? actually inside `New` before serving — fine).
+   - `agentMCPServers` is called inside `startACPAgent`, which runs off the core goroutine (agent request handler `serveAgentRequests` / RPC handler). Good.
+
+7. `internal/server/pirpc.go`:
+   - `startRPCAgent` — no MCP support currently; Pi RPC protocol has no mcpServers concept in `new_session` (per docs/pi-rpc.md). Stage 2 note: pi could consume a local multiplexer via its own MCP config or extension.
+
+8. `internal/mcp/bridge.go`:
+   - `NewServer(client *rpc.Client, version)` exposes Core API tools over MCP stdio; `Run(ctx, client, version)`. This is ezh as an MCP *server* for external agents.
+
+9. `internal/server/policy.go`:
+   - `guard(cc *clientConn) rpc.Middleware` — per-connection policy for MCP/Core API connections (allow/ask/deny + journal). Stage 2 multiplexer can reuse this pattern.
+
+10. `internal/server/agents.go`:
+    - `startAgentIn`, `startAgentInWorktree`, `createWorktree`, `worktreeDir` (validated to stay inside `Paths.State`).
+    - `agentEnvironment()` in ide.go returns Claude IDE env vars for PTY agents.
+
+11. `docs/tasks/23-spannercg.md` — completed task, format reference: Status/Priority/Area/Related, Goal, Scope, Architecture Notes, Acceptance Criteria, Progress Log.
+
+12. `docs/tasks/README.md` — tracker with task board; new task would be `24-shared-mcp.md` (next free number after 23).
+
+13. Test conventions:
+    - `internal/config/spannercg_test.go` — table-driven tests for defaults/copies/resolve.
+    - `internal/server/spannercg_test.go` — integration test using `newTestSessionWith`, fake ACP helper `TestACPServerHelperProcess` via `GO_WANT_SERVER_ACP=1`, records `session/new` params to `EZH_TEST_ACP_MCP_FILE`.
+    - `cmd/ezh/main_test.go` — CLI tests with byte-exact snippet checks.
+    - `make check` = vet + test + test-pure (CGO_ENABLED=0 notreesitter).
+
+14. `internal/core/agent.go` — `AgentRequest{Action, Command, Worktree, Permissions, ID}`; `agentACPArgs` parses `--worktree/-w`, `--permissions/-p`. A per-run `--mcp-profile` flag would be added here (core only records; server applies).
+
+15. `proto.AgentRunParams{Command, Worktree, Permissions}` — would need an `MCPServers []string` or `Profile string` field for per-run overrides via CLI.
+
+16. Repo hard rules: never write outside `EZH_HOME` (`config.Paths`); never edit other agents' config files (print snippets); no I/O on core goroutine; immutable snapshot for `/clear`.
+
+17. This repo's `.ezh.toml` currently has `[spannercg] enabled = true`.
+
+18. `docs/ARCHITECTURE.md` §4.1 has a "SpannerCG MCP" paragraph (Russian), §11 config rules, §12 CLI. `docs/agents.md` §SpannerCG MCP server (English, shares inode with docs/AGENTS.md).
+
+OK, task: design a "unified shared MCP subsystem" with:
+
+1. **Config hierarchy and schema** (global → project → session/task):
+   - New `[mcp]` section with `[[mcp.servers]]` array of tables (or `[mcp.servers.<name>]` map). Given TOML and go-toml/v2 with DisallowUnknownFields, array of tables `[[mcp.servers]]` with `name` field is clean for deterministic ordering. Or map `[mcp.servers.<name>]` — map iteration is non-deterministic so we'd need to sort by name. Array of tables preserves declaration order — better for deterministic ordering. Let me design:
+
+   ```toml
+   [mcp]
+   # optional defaults applied to every server
+   [mcp.defaults]
+   offline = false
+   
+   [[mcp.servers]]
+   name = "spannercg"
+   enabled = true          # *bool, default: true when command set? or false?
+   command = ["spannercg", "serve", "--mcp"]
+   args = [...]
+   env = { K = "v" }
+   env_from = ...          # secret hygiene: reference env vars? 
+   tags = ["spanner", "db"]
+   profile = "..."
+   ```
+
+   Hmm, need to be careful: requirement says "profiles/tags so local LLMs don't get hit with prompt/context bloat from unnecessary MCP tool schemas". So servers have `tags`, and selection happens via a profile list of tags or server names. E.g.:
+
+   ```toml
+   [mcp.profiles]
+   local = ["spanner", "db"]     # tag list
+   full = ["*"]
+   ```
+
+   And per-session/per-run: `:agent acp --mcp-profile local -- ...` or `EZH_MCP_PROFILE=local`, or per-task: `[tasks.<name>] mcp_profile = "..."`? Actually tasks are commands, not agents. "Per-session/per-task overrides" — I'll interpret as: per-session = `ezh serve`/`ezh start` flag or env `EZH_MCP_PROFILE`; per-task = `.ezh.toml [tasks.<name>]` can't launch agents... hmm. Actually tasks could be agent invocations too (`[tasks.review] command = ["ezh", "agent", "acp", ...]`). Simpler: per-task override via `[tasks.<name>.mcp]`? That's inventing structure. Better: task specs can carry `mcp_profile` since tasks run commands that may be agents. Let me keep it minimal:
+
+   - Global: `$EZH_HOME/config/config.toml` `[mcp]`.
+   - Project: `.ezh.toml` `[mcp]` (merged per-server by name).
+   - Session: `ezh serve`/`ezh start` `--mcp-profile <name>` flag + `EZH_MCP_PROFILE` env var, stored in `server.Options.MCPProfile`; also `Options.MCP config.MCP` for global config.
+   - Per-run (task-level): `:agent acp --mcp-profile <name>` / `ezh agent acp --mcp-profile <name>` / `proto.AgentRunParams.MCPProfile`; for `.ezh.toml` tasks: `[tasks.<name>] mcp_profile = "..."` — hmm, tasks don't start agents directly... they run commands. But a task command could be `ezh agent acp ...`. I think per-task override is best expressed as: when a task runs an agent command, the task can declare `mcp_profile`. But that adds coupling. Alternative interpretation: "per-session/per-task overrides" = session-level profile selection + per-agent-run profile selection (which is what a "task" for an agent is). Let me present both: `--mcp-profile` on agent start (covers `:agent`, `ezh agent`, and programmatic task runs that invoke agents), and optional `[tasks.<name>] mcp_profile` passed through `task.Spec` → env `EZH_MCP_PROFILE` when the task process starts. Actually simpler and more honest: tasks get `EZH_MCP_PROFILE` env var if `[tasks.<name>] mcp_profile` is set; agent launches read `EZH_MCP_PROFILE` as fallback. Hmm but that's speculative. Let me keep per-task as an open design question, or propose the minimal: `Task.MCPProfile` field → exported as `EZH_MCP_PROFILE` env var to task process; agent start order: explicit `--mcp-profile` > `EZH_MCP_PROFILE` env (for PTY/child agents) > session profile > `[mcp] profile` default.
+
+   Actually wait — for PTY agents and external agents, ezh doesn't pass mcpServers; it prints a snippet via `ezh mcp config`. So profile filtering must also apply to `ezh mcp config --profile <name>`.
+
+2. **Isolation and safety guards**:
+   - Worktree/cwd isolation: servers that operate on the repo (like spannercg which indexes a repo) need `cwd` awareness. For ACP agents, `session/new` passes `cwd` = agent's dir (worktree dir if `--worktree`). MCP servers spawned by the agent inherit that cwd... actually the ACP spec says mcpServers entries can have a `cwd` field? Let me recall: ACP `session/new` mcpServers entries per spec are `{name, command, args, env, cwd?}`... In the actual ACP spec (Zed's Agent Client Protocol), McpServer has `name`, `command`, `args`, `env`, and optionally `cwd`? Hmm. The task 23 doc says entries are `{name, command, args, env}` with no `type` field. I shouldn't invent a `cwd` wire field unless I'm sure. ezh's `acp.MCPServer` struct only has Name/Command/Args/Env. I can add `Cwd string \`json:"cwd,omitempty"\`` if the ACP spec supports it — but I can't verify the spec from the repo. Let me check docs/acp.md for mcpServers wire format.
+
+   Let me grep docs/acp.md.
+
+   - Safety guards: `--offline` mode: ezh never starts MCP servers itself (consumers do), so "no unapproved outbound calls" mainly means: validation rejects servers that would phone home? Realistic Stage 1 guards: `offline = true` on a server entry means ezh refuses to pass it to ACP and `ezh mcp config --server` omits it (or warns), plus a session-level `[mcp] offline = true` that strips all non-allowlisted servers... Also "no telemetry": ezh itself doesn't add telemetry env vars. And journal/audit: record which servers were passed to which agent (journal entry `acp.mcp` with server names, no env values — secret hygiene).
+
+   - Secret hygiene: `.ezh.toml` is committed; secrets must not go there. Design: `env` values support `${VAR}` / `${VAR:-default}` expansion from the *launching process* environment (resolved at resolve time, off core), and a validation warning/error if a `.ezh.toml` env value looks like a literal secret? Better: support `env_files`? Keep it simple: `${VAR}` expansion + documentation rule "secrets live in the shell environment or in global config.toml (machine state), never in committed `.ezh.toml`". Also `ezh mcp config` output must not leak secrets? It prints env as-is — that's the point (user merges into their own agent config). But add `--redact`? Open question. Simpler: journal never records env values; snippets print as configured (that's the user's own machine).
+
+   - Deterministic ordering: servers sorted by name on wire (already done for env); ACP `mcpServers` array sorted by server name; `ezh mcp config` JSON map — encoding/json sorts map keys alphabetically, good.
+
+3. **Stage 1 vs Stage 2 split** — as required.
+
+4. **Subtasks** with files, contracts, boundaries, test plan, merge order.
+
+5. **Risks**.
+
+Let me quickly check docs/acp.md for the mcpServers wire format and whether `cwd` is mentioned.
+tool: grep /Users/comanche_ak/.ezh/state/worktrees/bench-ezh-plan-shared-mcp/exp-ezh-pla... [running]
+tool: grep /Users/comanche_ak/.ezh/state/worktrees/bench-ezh-plan-shared-mcp/exp-ezh-pla... [running]
+tool: grep completed (22ms)
+tool: grep completed (16ms)
+thinking: The ACP documentation doesn't mention mcpServers (it was added in task 23, and the wire format is documented in ARCHITECTURE.md §4.1 and docs/agents.md). The `acp.MCPServer` struct only has Name/Command/Args/Env. To avoid fabricating wire fields, I'll treat `cwd` for MCP servers as an open issue (the ACP spec might support it, but ezh's current wire type doesn't have it, and adding it would require spec verification). Actually—let me check the ACP spec knowledge: in the Agent Client Protocol (zed), the `McpServer` type in `session/new` is `{ name, command, args, env, cwd? }`... I recall that the ACP spec's `McpServer` had `name`, `command`, `args`, `env`, and optionally `cwd`—hmm, actually I'm not 100% sure. The task says "cite only actual files, types, and functions that you actually read," so I'll note the cwd isolation approach as follows: ezh already passes `cwd` (the agent's directory, possibly a worktree) to `session/new`, and the MCP server that the agent launches inherits that cwd according to the ACP agent's implementation. For servers that need an explicit repository root, ezh can inject environment variables like `EZH_WORKTREE` / `EZH_PROJECT_DIR` into the server's env (computed off-core at launch time). This is safe and doesn't depend on the wire spec. Good—this is a concrete, real mechanism: extend `agentMCPServers` to add `EZH_PROJECT_DIR` and (when the agent is in a worktree) `EZH_WORKTREE` env vars to each passed server... wait, but that changes the wire output for spannercg—existing tests assert exact env contents. This would be an intentional change with updated tests. Hmm, but is it desirable? It helps with worktree isolation: spannercg indexes the repo from cwd. The ACP agent launches the MCP server with cwd = agent's cwd (per ACP spec, mcpServers are launched by the agent with the session's cwd). I'll make this an explicit design decision with a compatibility note, and put "inject EZH_PROJECT_DIR/EZH_WORKTREE" in the subtask with a test update.
+
+Actually, let me be careful about scope creep. The requirement says "worktree_root / cwd isolation for parallel agents running in separate git worktrees." Key insight: parallel agents in separate worktrees each get their own `dir` (worktree directory), and `session/new` receives that `dir` as cwd. The shared MCP server (spannercg) is launched by each agent with that cwd—so each agent's spannercg instance indexes its own worktree... but wait, spannercg's index is stored in `.spannercg/` inside the repo and machine coordinates in `~/.config/spannercg/config.json`. Two parallel spannercg instances on different worktrees would each have their own `.spannercg/` scratch DB (worktree-local), but share `repoId` via `spannercg.json` (committed). That's fine.
+
+But there's a subtle point: ezh currently computes `agentMCPServers()` once per agent launch from `s.opts.SpannerCG` + `s.project.SpannerCG`—the project config is loaded from `s.dir` (session root), not from the worktree directory. If an agent runs in a worktree, `.ezh.toml` inside the worktree is the same as the session root's (worktree is a checkout of the same branch). Fine.
+
+For the unified subsystem, the equivalent concern: the resolved server set must be computed off-core at agent launch time (as it is now: `startACPAgent` runs on the agent request goroutine), and the snapshot must be immutable on `acpAgent.mcpServers` for `/clear`. Also, per-agent cwd env injection should use the agent's `dir` (post-worktree).
+
+Next, let me also check `internal/server/acp_test.go`'s `newTestSessionWith` and how `Options.SpannerCG` is used in tests—already confirmed. And check `docs/tasks/README.md` numbering: next task ID is 24.
+
+One more check—`config.Project.Tasks` is used for task specs; `task.Spec` has `Command`, `Dir`. For per-task MCP profile, I'd add `MCPProfile` to `config.Task`... but tasks don't launch agents. Hmm, actually, let me reconsider: "per-session/per-task overrides" probably means:
+- Session level: `ezh start`/`ezh serve` session options (env `EZH_MCP_PROFILE` or flag), stored in `server.Options`.
+- Task level: `[tasks.<name>]` in `.ezh.toml`—tasks are what agents run via `task_run`; but MCP profile is about what servers the agent receives.
+
+I think the cleanest real mapping is:
+- **Session**: `Options.MCP config.MCP` (global config) + `Options.MCPProfile string` (session override via `ezh serve --mcp-profile` / `EZH_MCP_PROFILE`).
+- **Per-agent launch ("task")**: `:agent acp --mcp-profile <name>` / `ezh agent acp --mcp-profile <name>` / `proto.AgentRunParams.MCPProfile` → `startACPAgent(..., mcpProfile)`. And `[tasks.<name>] mcp_profile` → exported as `EZH_MCP_PROFILE` env var when the task process launches (so that an `ezh agent acp` invoked from a task picks it up). Hmm—this last part requires plumbing in `internal/task`. Let me check task.Spec/Runner env handling... `s.tasks = task.NewRunner(task.Options{... Env: []string{"EZH_SESSION=" + opt.Name}})`. Per-task env would need `task.Spec.Env` or similar. This is speculative plumbing; I'll include it as an optional subtask with clear boundaries, or list it as an open issue. Better: include `[tasks.<name>] mcp_profile` → per-spec env in the task runner as a small subtask, since it's the only way "tasks" get MCP config. Actually, wait—let me not over-engineer. The requirement text says "per-session/per-task overrides" in the context of "how servers are declared in config.toml, .ezh.toml, and per-session/per-task overrides." I'll design:
+
+1. `config.toml` (global, machine state): full `[mcp]` section.
+2. `.ezh.toml` (project, committed): `[mcp]` section merged per-server-name; secrets forbidden (validation hint).
+3. Session: `EZH_MCP_PROFILE` env var or `ezh serve/start --mcp-profile` → `Options.MCPProfile`.
+4. Per-launch: `--mcp-profile` flag on `:agent acp` / `ezh agent acp` (+ future RPC) → `AgentRequest.MCPProfile` / `proto.AgentRunParams.MCPProfile`.
+5. Per-task: `[tasks.<name>] mcp_profile = "..."` → `task.Spec.MCPProfile` → runner adds `EZH_MCP_PROFILE=<name>` to the task process env. (Small, testable.)
+
+This covers everything with real plumbing points.
+
+Next, profiles/tags design:
+
+```toml
+[mcp]
+# default profile applied when nothing else selects one
+default_profile = "standard"   # optional
+
+[mcp.profiles]
+standard = ["spanner", "search"]   # tag list; "*" = all
+minimal  = ["spanner"]
+
+[[mcp.servers]]
+name = "spannercg"
+enabled = true
+command = ["spannercg", "serve", "--mcp"]
+env = { PATH = "..." }
+tags = ["spanner", "db"]
+```
+
+Selection precedence (per agent launch): explicit `--mcp-profile` > `EZH_MCP_PROFILE` > session default (`[mcp] default_profile` or `Options.MCPProfile`) > `[mcp.profiles]` fallback... hmm, what if no profile is selected? Options: (a) include all enabled servers (current behavior—bloats context), (b) require an explicit profile. For backward compat with `[spannercg]`, current behavior = spannercg is included when enabled. Migration: `[spannercg]` maps to a built-in server named "spannercg" with tag `["spanner"]`... and the default profile should be "all enabled" for backward compat? But the requirement explicitly asks for profiles to avoid bloat on 35B local models. Design decision: if no profile is configured anywhere, behavior = all enabled servers (backward compat); profiles only filter when set. This is safe and incremental. Also `ezh mcp config --profile <name>` filters the snippet.
+
+Also per-server `enable`/`disable`: `enabled *bool` per server; project can override per server by name. Explicit disable semantics: `enabled = false` in project removes a server that global enabled. Merge rule per server (matched by `name`): project's `enabled`/`command`/`args`/non-empty `tags` override; `env` maps merge with project winning (mirroring `ResolveSpannerCG` semantics).
+
+Backward compat/migration: keep `[spannercg]` working. Implementation: at config load time, if `[mcp]` is absent and `[spannercg]` is present, synthesize an equivalent `[[mcp.servers]]` entry (name "spannercg", default command, tools → env SPANNERCG_MCP_TOOLS via existing MCPEnv logic). Alternatively keep `ResolveSpannerCG` and have the resolver union `[spannercg]` + `[mcp]`. Cleaner: normalize in `config`: `func (c Config) MCPServers() []MCPServer` that merges `[spannercg]` (legacy) into the `[mcp]` list. Deprecate `[spannercg]` in docs but keep parsing (DisallowUnknownFields means we must keep the field). Migration edge: both `[spannercg]` and `[[mcp.servers]] name="spannercg"` present → error? Or mcp wins with a warning? Let me make it a validation error to avoid ambiguity... actually, gentler: if both define a server named "spannercg", that's a config error ("duplicate server"). Hmm, but `[spannercg]` legacy + `[mcp.servers]` with a different name is fine. Let me spec: duplicate server name after normalization = validation error.
+
+Validation rules:
+- Server name: non-empty, unique (after merge), matches `^[a-z0-9_-]+$`? Keep it loose: non-empty, no whitespace.
+- `command` non-empty, `command[0]` non-blank (mirroring `validateSpannerCG`).
+- env keys non-blank; env values: allow `${VAR}` expansion syntax; reject literal secrets? Can't reliably detect. Instead: documentation rule + `ezh doctor` check? Keep: validation warns on env keys that look like secrets (TOKEN/SECRET/KEY/PASSWORD) with literal (non-`${...}`) values in **project** config only (`.ezh.toml` is committed)—this is a concrete, testable hygiene guard. Global config.toml is machine state so allowed (like today's SpannerCG env).
+- `tags`: non-empty strings, no duplicates.
+- `profiles`: values are tag lists; unknown tags → error? Tags referenced by a profile that no server has = warning (or error). Let me make unknown profile reference an error, unused tag a warning... simpler: profile tags must reference at least one declared server tag, else validation error (typo guard). Hmm, that couples profiles to servers across merge levels—profile defined globally referencing project tag would fail global validation. Validation is per-file, so cross-level checks happen at resolve time. Decision: per-file validation checks shape only; resolve time (`ResolveMCPServers`) errors on profile tags matching zero servers... no wait, that would make a global profile referencing a project-only tag an error at session start. That's actually correct behavior (fail fast, clear message). But `ezh mcp config` runs without a session—same resolve path, fine.
+
+Offline guard:
+- Per-server `offline = true`? Hmm. Requirement: "strict --offline / network-deny guard (no unapproved outbound calls, no telemetry)." What can ezh actually enforce? ezh doesn't launch MCP servers in Stage 1 (the agent does). What ezh can enforce:
+  1. `[mcp] offline = true` (session/global): when set, ezh passes only servers explicitly marked `allow_offline = true` (or `offline_safe`)... naming: `local = true`? Let me call the per-server field `offline_safe = true` meaning "this server is known to work without network." In offline mode, servers not marked `offline_safe` are excluded from ACP `mcpServers` and from `ezh mcp config` output, with a journal/warning line.
+  2. ezh never adds telemetry: resolved env never contains ezh-injected telemetry vars; document that `--offline` also means ezh won't fetch grammars/LSPs etc.—but that's outside MCP scope; keep scope to MCP: offline mode only filters MCP servers, plus `ezh mcp config --offline` prints only offline-safe servers.
+  3. CLI flag `--offline` on `ezh mcp config` and env `EZH_MCP_OFFLINE=1` for sessions.
+
+  This is honest: ezh can't sandbox a child process it doesn't launch; the guard is declarative filtering + documentation. Stage 2 multiplexer can enforce real network gating (proxy with allowlist). Good—this cleanly motivates Stage 2.
+
+Isolation guards (hard rules) to state in the plan:
+- Never write outside `EZH_HOME`: resolved config is in-memory only; journal entries under `Paths.State/agents/`; no new files outside Paths in Stage 1 (Stage 2 multiplexer socket under `Paths.Run`, logs under `Paths.Logs`).
+- Never edit other agents' config: `ezh mcp config` keeps printing snippets only.
+- No I/O on core goroutine: resolution happens in `startACPAgent` (agent goroutine) and in CLI (`mcpConfigCmd`); `Session` stores resolved snapshot immutably. Note: `s.project` is read in `agentMCPServers`—already done off-core today (startACPAgent runs on serveAgentRequests goroutine / RPC handler goroutine). Keep it that way.
+- Immutable snapshot on `/clear`: `acpAgent.mcpServers` is computed once at launch; `/clear` reuses it (existing behavior, extended to N servers).
+
+Next, Stage 1 subtask breakdown (PR-sized, ordered):
+
+**S1.1 — `internal/config`: `[mcp]` schema + merge + validation (config only, no consumers).**
+- Files: `internal/config/config.go` (new `MCPServers []MCPServer` under `[mcp]`, `MCPProfiles map[string][]string`, `MCPDefaults`? Keep minimal: `MCP` struct with `Servers []MCPServerConfig`, `Profiles map[string][]string`, `DefaultProfile string`, `Offline bool`); new file `internal/config/mcp.go` with `ResolveMCPServers(global, project config-level merge, profile, offline) ([]ResolvedMCPServer, error)`; validation `validateMCP`.
+- Legacy: normalize `[spannercg]` → synthetic server entry; keep `ResolveSpannerCG` + `SpannerCG` type as-is (still used by existing tests and `Options.SpannerCG`) but add normalization so both paths agree. Actually cleaner: keep `SpannerCG` type; add `func (c Config) LegacySpannerCGServer() (MCPServerConfig, bool)`; `ResolveMCPServers` takes global+project `Config`/`Project` and merges legacy + new. `Options.SpannerCG` stays for one release; `server.agentMCPServers` switches to new resolver in S1.3.
+- Contract: `type MCPServerConfig struct { Name string; Enabled *bool; Command []string; Args []string; Env map[string]string; Tags []string; OfflineSafe bool }`; `type ResolvedMCPServer struct { Name string; Command string; Args []string; Env map[string]string; Tags []string; Source string }`... hmm wait, `SpannerCG.Command` includes args (command[0] is binary, rest are args). For uniformity, new schema: `command = ["spannercg", "serve", "--mcp"]` (same as today) → resolved splits into Command/Args. Keep the same convention to ease migration.
+- Env `${VAR}` expansion: `ExpandMCPServerEnv`—resolve `${VAR}` and `${VAR:-default}` from `os.Environ()` at resolve time; unresolved → error listing the variable name (fail fast, no secret leakage into error? variable name is fine).
+- Tests: `internal/config/mcp_test.go`—merge precedence, tags/profile filtering, offline filtering, legacy normalization, duplicate name error, `${VAR}` expansion, secret-shaped literal env in project config error, DisallowUnknownFields regression (existing Load/LoadProject tests must still pass).
+- Boundaries: no server package changes, no wire changes, no CLI changes.
+
+**S1.2 — `internal/server`: resolve + pass N servers to ACP (`session/new` + `/clear`).**
+- Files: `internal/server/spannercg.go` (rename or extend: keep `agentMCPServers()` but reimplement on top of `config.ResolveMCPServers`; possibly new file `internal/server/mcp.go`), `internal/server/acp.go` (startACPAgent signature gains `mcpProfile string`; `Options.MCP`, `Options.MCPProfile`, `Options.MCPOffline`), `internal/server/session.go` (Options fields; project already loaded), `cmd/ezh/main.go` serveCmd/startCmd wiring.
+- Wire: `acp.MCPServer` unchanged (Name/Command/Args/Env, no type). Sort servers by name for determinism (env already sorted). Inject `EZH_PROJECT_DIR=<session dir>` and `EZH_WORKTREE=<agent dir when in worktree>` env vars?—this changes spannercg wire output; make it part of this subtask with test updates, or separate? Separate small subtask S1.4 for isolation env injection, to keep wire-compat PRs small. Hmm—actually, let me fold cwd/env isolation into S1.2 as "per-agent env injection" since it touches the same function... no: keep S1.2 = unified resolver + N servers + profile; S1.3 = CLI `--mcp-profile`/`--offline` flags (`:agent acp`, `ezh agent acp`, proto field); S1.4 = isolation env injection + journaling. Let me reorder by dependency:
+
+  - S1.1 config (foundation).
+  - S1.2 server resolver + ACP passthrough (uses S1.1; replaces `agentMCPServers` body; keeps `Options.SpannerCG` working via legacy normalization so existing spannercg tests pass unchanged—good regression guard).
+  - S1.3 per-launch profile/offline selection: `core.AgentRequest.MCPProfile`, `agentACPArgs` parses `--mcp-profile`, `proto.AgentRunParams.MCPProfile`, `cmd/ezh/agent.go` flag, `startACPAgent` param, `ezh serve/start --mcp-profile` + `EZH_MCP_PROFILE`. (Depends on S1.2.)
+  - S1.4 `ezh mcp config --profile/--offline` + backward-compat `--server ezh|spannercg|all` rendering from unified resolver. (Depends on S1.1; independent of S1.2/S1.3—can merge in parallel.)
+  - S1.5 isolation env + journal + docs (ARCHITECTURE.md §4.1/§11/§12, agents.md, task file 24, README tracker). (Depends on S1.2–S1.4.)
+
+  Per-task profile (`[tasks.<name>] mcp_profile` → task env): fold into S1.3 or separate S1.3b. `internal/task` runner: `task.Spec` gains `MCPProfile`, runner appends `EZH_MCP_PROFILE` env. Small; separate subtask S1.6? Let me count PRs: S1.1–S1.5 plus task plumbing = 6 PRs for Stage 1. Reasonable. Actually, let me fold task plumbing into S1.3 (both are "per-launch/per-task selection plumbing")—hmm, different packages (core/proto/cmd vs task/config). Keep separate for clean review: S1.6.
+
+Wait, also: PTY agents—`ezh mcp config` covers external/PTY agents (snippet printing). Should `ezh agent run` print a hint? Out of scope; note it.
+
+**Stage 2 (stubs, high-level):**
+- S2.1 `internal/mcpproxy` (new package): local stdio↔TCP/Unix multiplexer on `127.0.0.1`/`Paths.Run`, one process per shared server, fan-in of `mcpServers` entries pointing at `ezh mcp-proxy --session <s> --server <name>`; request auditing via existing journal (`agent.Journal`), permission gating reusing `rpc.Middleware`-style policy (`agent.Decide`), health/lifecycle (start on demand, restart on crash, idle shutdown). Consumers: ACP `session/new` mcpServers entry `command = ["ezh", "mcp-proxy", ...]`; PTY/external via snippet; Pi RPC: pi has no mcpServers in `new_session` (docs/pi-rpc.md lists the full protocol surface—no MCP), so pi consumes via its own MCP config pointing at `ezh mcp-proxy` (snippet printing only—never edit pi's config).
+- S2.2 real offline enforcement: proxy denies outbound connections for servers not marked offline-safe (network policy at process level—e.g., launch under `sandbox-exec`? no—keep declarative: proxy audits and can refuse tools; true network deny is OS-level, note as future).
+
+Keep Stage 2 as clearly optional/later with stub subtasks.
+
+Risks section: worktree/cwd mismatch (project config loaded from session root vs worktree; spannercg `.spannercg/` scratch per worktree; `EZH_PROJECT_DIR` vs agent cwd), context bloat (profiles default must not silently include everything for local-model users—mitigation: docs + `default_profile`; maybe warning when >N servers passed), parallel startup races (two agents launching same server binary—spannercg sync contention on shared index; each worktree has own scratch DB but `~/.config/spannercg/config.json` shared—read-only, fine; note Docker Omni container shared), TOML validation regressions (DisallowUnknownFields + StrictMissingError format; keep `[spannercg]` parseable), secret leakage (journal must never record env values; `${VAR}` expansion errors must not print values; snippet printing is user's own machine but document), migration edges (both `[spannercg]` and `[[mcp.servers]]` named spannercg → error; `Options.SpannerCG` still set by serveCmd during migration; `/clear` snapshot immutability).
+
+Open design questions:
+1. Default selection when no profile configured: all enabled (backward compat) vs require explicit profile? (I propose all-enabled for compat; user decision.)
+2. Should `--offline` be a hard error for non-offline-safe servers or silent filtering + warning?
+3. ACP wire: does the ACP spec's McpServer support `cwd`/`transport` fields we could use instead of env injection? (Needs spec verification; current ezh wire type has only name/command/args/env.)
+4. Per-task `mcp_profile`: needed now, or defer until tasks actually launch agents?
+5. Secret hygiene strictness: error vs warning on literal secret-shaped env values in `.ezh.toml`?
+6. Task ID/numbering: `24-shared-mcp.md`? And whether Stage 2 gets its own task file (e.g., `25-mcp-multiplexer.md`).
+
+Also, let me double-check the `task` package to see Spec and env handling so S1.6 is grounded.
+tool: grep /Users/comanche_ak/.ezh/state/worktrees/bench-ezh-plan-shared-mcp/exp-ezh-pla... [running]
+tool: grep /Users/comanche_ak/.ezh/state/worktrees/bench-ezh-plan-shared-mcp/exp-ezh-pla... [running]
+tool: grep completed (12ms)
+tool: grep completed (27ms)
+thinking: Now I have everything I need. Time to write the plan. Let me structure it as a Markdown spec for `docs/tasks/24-shared-mcp.md` (English, matching the style of other task files), but since this is a plan for a larger subsystem, I'll structure it according to the requested output format:
+
+1. Goal/summary
+2. Current state (what I read, with real citations)
+3. Configuration hierarchy and schema (requirement 1)
+4. Isolation and safety guards (requirement 2)
+5. Stage 1 vs Stage 2 split (requirement 3)
+6. Subtasks (requirement 4) — files, contracts, boundaries, test plan, merge order
+7. Key risks and pitfalls (requirement 5)
+8. Open design questions
+
+Key real symbols I can cite:
+- `config.Config.SpannerCG`, `config.SpannerCG{Enabled, Command, Env, Tools}`, `IsEnabled()`, `MCPCommand()`, `MCPEnv()`, `ResolveSpannerCG(global, project)`, `validateSpannerCG(path, key, s)`.
+- `config.Project{Agents, Tasks, SpannerCG}`, `config.Task{Command, Dir}`, `LoadProject(root)`, `Load(path)`, `DisallowUnknownFields`, `toml.StrictMissingError`.
+- `server.Session.agentMCPServers()` (internal/server/spannercg.go), `s.opts.SpannerCG`, `s.project.SpannerCG`.
+- `server.startACPAgent(command, worktree, permissions)`, `acpAgent.mcpServers`, `clearSession()`, `acp.Session.NewSessionDetailed(ctx, cwd, mcpServers ...MCPServer)`, `acp.MCPServer{Name, Command, Args, Env}`, `acp.MCPEnvVar`.
+- `server.Session.createWorktree(name)`, `worktreeDir(name)` → `Paths.State/worktrees/<session>/<slug>`; `git.WorktreeAdd`.
+- `cmd/ezh/main.go`: `mcpConfigCmd`, `--server ezh|spannercg|all`, `--client antigravity|agy`, `serveCmd` passes `SpannerCG: cfg.SpannerCG` to `server.Options`.
+- `server.Options{Paths, Name, Path, Dir, Editor, Agents, Languages, Debuggers, Databases, SpannerCG, Version, Notify}`.
+- `core.AgentRequest{Action, Command, Worktree, Permissions, ID}`, `core.agentACPArgs` (parses `--worktree/-w`, `--permissions/-p`), `agentUsage`.
+- `proto.AgentRunParams{Command, Worktree, Permissions}`, `proto.MethodAgentACP`.
+- `cmd/ezh/agent.go`: `agentACPCmd`, flags `--session`, `--no-attach`, `--worktree`, `--permissions`.
+- `server.guard(cc) rpc.Middleware` (policy.go), `agent.Decide`, journal `s.journal.Append(agent.Entry{...})` → `state/agents/<id>.jsonl`.
+- `task.Spec{Name, Command, Dir}`, `task.Options{Root, LogDir, Env, OnOutput, OnExit}`, runner's `cmd.Env = append(os.Environ(), r.opt.Env...)`.
+- `mcp.NewServer(client *rpc.Client, version)`, `mcp.Run(ctx, client, version)` (internal/mcp/bridge.go) — ezh as MCP server via `ezh mcp`.
+- Tests: `internal/config/spannercg_test.go`, `internal/server/spannercg_test.go` (fake ACP via `GO_WANT_SERVER_ACP=1`, `EZH_TEST_ACP_MCP_FILE`), `internal/acp/client_test.go` (`TestNewSessionDetailedMCPServers`), `cmd/ezh/main_test.go` (`TestMCPConfigSpannerCGAndAll`).
+- `make check` = vet + test + test-pure (CGO_ENABLED=0, notreesitter); `make size-check` ≤ 15,728,640 bytes.
+- docs: `docs/ARCHITECTURE.md` §4.1 (SpannerCG MCP paragraph), §11 (config rules), §12 (CLI); `docs/agents.md` §SpannerCG (shares inode with docs/AGENTS.md); `docs/pi-rpc.md` (pi's protocol surface has no mcpServers); `docs/tasks/23-spannercg.md`, `docs/tasks/09-mcp-core-api-parity.md`, `docs/tasks/README.md` (tracker, next ID is 24).
+- `.ezh.toml` in this repo: `[spannercg] enabled = true`.
+- `agent.Info{ID, Kind, Command, Dir, Worktree, Permissions, PID, Running, ExitCode, Error, Log}`.
+- `agent.OptionsFor`, `agent.Resolve`, `agent.ResolveRPC`, `agent.DisplayCommand` (internal/agent/preset.go).
+- `config.Resolve(env) (Paths, error)`, `config.Paths{Home, Config, Plugins, Data, Grammars, LSP, State, Cache, Run, Logs}`.
+
+Design decisions to nail down concretely:
+
+**Schema** (new `[mcp]` section in both config.toml and .ezh.toml):
+
+```toml
+[mcp]
+offline = false            # session/machine-wide network-deny filter
+default_profile = ""       # optional; empty = no profile filter
+
+[mcp.profiles]
+local = ["spanner"]        # profile = list of tags; "*" means all
+full = ["*"]
+
+[[mcp.servers]]
+name = "spannercg"
+enabled = true             # *bool; unset = enabled when command is set?
+command = ["spannercg", "serve", "--mcp"]
+env = { PATH = "..." }
+tags = ["spanner", "db"]
+offline_safe = false       # may be passed in --offline mode
+```
+
+Hmm — decision: default for `enabled`. Current `[spannercg]` defaults to disabled (`Enabled *bool`, IsEnabled requires non-nil true). For the unified section, defaulting servers to *disabled* is surprising (you declared them, after all); but defaulting to enabled changes the safety posture. Let me spec it: `enabled *bool`; unset = **enabled** in `[[mcp.servers]]` (explicit declaration is intent), but legacy `[spannercg]` keeps its `*bool` semantics (default disabled) during migration. Hmm, inconsistent. Alternative: default disabled everywhere for consistency with existing semantics and the "explicit enable" principle. The requirement says "explicit enable/disable semantics" — I read that as: the semantics must be explicit and well-defined. Let me spec `enabled` default = true for declared `[[mcp.servers]]` entries (declaration = intent; disable with `enabled = false`), and keep legacy `[spannercg].enabled` *bool default false. Wait, but then a project `.ezh.toml` that declares a server auto-enables it for all agents — that's exactly what the declarative shared set wants. And the "explicit enable/disable semantics" requirement: `enabled = false` anywhere in the merge chain removes the server; project's `enabled = true` can enable a server that global declared disabled… Let me define the merge per field, mirroring ResolveSpannerCG:
+
+Per-server merge (matched by `name`), global ← project:
+- `enabled`: project's `*bool` wins if non-nil (nil inherits global).
+- `command`: project wins if non-empty.
+- `env`: maps merge, project keys win (same as ResolveSpannerCG).
+- `tags`: project wins if non-empty (same as "non-empty tools wins").
+- `offline_safe`: project's `*bool` wins if non-nil.
+- Servers present only in one level: inherit as-is.
+- Duplicate names *within one level* → validation error. Same name across levels → merge (not error). Legacy `[spannercg]` + `[[mcp.servers]] name = "spannercg"` → error (ambiguous dual declaration) — actually, hmm, this might be too strict during migration… but it prevents silent divergence; error message tells user to remove one. Keep as error.
+
+Default enabled: let me reconsider once more. `ResolveSpannerCG` precedent: disabled unless `enabled = true`. Task 23 acceptance: "disabled by default". For consistency and least surprise during migration, **default disabled** (`enabled` must be true, via `*bool`) — no wait. If someone writes `[[mcp.servers]] name = "github" command = [...]` and it's silently disabled, that's a bad UX. But the whole point of this subsystem is that agents (especially local LLMs) should only get servers they need — opt-in is the safer default and matches the repo's philosophy (no default agent, presets only expand explicit names, SpannerCG disabled by default). Decision: **default disabled; `enabled = true` required**. This is consistent with `[spannercg]` and the repo's explicitness culture. Document it prominently.
+
+**Profile/tag filtering** (at resolve time):
+- Selection source, in priority order: explicit `--mcp-profile` (per launch) > `EZH_MCP_PROFILE` env > session `default_profile` (`[mcp] default_profile` or `Options.MCPProfile` from `ezh serve --mcp-profile`) > none.
+- Profile value = list of tags; `"*"` = all enabled servers.
+- No profile selected → all enabled servers (backward-compat default; open question whether to invert).
+- Unknown profile name → resolve error.
+- Profile tag matching no enabled server → resolve error (typo guard).
+- Servers with no tags: only reachable via `"*"` or explicit… hmm. A server with no tags can never be selected by a named profile. Add a rule: untagged servers are included only when profile is `"*"` or unset? That's weird. Better: validation requires… no. Simple rule: a profile selects servers whose `tags` intersect the profile's tag list; `"*"` selects all. Untagged servers are selectable only via `"*"`/no profile. Document it. Or require every server to have ≥1 tag when any profile exists — too clever. Keep the simple rule and note in docs.
+
+**Offline**:
+- `[mcp] offline = true` (global or project? offline is a machine/safety posture → global only? Requirement says strict guard; project could also set it, but a committed project file shouldn't be able to *weaken* a machine-wide offline posture. Merge rule: `offline` is ORed across levels? No — offline is a filter, not a capability. Decision: `offline = true` at either level enables the filter for that session (project can only add strictness, never remove: if global is true, project cannot set false — validation error on project `offline = false` when global is true? That's too fine-grained. Simpler: OR semantics — `effectiveOffline = global.Offline || project.Offline || session flag || EZH_MCP_OFFLINE=1`. OR means anyone can make it stricter, no one can loosen. Clean and safe.)
+- When offline is effective: only servers with `offline_safe = true` are passed/printed; excluded ones are logged to chat/journal as warnings (names only, no env values).
+- `ezh mcp config --offline` forces offline for the snippet; `--server` filtering still applies.
+- No telemetry: ezh injects no telemetry env; resolved env is exactly config + `${VAR}` expansion + (S1.5) isolation vars.
+
+**Secret hygiene**:
+- `${VAR}` / `${VAR:-default}` expansion from the launching process env at resolve time; unresolved `${VAR}` → error naming the variable (never its value).
+- Project-level validation: literal (unexpanded) env values whose key matches `(?i)(token|secret|password|apikey|api_key|key)` → error in `.ezh.toml` (committed file); allowed in global `config.toml` (machine state, same as today's `[spannercg.env]`). Open question: error vs warning.
+- Journal/audit records server *names* only, never env values. `ezh mcp config` prints env as configured (user merges it themselves; it's their machine) — but add `--redact-env`? Keep as open question; default is print (needed for the snippet to be useful… actually, if secrets come from `${VAR}`, the snippet should carry the expanded value or the `${VAR}`? For PTY agents that read the snippet, expansion is useful. Expand, and note that the printed snippet may contain expanded secrets — same trust class as today's spannercg env printing.)
+
+Hmm wait, actually for `ezh mcp config` — expansion at print time means secrets land in the user's agent config file (their choice). Fine, document it.
+
+**Isolation env injection** (S1.5): when ezh passes servers to an ACP agent in a worktree, inject into each server's env:
+- `EZH_PROJECT_DIR` = session root (`s.dir`)
+- `EZH_WORKTREE` = agent's `dir` (only when `worktree != ""`)
+These are additive; explicit config env wins over injected (injection only fills unset keys). Wire tests must be updated. This gives parallel worktree agents a way to point repo-aware servers at the right root. Note: ACP `session/new` `cwd` is already the agent's dir; whether the agent launches MCP servers with that cwd is agent-dependent — injection is ezh-side belt-and-suspenders. Open question about ACP spec `cwd` field.
+
+**Journaling**: on agent start, append `agent.Entry{Agent: id, Method: "acp.mcp", Detail: "spannercg,github", Result: "ok"}` (names only). On offline exclusion: `Result: "offline-excluded"` with names. Off-core (startACPAgent is already off-core).
+
+**`/clear` snapshot**: no change — `a.mcpServers` immutable slice computed at start; `clearSession` reuses. With N servers, snapshot is the full resolved+filtered list.
+
+**Stage 2 stubs**:
+- `internal/mcpproxy`: `ezh mcp-proxy --session <s> --server <name>` — stdio MCP server that ezh hosts; proxies to the real server process launched by ezh off-core; audits tool calls to the journal; gates via policy (`agent.Decide` with per-server policy?); one process per (session, server), refcounted across agents; socket/pid under `Paths.Run`, logs under `Paths.Logs`… actually stdio proxy doesn't need a socket: each consumer gets its own stdio pipe to the proxy, proxy multiplexes to a single shared backend. Lifecycle: start backend lazily on first request, keep alive while ≥1 consumer, kill on last consumer close (or idle timeout). Audit: log method names + tool names + agent identity, not arguments (or hash of arguments). Permission gating: reuse the approval queue (`askApprovalFor`) for sensitive tools.
+- ACP consumption: `session/new` mcpServers entry `{name: "spannercg", command: ["ezh", "mcp-proxy", "--session", s, "--server", "spannercg"]}` — wire-compatible, no ezh wire changes.
+- PTY/external: `ezh mcp config --server ... --proxy` prints proxy commands.
+- Pi RPC: pi's JSONL protocol (docs/pi-rpc.md) has no mcpServers in `new_session`; pi would consume via its own MCP config → print snippet for `ezh mcp-proxy` (never edit pi's config). Also `pirpc` could pass `EZH_MCP_PROXY_SERVERS` env… keep as a note.
+- Real offline enforcement: proxy runs backend with network policy… OS-level sandboxing is out of scope; proxy audits and can refuse; document.
+
+Stage 2 subtasks (high-level): S2.1 proxy package skeleton + lifecycle; S2.2 audit + policy gating; S2.3 ACP/snippet wiring; S2.4 health/restart. Mark as "not scheduled; design may change".
+
+**Test plan per subtask**: unit tests in `internal/config`, `-race` integration in `internal/server` using existing fake ACP helper (`GO_WANT_SERVER_ACP=1`, `EZH_TEST_ACP_MCP_FILE` recording), CLI byte-exact tests in `cmd/ezh/main_test.go`, `CGO_ENABLED=0 go test` for pure packages (config/server/acp are pure Go; `make check` covers), `gofmt -l .`, `make size-check` (new code must stay under 15 MiB budget; no new deps allowed in Stage 1 — important! go-toml/v2 is already a dep; don't add an MCP SDK dep to the proxy path in Stage 1; Stage 2 can use `github.com/modelcontextprotocol/go-sdk` which bridge.go already imports… wait, bridge.go imports `sdk "github.com/modelcontextprotocol/go-sdk/mcp"` — already a dep! So Stage 2 proxy can reuse it without new deps. Good catch — let me verify go.mod.)
+
+Let me quickly check go.mod for the MCP SDK dep.
+tool: read /Users/comanche_ak/.ezh/state/worktrees/bench-ezh-plan-shared-mcp/exp-ezh-pla... [running]
+tool: read completed (5ms)
+compact: started (threshold)
+compact: done (115,288 -> 27,065 tokens)
+thinking: Alright — `github.com/modelcontextprotocol/go-sdk v1.0.0` is already a direct dependency (used by `internal/mcp/bridge.go`). So Stage 2's proxy can reuse it without adding a new module.
+
+Now I have everything I need. Time to write the final plan. It has to be comprehensive but concise — this is the final response, read-only, no file writes. Let me structure it as a spec for `docs/tasks/24-shared-mcp.md`.
+
+Structure:
+1. Header (status/priority/area/related — matching the task file format)
+2. Goal
+3. Current state (verified anchors)
+4. Stage 1 design
+   - 4.1 Config schema and merge (hierarchy, enable/disable, profiles/tags, env merging, secrets, ordering, validation, migration)
+   - 4.2 Isolation and safety
+5. Stage 2 (optional, stub)
+6. Subtasks S1.1–S1.6 (+ S2 stubs): files, contracts, out of scope, tests, dependencies, merge order
+7. Risks
+8. Open design questions
+
+Keep citations to real symbols. Be concrete about TOML examples. Write in English.
+
+One more consideration about subtask numbering/merge order and dependencies:
+
+- S1.1 `internal/config`: `[mcp]` schema + resolver + validation + legacy normalization. Pure config, no consumers. Merge first.
+- S1.2 `internal/server`: unified `agentMCPServers()` over the resolver; `Options.MCP`/`Options.MCPProfile`/`Options.MCPOffline`; wire up serve/start; keep `Options.SpannerCG` working via legacy path. Depends on S1.1.
+- S1.3 per-invocation selection: `core.AgentRequest.MCPProfile`, `agentACPArgs --mcp-profile`, `proto.AgentRunParams.MCPProfile`, `cmd/ezh/agent.go --mcp-profile`, `ezh serve/start --mcp-profile`, `EZH_MCP_PROFILE`. Depends on S1.2.
+- S1.4 `ezh mcp config --profile/--offline` over the unified resolver (CLI side; independent of S1.2/S1.3 — can be merged in parallel after S1.1).
+- S1.5 isolation env injection + journal entries + docs sync (ARCHITECTURE §4.1/§11/§12, agents.md, task file + README tracker). Depends on S1.2–S1.4.
+- S1.6 per-task profile: `config.Task.MCPProfile` → `task.Spec.MCPProfile` → runner env `EZH_MCP_PROFILE`. Independent of S1.2–S1.4 (config+task only); depends on S1.1 (for the resolver's env var semantics to make sense) — actually the task just exports the env var; the resolution side reads it. Merge after S1.3 so the env var is actually consumed... but it can be merged independently too; ordering note: after S1.3 for end-to-end value.
+
+Wait — where does `EZH_MCP_PROFILE` get read? In `startACPAgent` on the server side, the server process's env is ezh's own env. For PTY agents, ezh's env is inherited. For ACP, ezh reads `os.Getenv("EZH_MCP_PROFILE")` at invocation time unless overridden. But task processes are children of ezh — if a task runs `ezh agent acp`, that child ezh process inherits `EZH_MCP_PROFILE` and connects to the same server session; the server-side resolution happens inside the server process (not the CLI child), so the CLI child's env var doesn't reach the resolver unless passed through... hmm. The CLI sends `proto.AgentRunParams` over RPC. So the CLI has to read `EZH_MCP_PROFILE` and put it into `AgentRunParams.MCPProfile`. That's the correct wiring: `cmd/ezh/agent.go agentACPCmd`: profile flag defaults to `os.Getenv("EZH_MCP_PROFILE")`. Then the task's env export works end-to-end. And for ACP agents launched directly via `:agent acp` in the TUI, the server process reads its own env as a fallback. Good — let me spell this out.
+
+Also `ezh serve`/`ezh start` flags: `--mcp-profile`, `--mcp-offline`? Session-level offline via env `EZH_MCP_OFFLINE=1` is enough; a flag is optional. Keep: env only for offline (simpler), flag for profile. Actually, for symmetry and discoverability, add both flags to serve/start and env equivalents. Hmm, let's keep the spec lean: session profile via `ezh start --mcp-profile` → `server.Options.MCPProfile`; offline via `EZH_MCP_OFFLINE` env (session-level guard, OR-merged). Good.
+
+Where does `Options.MCPProfile` get consumed? In `agentMCPServers(profile string)`: effective = invocation profile || session profile || env || `[mcp] default_profile`. Wait — `[mcp] default_profile` is config-level; session flag overrides; invocation overrides everything. Order: invocation > session flag > env EZH_MCP_PROFILE > config default_profile > none. Hmm, env vs config default: env should beat config. So: invocation > session > env > config default > none (all enabled).
+
+Deterministic ordering: resolved servers sorted by Name before wire serialization (env vars already sorted by name inside `agentMCPServers`). JSON snippet: `encoding/json` marshals `map[string]...` with keys sorted — the `ezh mcp config` output for spannercg/all is `map[string]any`, sorted. Good.
+
+Validation details:
+- `validateMCP(path, mcp MCP)`: server names non-empty/unique within a level; `command` non-empty and `command[0]` non-blank when `enabled` is set... mirror `validateSpannerCG`: command non-empty → `command[0]` non-blank; env keys non-blank; tags non-empty strings, unique; profile keys non-empty; profile values: list of tag strings, `"*"` allowed; `default_profile` references a defined profile (same file); secret-shape check for project level.
+- Cross-level at resolve time: profile references a tag that matches no enabled server → error "profile %q matches no enabled server"; unknown profile in session/invocation → error listing available profiles.
+- Both `[spannercg]` and `[[mcp.servers]]` name `spannercg` → error "declared twice; remove one".
+
+Legacy normalization: `config` gets `func normalizeLegacySpannerCG(c *MCP)` or, inside the resolver: if `mcp.Servers` has no "spannercg" and `SpannerCG.IsEnabled()` → synthesize `{Name: "spannercg", Command: s.MCPCommand(), Env: s.MCPEnv(), Tags: []string{"spanner"}, Enabled: true}`. If `[spannercg]` is present but disabled → no server (same as today). Note: today's `MCPEnv()` injects `SPANNERCG_MCP_TOOLS` from `Tools`; the synthesized entry preserves that. This way `ResolveSpannerCG` stays for `Options.SpannerCG` compat, and the new resolver subsumes it. During S1.2, `agentMCPServers` switches to the new resolver; `Options.SpannerCG` becomes vestigial but keep setting it (serveCmd still passes it) — actually, cleaner: in S1.2 the resolver reads `opts.SpannerCG` as the legacy input for the global level. So `ResolveMCPServers(globalLevel, projectLevel, ...)` where globalLevel includes the legacy `SpannerCG` field. Let me define the contract:
+
+```go
+// internal/config/mcp.go
+type MCPServer struct {          // one [[mcp.servers]] entry
+    Name        string            `toml:"name"`
+    Enabled     *bool             `toml:"enabled,omitempty"`
+    Command     []string          `toml:"command,omitempty"`
+    Env         map[string]string `toml:"env,omitempty"`
+    Tags        []string          `toml:"tags,omitempty"`
+    OfflineSafe bool              `toml:"offline_safe,omitempty"`
+}
+type MCP struct {
+    Offline        bool                `toml:"offline,omitempty"`
+    DefaultProfile string              `toml:"default_profile,omitempty"`
+    Profiles       map[string][]string `toml:"profiles,omitempty"`
+    Servers        []MCPServer         `toml:"servers,omitempty"`
+}
+// Resolved server ready for the wire (Command split from args by convention:
+// Command[0] is the binary, Command[1:] are args — same as SpannerCG.MCPCommand).
+type MCPServerSpec struct {
+    Name    string
+    Command []string   // full command including binary
+    Env     []EnvPair  // sorted by name... 
+}
+```
+
+Hmm, actually `acp.MCPServer` already has Name/Command/Args/Env and the server package does the splitting. To avoid `config` depending on `acp`, the resolver returns `[]MCPServerSpec{Name, Command []string, Env map[string]string, Tags []string}` and `server.agentMCPServers` converts to `acp.MCPServer` (splitting `Command[0]`/`Command[1:]`, sorting env). Env expansion happens inside the resolver (needs `os.Environ` — pass `env Env` for testability, mirroring `config.OSEnv`/`config.Env`).
+
+Resolver signature:
+
+```go
+type MCPResolveOptions struct {
+    Profile string   // explicit selection ("" = fall back to DefaultProfile)
+    Offline bool     // OR-ed with MCP.Offline
+    Getenv func(string) string  // for ${VAR} expansion; nil = OSEnv
+}
+func ResolveMCPServers(global, project MCP, opts MCPResolveOptions) ([]MCPServerSpec, error)
+```
+
+Wait, but the legacy `[spannercg]` lives on `Config.SpannerCG`/`Project.SpannerCG`, not inside `MCP`. Options: (a) keep passing `SpannerCG` separately: `ResolveMCPServers(globalSpanner SpannerCG, global MCP, projectSpanner SpannerCG, project MCP, opts)`. (b) normalize at load time: after `Load`/`LoadProject`, if `SpannerCG.IsEnabled()` and no mcp server named spannercg exists, append the synthesized one to `c.MCP.Servers`. (b) is cleaner — one canonical list early. But `LoadProject` validation order... it's fine: `LoadProject` → validate spannercg → normalize → validate mcp. And `Options.SpannerCG` (serveCmd) gets normalized the same way in the server... hmm, serveCmd passes `cfg.SpannerCG` to `Options.SpannerCG`; S1.2 adds `Options.MCP = cfg.MCP` and the server merges legacy from `Options.SpannerCG` + `Options.MCP`. To keep one code path: add `func NormalizeMCPServers(m MCP, legacy SpannerCG) MCP` to config, call it in both `Load`/`LoadProject` (project) and the server's resolution (global, from opts). Let me spec `NormalizeMCPServers` + `ResolveMCPServers(global, project MCP, opts)`, with the server calling `NormalizeMCPServers(s.opts.MCP, s.opts.SpannerCG)`. And `Load`/`LoadProject` also normalize so CLI/tests see the canonical form. Duplicate detection happens in normalize (error).
+
+OK. Contracts are solid enough. `MCPEnv()` injection (`SPANNERCG_MCP_TOOLS`) stays inside the synthesized legacy entry.
+
+Next, per-subtask test plan:
+
+S1.1 (config): new `internal/config/mcp_test.go`:
+- Table: merge precedence (enabled/command/tags/env), env project-wins, inherited fields, unique names, duplicate error, legacy synthesis (enabled/disabled/no command), both-declared error.
+- Profiles: selection, `"*"`, unknown profile error, no-match error, untagged behavior.
+- Offline OR + offline_safe filter.
+- `${VAR}` expansion + unresolved error + no value leakage in error message.
+- Project secret-shape literal error; global allowed.
+- `Load`/`LoadProject` with `[mcp]` TOML fixtures incl. `DisallowUnknownFields` regression (unknown key still errors).
+- Run: `go test ./internal/config/...` and `CGO_ENABLED=0` (pure Go, trivially fine).
+
+S1.2 (server): extend `internal/server/spannercg_test.go` (or new `mcp_test.go`):
+- Existing `TestACPAgentSpannerCGMCPServers` must pass unchanged (legacy regression).
+- New table: global+project `[mcp]` merge → wire `mcpServers` array sorted by name, empty Args/Env arrays never nil (existing invariant), `/clear` reuses snapshot (start two sessions, clear one, assert file contents).
+- Profile filtering at start; offline exclusion warning via `s.Warn`/journal (assert journal entry contains names but no env values).
+- Use existing `GO_WANT_SERVER_ACP=1` harness + `EZH_TEST_ACP_MCP_FILE`.
+- `go test -race ./internal/server/...` (server tests are race-relevant: agent goroutines).
+
+S1.3 (flags/proto):
+- `internal/core/agent_test.go`: `:agent acp --mcp-profile local -- kimi acp` parses; bad value errors; `AgentRequest.MCPProfile` set.
+- `cmd/ezh/main_test.go`: `agent acp --mcp-profile` reaches `AgentRunParams` (existing tests assert `proto.MethodAgentACP` dispatch at main_test.go:17 — extend the table).
+- `agentACPCmd` env fallback test (`EZH_MCP_PROFILE`).
+- server: `startACPAgent` honors invocation profile over session profile (fake ACP file assert).
+
+S1.4 (mcp config):
+- `cmd/ezh/main_test.go`: `--profile`, `--offline`, combinations with `--server ezh|spannercg|all`; byte-exact JSON; unknown profile → exit 1; exit codes preserved (bogus server is 2, config error is 1).
+- Keep `--client antigravity` snippet shape unchanged.
+
+S1.5 (isolation + docs):
+- Wire test: worktree agent receives `EZH_WORKTREE` + `EZH_PROJECT_DIR` in server env; config env wins over injection.
+- Journal: `acp.mcp` entry names-only.
+- Docs: ARCHITECTURE.md §4.1 + §11 + §12 (Russian), docs/agents.md (edit in place, shared inode), new `docs/tasks/24-shared-mcp.md` + README tracker row.
+- `make check` + `gofmt -l .` + `make size-check`.
+
+S1.6 (task profile):
+- `internal/config`: `Task.MCPProfile` parse + validate (unknown profile name is... cross-file check happens at resolve; here just shape).
+- `internal/task/runner_test.go`: spec with MCPProfile → process env contains `EZH_MCP_PROFILE=<name>`.
+- server: task spec construction passes profile through.
+
+Merge order: S1.1 → (S1.2 → S1.3) and S1.4 in parallel → S1.5 last; S1.6 anytime after S1.1, ideally after S1.3.
+
+Stage 2 stub (concise):
+- S2.1 `internal/mcpproxy`: `ezh mcp-proxy --session <s> --server <name>` stdio multiplexer; reuse `github.com/modelcontextprotocol/go-sdk/mcp` (already in go.mod via internal/mcp/bridge.go); one backend process per (session, server) ref-counted, off-core, socket/pid under `Paths.Run`, logs under `Paths.Logs`; audit to `agent.Journal` (names only); permission gating reuses `Session.guard`/`askApprovalFor` pattern; ACP `session/new` entries point at the proxy command (wire-compatible); `ezh mcp config --proxy` prints proxy snippet; pi consumes via its own MCP config (never edit — print snippet; `docs/pi-rpc.md` protocol has no mcpServers field).
+- S2.2 hardening: health/restart, idle shutdown, `--offline` backend gating (audit+deny; OS-level sandboxing out of scope), per-server policy (`[mcp.servers.<n>.policy]`? keep: reuse `config.ProjectAgents`-style allow/ask/deny per server).
+- Explicitly: not scheduled, design may change, no code until Stage 1 lands and is used.
+
+Risks:
+1. Worktree/cwd mismatch: project config loaded from session root; worktree checkouts share `.ezh.toml`; spannercg `.spannercg/` scratch is per-worktree but `~/.config/spannercg/config.json` + Docker Omni (`localhost:15000`) are shared → concurrent `spannercg sync` from two worktrees can contend; mitigation: injection env (S1.5), docs note, Stage 2 single shared backend actually fixes this.
+2. Context bloat on 35B local models: N servers × tool schemas; default "all enabled" keeps legacy behavior but users must configure profiles; mitigation: docs + warning when passing more than 2 servers (maybe; open question) + `:agent` status line showing server names.
+3. Parallel start races: two `startACPAgent` resolve concurrently — resolution is pure function over immutable config (no shared mutable state); snapshot stored per agent under `acpAgent.mu`; `/clear` reuse safe (existing pattern).
+4. TOML validation regressions: `DisallowUnknownFields` means every new key must be in the struct; `toml.StrictMissingError` formatting; existing `TestLoadRejectsUnknownAgentPolicyKey`-style tests must keep passing; legacy `[spannercg]` must remain parseable forever (or until a decided removal milestone).
+5. Secret leakage: journal/`agent.Entry` must never carry env values; `${VAR}` errors name variables only; `ezh mcp config` prints expanded values (documented trust boundary — snippet goes into user's own agent config); project-level literal-secret guard.
+6. Migration edges: `Options.SpannerCG` still set by serveCmd during transition; dual declaration error; `SPANNERCG_MCP_TOOLS` injection parity (legacy `MCPEnv()`); `--server spannercg|all` snippet shape byte-stable (main_test.go asserts).
+7. Size budget: no new deps in Stage 1; Stage 2 reuses existing go-sdk dep; `make size-check` ≤ 15,728,640.
+8. `InjectKeyBytes`/test harness gotchas for core flag tests (control bytes) — minor.
+
+Open design questions:
+1. Default selection when no profile is set: all enabled (proposed, backward-compat) vs require explicit profile vs warn when passing >2 servers?
+2. Offline: silent filter+warn (proposed) vs hard error at agent start?
+3. Secret-shape literal env in `.ezh.toml`: error (proposed) vs warning?
+4. ACP wire: should ezh add `cwd`/`type` fields to `acp.MCPServer` if the ACP spec supports them (needs spec verification), or keep env injection only?
+5. Is `[tasks.<name>] mcp_profile` (S1.6) worth doing now, or defer until tasks actually launch agents?
+6. Task file numbering: `24-shared-mcp.md` for Stage 1 + separate `25-mcp-multiplexer.md` stub for Stage 2, or one file with two stages?
+7. Should `[mcp] offline` be settable from `.ezh.toml` at all (OR semantics lets project add strictness), or global-only?
+
+Also mention: `docs/agents.md` shares an inode with `docs/AGENTS.md` — edit in place. And `.ezh.toml` in this repo can adopt `[mcp]` as a dogfood step at the end (optional).
+
+Length: this needs to be thorough but I shouldn't pad. The user asked for an implementation-ready plan; aim for a well-organized ~400-500 line markdown doc. Let me write it now.
+
+Actually, one more check — I claimed `:agent acp` usage string is at core/agent.go:44 (`agentUsage`). And `AgentRequest` is at core/agent.go:13-20. `serveAgentRequests` at server/agents.go:48-75 calls `startACPAgent`. `registerAgents` handles `proto.MethodAgentACP` → `startACPAgent(params.Command, params.Worktree, params.Permissions)` at agents.go:124-126. Good.
+
+Also `cmd/ezh/main_test.go:17` iterates methods for dispatch tests. And main.go:791-799 usage text for mcp config/agent commands — usage text needs updating in S1.3/S1.4.
+
+One more: `docs/tasks/README.md` board format: `| [ ] | 24 | [Shared MCP servers](24-shared-mcp.md) | high | agents/config | todo | 23 |`. Deps: 23 (spannercg, done), relates to 09 (mcp parity, todo), 19 (multi-agent workspace, in progress).
+
+Now let me write the final answer. Format: markdown spec. Include "Status: proposal" header block matching task file conventions. Keep code blocks for TOML examples and Go signatures. Cite file:line where useful (line numbers I verified: config.go SpannerCG struct 321-327, ResolveSpannerCG 499-519, validateSpannerCG 603; spannercg.go agentMCPServers 22-52; acp.go startACPAgent 117-249, mcpServers snapshot 244, clearSession 877-890; acp/client.go NewSessionDetailed 413, MCPServer 176-182; main.go mcpConfigCmd 602-678; policy.go guard 34; task/runner.go Spec 25-29, Env 154; core/agent.go agentUsage 44, agentACPArgs 216; proto.go AgentRunParams 354; cmd/ezh/agent.go agentACPCmd ~107; go.mod go-sdk v1.0.0; Makefile check/size-check).
+agent: I now have a complete picture of the codebase. Here is the implementation-ready plan (read-only — nothing was written to disk; save it as `docs/tasks/24-shared-mcp.md` when you approve).
+
+---
+
+# Task 24 — Shared MCP subsystem (unified MCP server set for all agent kinds)
+
+**Status:** proposal (not started)
+**Priority:** high
+**Area:** agents, config, server, mcp
+**Related:** #23 (SpannerCG MCP, done — the seed of this subsystem), #09 (MCP Core API parity, todo), #19 (multi-agent workspace, in progress — worktree isolation), `docs/ARCHITECTURE.md` §4.1/§11/§12, `docs/agents.md` §SpannerCG
+
+## Goal
+
+Replace the single-purpose `[spannercg]` plumbing with one declarative **shared MCP** subsystem: a named set of MCP servers declared in `config.toml` (global) and `.ezh.toml` (project), filtered by **profiles/tags** so local 35B-class models only receive the tool schemas they need, and delivered consistently to:
+
+- **ACP agents** — via `session/new` `mcpServers` (already wired for SpannerCG in task 23),
+- **PTY / external agents** — via the printed snippet from `ezh mcp config` (ezh never edits their config files),
+- **Pi RPC agents** — Stage 2 only (the Pi JSONL protocol in `docs/pi-rpc.md` has no `mcpServers` field in `new_session`; Pi would consume a local multiplexer through its own MCP config, printed as a snippet).
+
+Stage 1 is config + resolution + delivery + safety guards. Stage 2 (optional, later) is a local `127.0.0.1`/stdio multiplexer with auditing and permission gating.
+
+## Current state (verified anchors)
+
+| What exists | Where |
+|---|---|
+| `Config.SpannerCG config.SpannerCG \`toml:"spannercg"\`` | `internal/config/config.go:42` |
+| `SpannerCG{Enabled *bool, Command []string, Env map[string]string, Tools string}` + `IsEnabled()`, `MCPCommand()` (default `["spannercg","serve","--mcp"]`), `MCPEnv()` (injects `SPANNERCG_MCP_TOOLS`) | `internal/config/config.go:321-363` |
+| `ResolveSpannerCG(global, project)` — project `Enabled`/non-empty `Command`/non-empty `Tools` win; `Env` maps merged, project keys win | `internal/config/config.go:499-519` |
+| `validateSpannerCG(path, key, s)` — `command[0]` non-blank, env keys non-blank; called from `Load`/`LoadProject` | `internal/config/config.go:603-616` |
+| `Project{Agents, Tasks map[string]Task, SpannerCG}`, `Task{Command, Dir}`; strict `DisallowUnknownFields` decoding, `toml.StrictMissingError` formatting | `internal/config/config.go:64-68, 132-178, 280-298` |
+| `Session.agentMCPServers()` — resolves SpannerCG from `s.opts.SpannerCG` + `s.project.SpannerCG`, returns one `acp.MCPServer` with env sorted by name | `internal/server/spannercg.go:22-52` |
+| `startACPAgent(command, worktree, permissions)` computes the snapshot once, stores it in `acpAgent.mcpServers` (immutable), calls `cli.NewSessionDetailed(ctx, dir, mcpServers...)`; `clearSession()` reuses the snapshot on `/clear` | `internal/server/acp.go:117-249, 877-890` |
+| `acp.MCPServer{Name, Command, Args, Env}` (no `type` field; nil Args/Env normalized to `[]` on the wire), `NewSessionDetailed(ctx, cwd, mcpServers ...MCPServer)` | `internal/acp/client.go:176-199, 407-446` |
+| Worktree isolation: `createWorktree` → `git.WorktreeAdd` → dir under `Paths.State/worktrees/<session>/<slug>` (`worktreeDir` validates it stays inside `Paths.State`) | `internal/server/agents.go:260-330` |
+| CLI dispatch `MethodAgentACP` → `startACPAgent`; `proto.AgentRunParams{Command, Worktree, Permissions}` | `internal/server/agents.go:124-126`, `internal/proto/proto.go:354-358` |
+| `:agent acp` flag parsing (`--worktree/-w`, `--permissions/-p`), `core.AgentRequest{Action, Command, Worktree, Permissions, ID}` | `internal/core/agent.go:13-20, 44, 216-249` |
+| `ezh mcp config [--session] [--agent] [--client antigravity\|agy] [--server ezh\|spannercg\|all]` — prints JSON snippets, never edits configs; `--server bogus` → exit 2 | `cmd/ezh/main.go:602-678` |
+| `ezh agent acp` CLI flags (`--session/--no-attach/--worktree/--permissions`) | `cmd/ezh/agent.go:107-146` |
+| Per-connection policy middleware + approval queue + JSONL journal (`s.journal.Append(agent.Entry{...})`, `state/agents/<id>.jsonl`) — the pattern Stage 2 auditing reuses | `internal/server/policy.go:34-77`, `internal/server/agents.go:464-478` |
+| Task runner: `task.Spec{Name, Command, Dir}`, `cmd.Env = append(os.Environ(), r.opt.Env...)` | `internal/task/runner.go:25-29, 154` |
+| ezh as MCP **server** for external agents: `mcp.NewServer(client, version)`, `mcp.Run(ctx, client, version)` (`ezh mcp --session ...`) | `internal/mcp/bridge.go:31-48, 943-960` |
+| `github.com/modelcontextprotocol/go-sdk v1.0.0` already a direct dependency (used by the bridge) | `go.mod:12` |
+| Tests: legacy config table tests; fake-ACP harness (`GO_WANT_SERVER_ACP=1`, `EZH_TEST_ACP_MCP_FILE` records `session/new` params); byte-exact `ezh mcp config` tests; `TestNewSessionDetailedMCPServers` wire tests | `internal/config/spannercg_test.go`, `internal/server/spannercg_test.go:58-123`, `internal/server/acp_test.go:24-104`, `cmd/ezh/main_test.go:151-215`, `internal/acp/client_test.go:343` |
+| CI gates: `make check` = vet + `go test ./...` + `CGO_ENABLED=0 go test -tags notreesitter ./...`; `make size-check` ≤ 15,728,640 bytes | `Makefile:35-47` |
+
+Nothing exists yet for: multi-server config, profiles/tags, offline filtering, `${VAR}` env expansion, per-launch MCP selection, or MCP auditing. `internal/pirpc` has no MCP support (confirmed by grep).
+
+---
+
+# Stage 1 — declarative shared MCP set (required now)
+
+## 1. Config schema and merge semantics
+
+### 1.1 Schema (new `[mcp]` section, valid in both `config.toml` and `.ezh.toml`)
+
+```toml
+[mcp]
+offline = false             # machine/session network-deny filter (OR-merged, see 2.2)
+default_profile = ""        # optional; applied when nothing selects a profile
+
+[mcp.profiles]
+local = ["spanner"]         # profile = list of tags; "*" selects every enabled server
+full  = ["*"]
+
+[[mcp.servers]]
+name = "spannercg"          # required, unique per level, used as the wire name
+enabled = true              # *bool; DEFAULT DISABLED (mirrors [spannercg].enabled)
+command = ["spannercg", "serve", "--mcp"]   # Command[0]=binary, rest=args (same convention as SpannerCG.Command)
+env = { PATH = "${PATH}" }  # values support ${VAR} and ${VAR:-default} expansion
+tags = ["spanner", "db"]    # what profiles select on
+offline_safe = false        # may be delivered when offline filtering is active
+```
+
+Go types (new file `internal/config/mcp.go`):
+
+```go
+type MCPServer struct { // one [[mcp.servers]] entry
+    Name        string            `toml:"name"`
+    Enabled     *bool             `toml:"enabled,omitempty"`
+    Command     []string          `toml:"command,omitempty"`
+    Env         map[string]string `toml:"env,omitempty"`
+    Tags        []string          `toml:"tags,omitempty"`
+    OfflineSafe bool              `toml:"offline_safe,omitempty"`
+}
+
+type MCP struct {
+    Offline        bool                `toml:"offline,omitempty"`
+    DefaultProfile string              `toml:"default_profile,omitempty"`
+    Profiles       map[string][]string `toml:"profiles,omitempty"`
+    Servers        []MCPServer         `toml:"servers,omitempty"`
+}
+
+// ResolvedMCPServer is ready for the wire; Command keeps the
+// Command[0]=binary convention, Env is already expanded.
+type ResolvedMCPServer struct {
+    Name    string
+    Command []string
+    Env     map[string]string
+    Tags    []string
+}
+
+type MCPResolveOptions struct {
+    Profile string         // explicit selection; "" falls back to DefaultProfile
+    Offline bool           // OR-ed with MCP.Offline by the caller
+    Getenv  func(string) string // ${VAR} source; nil => OSEnv.Getenv
+}
+
+func NormalizeMCPServers(m MCP, legacy SpannerCG) (MCP, error) // legacy synthesis + duplicate check
+func ResolveMCPServers(global, project MCP, opts MCPResolveOptions) ([]ResolvedMCPServer, error)
+```
+
+`Config` gains `MCP MCP \`toml:"mcp"\`` and `Project` gains the same field. Because decoding is strict (`DisallowUnknownFields`), every new key must exist on the struct — the existing unknown-key regression tests (`internal/config/config_test.go` policy-key tests) must keep passing.
+
+### 1.2 Enable/disable semantics (explicit, two-level)
+
+- A server is delivered **only if `enabled = true`** after merging. Default-disabled matches `[spannercg]` (`IsEnabled()` requires non-nil `true`) and the repo's opt-in culture (no default agent, presets only expand explicit names).
+- Per-field merge, global ← project, matched by `name`, mirroring `ResolveSpannerCG` exactly:
+  - `enabled`, `offline_safe`: project `*bool` wins when non-nil, else inherit;
+  - `command`: project wins when non-empty;
+  - `env`: maps merged, project keys win;
+  - `tags`: project wins when non-empty;
+  - servers present at only one level pass through unchanged;
+  - duplicate `name` **within one level** → validation error; the same name across levels → merge (not an error).
+- Removing a globally-enabled server from a project: `[[mcp.servers]] name = "x" enabled = false` with no other fields.
+
+### 1.3 Profiles / tags (context-bloat guard for local models)
+
+Selection precedence, highest first:
+
+1. per-launch `--mcp-profile <name>` (`:agent acp`, `ezh agent acp`, future RPC form);
+2. session flag `ezh serve/start --mcp-profile <name>` → `server.Options.MCPProfile`;
+3. `EZH_MCP_PROFILE` env (read by `cmd/ezh/agent.go` into `AgentRunParams.MCPProfile`, and by the server for in-session launches);
+4. `[mcp] default_profile`;
+5. none → **all enabled servers** (backwards-compatible default; see Open Question 1).
+
+Rules:
+
+- Profile value is a tag list; `"*"` selects every enabled server.
+- A server is selected when its `tags` intersect the profile's tag list. Untagged servers are reachable only via `"*"` or no profile (documented).
+- Unknown profile name → resolve error listing defined profiles.
+- A profile whose tags match zero enabled servers → resolve error (typo guard).
+- `ezh mcp config --profile <name>` applies the same filtering to printed snippets.
+
+### 1.4 Env merging, expansion, secret hygiene
+
+- Merge as above (project keys win), then **expand** `${VAR}` / `${VAR:-default}` from the process environment at resolve time (`opts.Getenv`, default `OSEnv`). Unresolved `${VAR}` → error naming the **variable only**, never a value.
+- Expansion happens off the core goroutine everywhere (resolve is called from `startACPAgent`'s goroutine and from CLI code — never from core).
+- **Secret hygiene rules:**
+  - Committed `.ezh.toml` may not carry literal secret-shaped env values: validation rejects keys matching `(?i)(token|secret|password|apikey|api_key|passwd)` whose value does not contain `${` (project level only; global `config.toml` is machine state and stays allowed, like today's `[spannercg.env]`). Error vs warning is Open Question 2.
+  - The action journal and all warnings record server **names only**, never env values.
+  -
+— end_turn

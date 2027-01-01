@@ -1,0 +1,151 @@
+connected to pi --mode rpc --no-session --offline --provider local --model qwen4-35b-a3b-128k
+model: Qwen4 35B A3B 128K (local) (local/qwen4-35b-a3b-128k) · effort: high
+worktree: /Users/comanche_ak/.ezh/state/worktrees/bench-ezh-task24-s1-5/exp-ezh-task24-s1-5-strata-128k-pi-rpc__24-shared-mcp-s1-5 (branch exp/ezh-task24-s1-5/strata-128k-pi-rpc__24-shared-mcp-s1-5)
+permissions: auto
+you: Read `/Users/comanche_ak/Developer/llm/benchmarks/artifacts/2027-01-01-ezh-plan-shared-mcp-r2/24-shared-mcp.md` and `AGENTS.md` in this worktree.
+
+First write a concise checklist (5-15 lines: files to edit, exact change, tests) to `.plan.md` in the worktree root (do not commit `.plan.md`) and update it as you go.
+
+This branch already includes the full Stage 1 implementation of task 24 (`shared MCP`):
+- `6365444` (`S1.1a/S1.1b`: `internal/config/mcp.go`, `mcp_test.go`, `config.go`)
+- `6228fef` (`S1.2`: `internal/server/mcp.go`, `mcp_test.go`, `session.go`, `acp.go`, `cmd/ezh/main.go`)
+- `87d342d` (`S1.3`: `--mcp-profile` plumbing in `proto`, `core`, `server`, `cmd/ezh/agent.go`)
+- `883dd91` (`S1.4`: `ezh mcp config --server <name> --profile <p>` with `Expand: false` + `ezh doctor` `[mcp]` checks)
+
+Implement **Subtask S1.5** (docs & tracker sync) inside this worktree — **no Go code changes**:
+- Copy `/Users/comanche_ak/Developer/llm/benchmarks/artifacts/2027-01-01-ezh-plan-shared-mcp-r2/24-shared-mcp.md` to `docs/tasks/24-shared-mcp.md`, update its status to `done`, check off completed Stage 1 acceptance criteria, and add a concise Progress Log listing commits `6365444`, `6228fef`, `87d342d`, `883dd91` (noting Stage 2 proxy remains optional/deferred).
+- Update `docs/tasks/README.md`: add task `24` row under `3. Agents, MCP & Core API` and update the summary counts (`Total tasks`, `Done`, `Medium priority`).
+- Update `docs/ARCHITECTURE.md` (in Russian, matching existing style): add a concise "Shared MCP servers" subsection in §4.1 and a `[mcp]` example + rules note in §11.
+- Update `docs/agents.md` (edit in place — `docs/AGENTS.md` shares the same inode on this case-insensitive filesystem): add a concise `## Shared MCP` section covering `[mcp]`, profiles/tags, `Expand: false` raw snippets, `EZH_MCP_PROFILE`/`EZH_MCP_OFFLINE`, and keep `## SpannerCG` with a brief migration note pointing to `[mcp.servers.spannercg]`.
+- Update root `AGENTS.md` (briefly update the SpannerCG bullet to mention the unified `[mcp]` subsystem and `docs/agents.md`).
+
+Verify with:
+- `make check`
+- `make size-check`
+- `gofmt -l .`
+
+Remove `.plan.md` and commit your changes on this worktree branch when done (never commit or push to `main` or `master`).
+
+tool: bash cat /Users/comanche_ak/Developer/llm/benchmarks/artifacts/2027-01-01-ezh-plan... [running]
+tool: bash cd /Users/comanche_ak/.ezh/state/worktrees/bench-ezh-task24-s1-5/exp-ezh-task... [running]
+tool: bash completed (9ms)
+tool: bash completed (34ms)
+thinking: Let's check the files that need to be updated: docs/tasks/README.md, docs/tasks/23-spannercg.md (as a style reference for status/done task files), §4.1 and §11 of docs/ARCHITECTURE.md, docs/agents.md (the SpannerCG section), and AGENTS.md at the root.
+
+I'll try reading the relevant sections.
+tool: bash cd /Users/comanche_ak/.ezh/state/worktrees/bench-ezh-task24-s1-5/exp-ezh-task... [running]
+tool: bash cd /Users/comanche_ak/.ezh/state/worktrees/bench-ezh-task24-s1-5/exp-ezh-task... [running]
+tool: bash completed (5ms)
+tool: bash completed (9ms)
+tool: bash cd /Users/comanche_ak/.ezh/state/worktrees/bench-ezh-task24-s1-5/exp-ezh-task... [running]
+tool: bash cd /Users/comanche_ak/.ezh/state/worktrees/bench-ezh-task24-s1-5/exp-ezh-task... [running]
+tool: bash completed (5ms)
+tool: bash completed (6ms)
+thinking: Next, I'll check the SpannerCG section in docs/agents.md and the root AGENTS.md. I'll also check the format of docs/tasks/23-spannercg.md (status, progress log).
+tool: bash cd /Users/comanche_ak/.ezh/state/worktrees/bench-ezh-task24-s1-5/exp-ezh-task... [running]
+tool: bash cd /Users/comanche_ak/.ezh/state/worktrees/bench-ezh-task24-s1-5/exp-ezh-task... [running]
+tool: bash completed (7ms)
+tool: bash completed (11ms)
+tool: read /Users/comanche_ak/.ezh/state/worktrees/bench-ezh-task24-s1-5/exp-ezh-task24-... [running]
+tool: bash cd /Users/comanche_ak/.ezh/state/worktrees/bench-ezh-task24-s1-5/exp-ezh-task... [running]
+tool: read completed (2ms)
+tool: bash completed (6ms)
+thinking: Okay, in order to accurately document it, I'll briefly check the already-implemented config/mcp.go, and I'll also check what the CLI currently supports (the --server name, --profile). Let me quickly scan internal/config/mcp.go, mcpConfigCmd in cmd/ezh/main.go, and internal/server/mcp.go to verify the behavior.
+tool: bash cd /Users/comanche_ak/.ezh/state/worktrees/bench-ezh-task24-s1-5/exp-ezh-task... [running]
+tool: bash cd /Users/comanche_ak/.ezh/state/worktrees/bench-ezh-task24-s1-5/exp-ezh-task... [running]
+tool: bash completed (11ms)
+tool: bash completed (11ms)
+thinking: Sufficient context has been gathered. First write `.plan.md`, then update the files.
+
+Checklist:
+1. `docs/tasks/24-shared-mcp.md` — copy the spec, set Status to done, check off the acceptance criteria (all items in Stage 1 are done. Stage 2 is deferred → should the Stage 2 acceptance criteria be marked? The acceptance criteria in the spec file are the 7 items listed — all of them are Stage 1 gates. Mark them done and note that Stage 2 is deferred). Add Progress Log.
+2. `docs/tasks/README.md` — total 24, done 7/24 (add 24), add 24 to medium priority (medium becomes 12), add a row to board §3.
+3. `docs/ARCHITECTURE.md` — a new "Shared MCP servers" subsection in §4.1; an example + rule in §11.
+4. `docs/agents.md` — add a new `## Shared MCP` section, keep `### SpannerCG MCP server` with a migration note. Note: SpannerCG is currently a `###` subsection under `## MCP bridge`. Add a `## Shared MCP` section (probably after MCP bridge or before Running agents), and add a migration note to the SpannerCG subsection.
+5. Root `AGENTS.md` — update the SpannerCG bullet list.
+
+Then verify with make check, size-check, and gofmt. Delete `.plan.md` and commit.
+
+Quickly check the details of the implemented config: the structure of ResolveMCP, profile behavior. From the spec: profiles have tags, servers have tags, allow_offline; expansion of $VAR/${VAR}; {workspace} token; sort by name. Let me quickly verify a few things from internal/config/mcp.go (e.g., the secret regex, whether the offline filter uses allow_offline).
+agent: Now I'll write the plan file:
+tool: write /Users/comanche_ak/.ezh/state/worktrees/bench-ezh-task24-s1-5/exp-ezh-task24-... [running]
+tool: write completed (1ms)
+thinking: First, to verify the details of the implementation for documentation accuracy, I'll quickly review internal/config/mcp.go, and then create the task file. Let me check the main behaviors: ResolveMCP's signature, the handling of tags, the default value of offline.
+tool: bash cd /Users/comanche_ak/.ezh/state/worktrees/bench-ezh-task24-s1-5/exp-ezh-task... [running]
+tool: bash completed (7ms)
+thinking: Good. Now write the task file. Copy the artifact spec, adjust Status, acceptance checkboxes, add Progress Log.
+agent: Now creating `docs/tasks/24-shared-mcp.md` — copying the spec and updating it:
+tool: bash cd /Users/comanche_ak/.ezh/state/worktrees/bench-ezh-task24-s1-5/exp-ezh-task... [running]
+tool: bash completed (9ms)
+tool: edit /Users/comanche_ak/.ezh/state/worktrees/bench-ezh-task24-s1-5/exp-ezh-task24-... [running]
+tool: edit completed (5ms)
+agent: Now `docs/tasks/README.md`:
+tool: edit /Users/comanche_ak/.ezh/state/worktrees/bench-ezh-task24-s1-5/exp-ezh-task24-... [running]
+tool: edit completed (3ms)
+thinking: Now docs/ARCHITECTURE.md §4.1. The SpannerCG MCP paragraph is at the end of §4.1 (before ### 4.2). After the SpannerCG paragraph, add a "**Shared MCP servers.**" paragraph (Russian). Keep it concise. Also, mention that `[spannercg]` continues to work as a legacy layer.
+
+After that, add a `[mcp]` example + rule notes to §11. Where? §11 enumerates sections. Add it after the database example, or near the `[spannercg]` mention? §11 has "Проектные настройки по желанию. В проекте может быть один файл .ezh.toml (задачи, политики агентов и проектные переопределения [spannercg])" — update this mention to also include `[mcp]`. After the `[debuggers...]` block, or near there, add the `[mcp]` example. Let me check where §11 mentions spannercg... The "Проектные настройки по желанию" bullet point mentions `[spannercg]`. Update it to `[spannercg]`/`[mcp]`. Add the `[mcp]` example and rule notes after the debuggers block.
+agent: Now `docs/ARCHITECTURE.md` §4.1 and §11:
+tool: edit /Users/comanche_ak/.ezh/state/worktrees/bench-ezh-task24-s1-5/exp-ezh-task24-... [running]
+tool: edit completed (4ms)
+thinking: Wait — in the §11 example, I wrote both `env = { GITHUB_TOKEN = "$GITHUB_TOKEN" }` and `env.PATH = "{workspace}/bin"` — but in TOML, `env.PATH` after `env = {...}` is actually invalid. That's because `env` is already defined as a table via inline. In fact, once you define `env = { ... }`, defining `env.PATH = ...` afterwards is an error in TOML. Let me fix the example to use a proper table:
+
+```toml
+[mcp.servers.github]
+enabled = true
+command = ["npx", "-y", "@mcp/server-github"]
+tags = ["code-search"]
+# allow_offline = true  # ...
+
+[mcp.servers.github.env]
+GITHUB_TOKEN = "$GITHUB_TOKEN"   # reference, not a literal
+# PATH = "{workspace}/bin"       # token is substituted with the agent's worktree directory
+```
+agent: Fixing an invalid TOML mix in the §11 example:
+tool: edit /Users/comanche_ak/.ezh/state/worktrees/bench-ezh-task24-s1-5/exp-ezh-task24-... [running]
+tool: edit completed (2ms)
+thinking: Next, docs/agents.md: after the MCP bridge section (before "## Running agents in tiled panels"), add a `## Shared MCP` section, and add a migration note to the `### SpannerCG MCP server` section. Also, the SpannerCG section ends with an "Implementation wiring:" paragraph. Add the migration note near the beginning of the SpannerCG section, and update the implementation wiring line to also mention ResolveMCP.
+agent: Now `docs/agents.md` — add `## Shared MCP` section and SpannerCG migration note:
+tool: edit /Users/comanche_ak/.ezh/state/worktrees/bench-ezh-task24-s1-5/exp-ezh-task24-... [running]
+tool: edit completed (2ms)
+thinking: Also, the "Implementation wiring" paragraph in the SpannerCG section of docs/agents.md only mentions `config.ResolveSpannerCG` and `server.agentMCPServers` which returns a single server. A concise update would be useful, but strictly speaking it's not mandatory. The task asks to "leave ## SpannerCG with a brief migration note." The heading is `### SpannerCG MCP server` under `## MCP bridge`. Adding a note should be sufficient. Just to be safe, I might add a small update to the wiring paragraph to mention ResolveMCP. Let's keep it brief:
+tool: edit /Users/comanche_ak/.ezh/state/worktrees/bench-ezh-task24-s1-5/exp-ezh-task24-... [running]
+tool: edit completed (1ms)
+agent: Now root `AGENTS.md` — update the SpannerCG bullet:
+tool: edit /Users/comanche_ak/.ezh/state/worktrees/bench-ezh-task24-s1-5/exp-ezh-task24-... [running]
+tool: edit completed (1ms)
+tool: bash cd /Users/comanche_ak/.ezh/state/worktrees/bench-ezh-task24-s1-5/exp-ezh-task... [running]
+tool: bash completed (12ms)
+thinking: Wait — the migration note says "(see §Shared MCP above)", but Shared MCP is below the SpannerCG section (SpannerCG is on line 23, Shared MCP is on line 88). Fix the direction of the reference: "see §Shared MCP below".
+
+After that, run verification.
+agent: The migration note says "above" but `## Shared MCP` comes after the SpannerCG section — fixing:
+tool: edit /Users/comanche_ak/.ezh/state/worktrees/bench-ezh-task24-s1-5/exp-ezh-task24-... [running]
+tool: edit completed (2ms)
+thinking: Also, the migration note is inside the SpannerCG subsection under "## MCP bridge". No problem. Next, update .plan.md, and run make check, size-check, and gofmt.
+agent: Updating the plan and running verification:
+tool: bash cd /Users/comanche_ak/.ezh/state/worktrees/bench-ezh-task24-s1-5/exp-ezh-task... [running]
+tool: bash completed (41ms)
+thinking: Wait — the plan has the line "- [ ] Verify: make check...", and I replaced everything including that with [x], but that was before the verification. I'll check after verification. For now, let me run make check and size-check.
+tool: bash cd /Users/comanche_ak/.ezh/state/worktrees/bench-ezh-task24-s1-5/exp-ezh-task... [running]
+tool: bash completed (21.8s)
+tool: bash cd /Users/comanche_ak/.ezh/state/worktrees/bench-ezh-task24-s1-5/exp-ezh-task... [running]
+tool: bash completed (3.0s)
+thinking: All checks passed: make check exit 0, size-check 13.8MB < 15.7MB, gofmt clean. Next, verify the diff sanity, delete .plan.md and commit. Check git status and confirm that .plan.md is not committed (it's at the root of the worktree; need to check whether it's being tracked or whether .gitignore exists — since it's a new file, it should be untracked). Commit the modified files.
+agent: All checks pass. Removing `.plan.md` and committing:
+tool: bash cd /Users/comanche_ak/.ezh/state/worktrees/bench-ezh-task24-s1-5/exp-ezh-task... [running]
+tool: bash completed (19ms)
+tool: bash cd /Users/comanche_ak/.ezh/state/worktrees/bench-ezh-task24-s1-5/exp-ezh-task... [running]
+tool: bash completed (45ms)
+agent: S1.5 complete, committed as `7098f3a` on branch `exp/ezh-task24-s1-5/strata-128k-pi-rpc__24-shared-mcp-s1-5` (nothing pushed).
+
+**Changes (docs only, no Go code):**
+- **`docs/tasks/24-shared-mcp.md`** (new) — spec copied from the artifact with `Status: done`, all 7 acceptance criteria checked, note that Stage 2 (proxy) is optional/deferred, and a Progress Log covering `6365444` (S1.1a/b), `6228fef` (S1.2), `87d342d` (S1.3), `883dd91` (S1.4), plus verification results.
+- **`docs/tasks/README.md`** — task `24` row under §3 Agents/MCP & Core API; counts updated: Total 24, Done 7/24, Medium priority 12 (added `24`).
+- **`docs/ARCHITECTURE.md`** — §4.1 gains a «Shared MCP servers» paragraph (`[mcp]` schema, merge layers legacy→global→project, profile/tag filtering, offline guard, `{workspace}`, `Expand` true/false, `--server <name>`/`--profile`, doctor); §11 gains a valid `[mcp]` TOML example plus a new rule bullet (secret env values only as `$VAR` refs, no expanded secrets in snippets/journal, project can't relax offline, Stage 1 offline is declarative).
+- **`docs/agents.md`** — new `## Shared MCP` section (schema, merge, profiles/tags, ACP passthrough + `/clear` snapshot, `EZH_MCP_OFFLINE`, secrets hygiene, CLI); `### SpannerCG MCP server` keeps its content with a migration note pointing to `[mcp.servers.spannercg]`, and the implementation-wiring paragraph now mentions `ResolveMCP`.
+- **Root `AGENTS.md`** — SpannerCG bullet rewritten around the unified `[mcp]` subsystem with pointers to `docs/agents.md` and the task spec.
+- `.plan.md` removed (never committed).
+
+**Verification:** `make check` exit 0, `make size-check` 13,835,362 bytes < 15,728,640 limit, `gofmt -l .` clean.
+— end_turn

@@ -1,0 +1,10 @@
+CMD: go test -count=1 -race ./internal/server -run 'TestACPAgent.*MCPServers|TestACPClearPromptClearsTranscript' && go test ./internal/core ./internal/proto ./cmd/ezh && go vet ./internal/core ./internal/proto ./internal/server ./cmd/ezh
+RC: 0
+STDOUT:
+ok  	github.com/DmitriiTrifonov/ezh/internal/server	1.737s
+ok  	github.com/DmitriiTrifonov/ezh/internal/core	(cached)
+?   	github.com/DmitriiTrifonov/ezh/internal/proto	[no test files]
+ok  	github.com/DmitriiTrifonov/ezh/cmd/ezh	2.610s
+
+STDERR:
+

@@ -1,0 +1,1280 @@
+connected to pi --mode rpc --no-session --offline --provider local --model qwen4-35b-a3b-128k
+model: Qwen4 35B A3B 128K (local) (local/qwen4-35b-a3b-128k) · effort: high
+worktree: /Users/comanche_ak/.ezh/state/worktrees/bench-ezh-task24-s1-2/exp-ezh-task24-s1-2-strata-128k-pi-rpc__24-shared-mcp-s1-2 (branch exp/ezh-task24-s1-2/strata-128k-pi-rpc__24-shared-mcp-s1-2)
+permissions: auto
+you: Read `/Users/comanche_ak/Developer/llm/benchmarks/artifacts/2027-01-01-ezh-plan-shared-mcp-r2/24-shared-mcp.md` and `AGENTS.md` in this worktree.
+
+First write a concise checklist (5-15 lines: files to edit, exact change, tests) to `.plan.md` in the worktree root (do not commit `.plan.md`) and update it as you go.
+
+This branch already includes **S1.1a and S1.1b** (`internal/config/mcp.go`, `internal/config/mcp_test.go`, `Config.MCP`/`Project.MCP`). Implement **Subtask S1.2** (server wiring: ACP passthrough, immutable snapshot, worktree dir) inside this worktree:
+
+- New `internal/server/mcp.go` replacing `internal/server/spannercg.go` (remove `spannercg.go`), implementing `func (s *Session) agentMCPServers(dir, profile string) ([]acp.MCPServer, error)` calling `config.ResolveMCP` with `Expand: true`, `Workspace: dir`, `Profile: profile` (falling back to `s.opts.MCPProfile`), `Offline: s.opts.MCPOffline`, `Getenv: os.Getenv`. Sort servers and env entries by name; return nil/empty slice when none enabled.
+- `internal/server/session.go`: add `MCP config.MCP`, `MCPProfile string`, `MCPOffline bool` to `Options` (keep `SpannerCG`).
+- `internal/server/acp.go`: in `startACPAgent`, compute `mcpServers, err := s.agentMCPServers(dir, "")` **after** the worktree dir is known (`createWorktree`), fail fast on resolve error (do not publish/start agent), store the immutable snapshot on `acpAgent.mcpServers`, and log `mcp: <names>` (names only — never env values!) via `a.line` + names-only journal entry. Keep `clearSession` reusing only `a.mcpServers` (never re-reading config).
+- `internal/server/agents.go`: update call sites if needed.
+- `cmd/ezh/main.go`: wire `MCP: cfg.MCP`, `MCPProfile: os.Getenv("EZH_MCP_PROFILE")`, and `MCPOffline: os.Getenv("EZH_MCP_OFFLINE") == "1"` (or equivalent clean check) in `serveCmd` where `server.Options` is constructed.
+- Rename/extend `internal/server/spannercg_test.go` → `internal/server/mcp_test.go`: keep all existing SpannerCG cases green (via `TestACPServerHelperProcess` + `EZH_TEST_ACP_MCP_FILE`, `GO_WANT_SERVER_ACP=1`), and add tests for: multi-server name ordering, profile filtering, offline exclusion, two agents in two worktrees asserting per-agent `cwd` and `{workspace}` expansion, and resolve error failing agent start.
+
+**Out of scope for this PR:** per-agent `--mcp-profile` flag plumbing (`S1.3`), `ezh mcp config` / `doctor` changes (`S1.4`), and docs updates (`S1.5`).
+
+Verify with:
+- `go test -count=1 -race ./internal/server -run 'TestACPAgent.*MCPServers|TestACPClearPromptClearsTranscript'`
+- `go test ./internal/server ./cmd/ezh`
+- `go vet ./internal/server ./cmd/ezh`
+- `CGO_ENABLED=0 go test -tags notreesitter ./internal/server`
+- `gofmt -l internal/server cmd/ezh`
+
+Remove `.plan.md` and commit your changes on this worktree branch when done (never commit or push to `main` or `master`).
+
+thinking: I'll start by reading the task file and the AGENTS.md file.
+tool: read /Users/comanche_ak/Developer/llm/benchmarks/artifacts/2027-01-01-ezh-plan-sha... [running]
+tool: read /Users/comanche_ak/.ezh/state/worktrees/bench-ezh-task24-s1-2/exp-ezh-task24-... [running]
+tool: read completed (2ms)
+tool: read completed (3ms)
+thinking: Let's take a look at the relevant files in the worktree: `internal/server/spannercg.go`, `internal/server/spannercg_test.go`, `internal/server/session.go`, `internal/server/acp.go`, `internal/server/agents.go`, `cmd/ezh/main.go`, `internal/config/mcp.go` (already includes S1.1a/S1.1b).
+agent: Now let me inspect the relevant files in the worktree.
+tool: bash cd /Users/comanche_ak/.ezh/state/worktrees/bench-ezh-task24-s1-2/exp-ezh-task... [running]
+tool: read /Users/comanche_ak/.ezh/state/worktrees/bench-ezh-task24-s1-2/exp-ezh-task24-... [running]
+tool: read completed (2ms)
+tool: bash completed (32ms)
+thinking: Alright, let me read the relevant sections of session.go, acp.go, agents.go, spannercg_test.go, and main.go.
+tool: read /Users/comanche_ak/.ezh/state/worktrees/bench-ezh-task24-s1-2/exp-ezh-task24-... [running]
+tool: bash cd /Users/comanche_ak/.ezh/state/worktrees/bench-ezh-task24-s1-2/exp-ezh-task... [running]
+tool: read completed (2ms)
+tool: bash completed (21ms)
+thinking: I'll take a closer look at `startACPAgent` in `acp.go`, `Options` in `session.go`, `agents.go`, and `internal/config/mcp.go` (the ResolveMCP API from S1.1b).
+tool: read /Users/comanche_ak/.ezh/state/worktrees/bench-ezh-task24-s1-2/exp-ezh-task24-... [running]
+tool: read /Users/comanche_ak/.ezh/state/worktrees/bench-ezh-task24-s1-2/exp-ezh-task24-... [running]
+tool: read completed (1ms)
+tool: read completed (1ms)
+thinking: Next, I'll look at Options in session.go, around serveCmd in main.go, and the call sites in agents.go. Also, I'll look at acpAgent and clearSession in acp.go, and check the test helpers `newTestSessionWith` and `TestACPServerHelperProcess`.
+tool: bash cd /Users/comanche_ak/.ezh/state/worktrees/bench-ezh-task24-s1-2/exp-ezh-task... [running]
+tool: bash cd /Users/comanche_ak/.ezh/state/worktrees/bench-ezh-task24-s1-2/exp-ezh-task... [running]
+tool: bash completed (8ms)
+tool: bash completed (14ms)
+thinking: Check the `acpAgent` struct in acp.go (especially around lines 40-80), and `clearSession` around line 882. Also check `newTestSessionWith` and `TestACPServerHelperProcess` in acp_test.go. Furthermore, look for where the journal entry `acp.session` is being logged — I need to check how journal entries with names-only details look. Let me take a look at the relevant parts.
+tool: read /Users/comanche_ak/.ezh/state/worktrees/bench-ezh-task24-s1-2/exp-ezh-task24-... [running]
+tool: bash cd /Users/comanche_ak/.ezh/state/worktrees/bench-ezh-task24-s1-2/exp-ezh-task... [running]
+tool: read completed (1ms)
+tool: bash completed (6ms)
+thinking: Let's look at `TestACPServerHelperProcess` in acp_test.go and `newTestSessionWith` in session_test.go to understand the test infrastructure, and also check clearSession around line 882 of acp.go. Also, let's check the context around line 486 of agents.go and line 53.
+tool: read /Users/comanche_ak/.ezh/state/worktrees/bench-ezh-task24-s1-2/exp-ezh-task24-... [running]
+tool: bash cd /Users/comanche_ak/.ezh/state/worktrees/bench-ezh-task24-s1-2/exp-ezh-task... [running]
+tool: read completed (1ms)
+tool: bash completed (20ms)
+thinking: Let me check `newTestSessionWith` in session_test.go and `clearSession` in acp.go. Also, to understand how sessions get created, I'll check the `TestACPClearPromptClearsTranscript` test too.
+tool: read /Users/comanche_ak/.ezh/state/worktrees/bench-ezh-task24-s1-2/exp-ezh-task24-... [running]
+tool: bash cd /Users/comanche_ak/.ezh/state/worktrees/bench-ezh-task24-s1-2/exp-ezh-task... [running]
+tool: read completed (1ms)
+tool: bash completed (8ms)
+thinking: Now I've got the big picture. Let me check the journal mechanism and how `s.journal` works, and also take a look at the `agent.Entry` type. Also, let me check where the journal file is, so we can verify names-only entries in tests (the task says to log `mcp: <names>` via `a.line` + a names-only journal entry).
+
+Let me also check `a.line`:
+tool: bash cd /Users/comanche_ak/.ezh/state/worktrees/bench-ezh-task24-s1-2/exp-ezh-task... [running]
+tool: bash cd /Users/comanche_ak/.ezh/state/worktrees/bench-ezh-task24-s1-2/exp-ezh-task... [running]
+tool: bash completed (14ms)
+tool: bash completed (22ms)
+thinking: Okay, I've got the whole picture now. Let me check the remaining pieces:
+
+1. The `acp.MCPServer` type inside `internal/acp`
+2. The journal file path for testing (to verify names-only entries, probably `Paths.State/agents/<id>.jsonl`... let me check `agent.Journal`)
+
+Also, let me check `s.project` and how the project gets loaded. And also check the `New` session constructor regarding project loading.
+
+Furthermore, let me also check how `startACPAgent` is called in `acp_quota_test.go:152` (with an actual agy binary?) — it's gated by an env var.
+
+Let me check the journal implementation:
+tool: bash cd /Users/comanche_ak/.ezh/state/worktrees/bench-ezh-task24-s1-2/exp-ezh-task... [running]
+tool: bash cd /Users/comanche_ak/.ezh/state/worktrees/bench-ezh-task24-s1-2/exp-ezh-task... [running]
+tool: bash completed (9ms)
+tool: bash completed (12ms)
+thinking: Interesting — the `docs/tasks/README.md` inside this worktree... wait, task file `docs/tasks/24-shared-mcp.md` — let me check whether that exists. Actually, the task says docs updates are S1.5 and out of scope. But AGENTS.md says "if starting, blocking, or completing a task, update both the task file and docs/tasks/README.md". Hmm, but the user explicitly said docs updates are out of scope (S1.5). The subtask spec says out of scope: docs. I'll follow the explicit task instructions — no doc updates. Actually, wait, let me check whether docs/tasks/24-shared-mcp.md exists in this worktree.
+
+Let me check what `config.LoadProject` does, and whether the `Session.project` field contains MCP. `Project` has `MCP MCP` from S1.1a. Let me quickly verify that, and also check the `SpannerCG` field on Project.
+
+Okay, let me plan the implementation:
+
+### 1. `internal/server/mcp.go` (new, replacing `spannercg.go`)
+
+```go
+package server
+
+import (
+	"os"
+	"sort"
+
+	"github.com/DmitriiTrifonov/ezh/internal/acp"
+	"github.com/DmitriiTrifonov/ezh/internal/config"
+)
+
+// agentMCPServers resolves the shared MCP server set for an ACP agent whose
+// workspace is dir. It fails fast on resolve errors (unknown profile, missing
+// env var, unknown token, ...); the returned slice is an immutable snapshot
+// published before the agent starts.
+func (s *Session) agentMCPServers(dir, profile string) ([]acp.MCPServer, error) {
+	if profile == "" {
+		profile = s.opts.MCPProfile
+	}
+	servers, err := config.ResolveMCP(s.opts.MCP, s.project.MCP, s.opts.SpannerCG, config.ResolveSel{
+		Profile:   profile,
+		Workspace: dir,
+		Offline:   s.opts.MCPOffline,
+		Expand:    true,
+		Getenv:    os.Getenv,
+	})
+	if err != nil {
+		return nil, err
+	}
+	if len(servers) == 0 {
+		return nil, nil
+	}
+	out := make([]acp.MCPServer, 0, len(servers))
+	for _, srv := range servers {
+		args := append([]string(nil), srv.Command[1:]...)
+		env := make([]acp.MCPEnvVar, 0, len(srv.Env))
+		for name, value := range srv.Env {
+			env = append(env, acp.MCPEnvVar{Name: name, Value: value})
+		}
+		sort.Slice(env, func(i, j int) bool { return env[i].Name < env[j].Name })
+		out = append(out, acp.MCPServer{
+			Name:    srv.Name,
+			Command: srv.Command[0],
+			Args:    args,
+			Env:     env,
+		})
+	}
+	// ResolveMCP already returns servers sorted by name; sort again defensively.
+	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
+	return out, nil
+}
+```
+
+Note: the task says "call `config.ResolveMCP` with `Expand: true`, `Workspace: dir`, `Profile: profile` (fall back to `s.opts.MCPProfile`), `Offline: s.opts.MCPOffline`, `Getenv: os.Getenv`. Sort servers and env entries by name, and if none are enabled, return nil/empty slice."
+
+Wait — should `args` be `[]string{}` or nil when empty? The existing SpannerCG code did `args := append([]string{}, cmd[1:]...)`, which yields `[]string{}` (non-nil empty slice). The test "single command no env" expects `Args: []string{}`. Let me preserve that: `args := append([]string{}, srv.Command[1:]...)`. And env: the old code did `env := make([]acp.MCPEnvVar, 0, len(envMap))`, which yields an empty non-nil slice. Good — the "single command no env" test expects `Env: []acp.MCPEnvVar{}`.
+
+Hmm, wait, actually with `append([]string{}, ...)`, if `cmd[1:]` is empty, `append([]string{}, ...)` returns `[]string{}` non-nil. Good.
+
+But there's one subtle point: when `srv.Command` is empty — can that happen after ResolveMCP? ResolveMCP guarantees command is non-empty for enabled servers (error otherwise; the default for spannercg). So `srv.Command[0]` is safe. Actually wait — the "enabled server has no command" check is only reached after the enabled filter. Yes, at that point enabled==true, and if command is empty, it either uses the default or errors. So command is always non-empty at return time.
+
+Also the legacy SpannerCG path: `ResolveSpannerCG` used to return `sp.MCPCommand()`, with a default of `["spannercg","serve","--mcp"]`. ResolveMCP handles this: "legacy 'spannercg' name preserves the historical default". Good.
+
+One question: does the legacy behavior differ in any way that would break existing tests? The existing tests check:
+- "disabled by default" → nil. In ResolveMCP: legacyPresent is false (all fields zero), no servers → empty out → nil. ✓
+- "explicitly disabled" → Enabled=&false. legacyPresent=true (Enabled != nil). Server "spannercg" gets merged, but enabled=false → skipped. ✓
+- "global enabled" with env Z_VAR/A_VAR + tools → expected env has A_VAR, SPANNERCG_MCP_TOOLS, Z_VAR sorted. ResolveMCP's legacy layer: env = legacy.Env + SPANNERCG_MCP_TOOLS=tools. ✓ command default ["spannercg","serve","--mcp"]. ✓
+- "project ezh toml override" → merge. ✓
+
+### 2. `internal/server/session.go` Options
+
+Add after `SpannerCG config.SpannerCG`:
+
+```go
+	// MCP is the shared [mcp] section: one server set passed to ACP agents.
+	MCP        config.MCP
+	MCPProfile string // session-level profile selection (EZH_MCP_PROFILE)
+	MCPOffline bool   // exclude servers without allow_offline (EZH_MCP_OFFLINE=1)
+```
+
+### 3. `internal/server/acp.go` startACPAgent
+
+Currently:
+```go
+	dir := s.dir
+	if worktree != "" {
+		var err error
+		dir, err = s.createWorktree(worktree)
+		if err != nil {
+			return agent.Info{}, err
+		}
+	}
+	id := s.nextACPID(command[0])
+	...
+	mcpServers := s.agentMCPServers()
+	a := &acpAgent{...}
+```
+
+Change to compute after dir is known:
+```go
+	dir := s.dir
+	if worktree != "" {
+		var err error
+		dir, err = s.createWorktree(worktree)
+		if err != nil {
+			return agent.Info{}, err
+		}
+	}
+	mcpServers, err := s.agentMCPServers(dir, "")
+	if err != nil {
+		return agent.Info{}, err
+	}
+	id := s.nextACPID(command[0])
+```
+
+Wait — where is the worktree directory computed? It's computed before `id := s.nextACPID(command[0])`. The task says "compute after the worktree directory becomes known (`createWorktree`)". So right after the worktree block. Good. Fail fast: return error before log file creation? Hmm, order matters: currently log file is opened before agentMCPServers. If resolve fails after log file is opened, we leak the file handle. Better to resolve before opening the log file. The task says "fail fast on resolve error (don't publish/start the agent)". Let me place the resolve call right after the worktree block, before `id := s.nextACPID(...)` and log file creation. This avoids the log file leak.
+
+Then, logging `mcp: <names>` via `a.line` + names-only journal entry.
+
+Where do we log? After creating `a` and connecting successfully, or right after creating the agent? The `a.line` method appends to transcript lines. Looking at existing flow: lines like "connected to ..." are appended inside `a.mu.Lock()` after session creation. I can add the mcp names line there too. But the task says "log `mcp: <names>` (names only — never env values!) via `a.line` + names-only journal entry".
+
+Hmm — `a.line` also calls `s.run(...)` and `invalidateClients()`, which posts to core. That should be fine even after the agent is created. But wait: at the point when the `mcpServers` snapshot is computed, the agent hasn't been published yet. `a.line` doesn't require publication — it appends to `a.lines` and posts ChatLine to core. But `showChat` happens later. Actually, it's safer to log after successful connection, together with the other lines. But the journal entry `s.journal.Append(agent.Entry{...})` — where?
+
+Let me think about what's most consistent: the spec says "store the immutable snapshot on `acpAgent.mcpServers`, and log `mcp: <names>` (names only — never env values!) via `a.line` + names-only journal entry".
+
+Add inside startACPAgent after successful session creation (inside the same `a.mu.Lock()` block where the "connected to" line is added, use direct append rather than `a.line` to avoid duplicate run calls... hmm, but the task explicitly says "via `a.line`").
+
+Actually, wait. Let me reconsider: `a.line` locks mu, appends, unlocks, then `s.run(c.ChatLine)` + `invalidateClients`. If I call `a.line` after the `a.mu.Lock()` block that appends "connected to...", the lines will appear in order: connected, agent, mcp names... Actually, the existing block appends several lines under one lock. If I call a.line after the block, the mcp line comes after the permissions/debug lines. Hmm.
+
+Alternative: call a.line right after agent construction, before acp.Start. But if startup fails, the line remains in the transcript of a removed agent — harmless.
+
+Hmm, but there's a subtlety: `a.line` calls `a.s.run(...)`, which posts a message to the core loop. `startACPAgent` — is it called on the core loop? Let me check. In agents.go, `acpRun` is called from... let me check. The `MethodAgentACP` handler calls `s.startACPAgent` — RPC handlers... let me check whether handlers run on the core loop. The comment says "the NewSessionDetailed call for ACP in internal/server/acp.go runs off the core loop". And `acpRun` calls `s.startACPAgent`, then `s.run(func(c *core.Core) {...})`.
+
+Let me check where the `acpRun` / `MethodAgentACP` handlers are invoked — are they on the core goroutine? If on the core goroutine, `s.run` is... let me look at the `run` method:
+
+Actually, let me check `Session.run`:
+tool: bash cd /Users/comanche_ak/.ezh/state/worktrees/bench-ezh-task24-s1-2/exp-ezh-task... [running]
+tool: bash cd /Users/comanche_ak/.ezh/state/worktrees/bench-ezh-task24-s1-2/exp-ezh-task... [running]
+tool: bash completed (11ms)
+tool: bash completed (34ms)
+thinking: Check line 427 of agents.go — where acpRun gets called (from draining agentReqs, probably off the core loop). And line 53 — the RPC handler. Let me check whether these run off the core goroutine. Check around lines 400–430 of agents.go, and check `s.run` in session.go:
+tool: bash cd /Users/comanche_ak/.ezh/state/worktrees/bench-ezh-task24-s1-2/exp-ezh-task... [running]
+tool: bash completed (7ms)
+thinking: Alright. `startACPAgent` runs off the core loop (both the agent request handler and the RPC handler — let me double-check the RPC handler at line 53 of agents.go; the rpc handler is… the `MethodAgentACP` handler calls `s.startACPAgent` directly. Is the RPC middleware handler off-core? Probably yes, since it says "external processes and I/O don't run on the core goroutine… agent/MCP/ACP I/O". OK.
+
+Now, `s.journal.Append` — the journal is async (drained off the core loop). No problem.
+
+Next, design decisions for the `mcp: <names>` logging in acp.go:
+
+Current sequence in startACPAgent:
+1. Resolve command, permission
+2. Create worktree directory
+3. nextACPID, open log file
+4. `mcpServers := s.agentMCPServers()`
+5. Build acpAgent
+6. acp.Start, Initialize, NewSessionDetailed
+7. Add lines, journal, showChat
+
+New sequence:
+1. Resolve command, permission
+2. Create worktree directory
+3. **`mcpServers, err := s.agentMCPServers(dir, "")` — fail fast** (before opening log file to avoid handle leak)
+4. nextACPID, open log file
+5. Build acpAgent with mcpServers snapshot
+6. acp.Start, Initialize, NewSessionDetailed
+7. Lines + journal
+
+About logging `mcp: <names>`: compute the names list from mcpServers. If empty, skip logging? The task says "log `mcp: <names>` (names only — never env values!) via `a.line` + names-only journal entry". Only log when there's at least one server (logging "mcp: " with an empty name would be noise). Actually, hmm — should we log when there are no servers? Existing SpannerCG behavior didn't log anything. To keep tests and behavior clean, only log when `len(mcpServers) > 0`.
+
+Where exactly? Let me add after successful connection, inside the `a.mu.Lock()` block where the other lines are appended — but the task says "via `a.line`". Using `a.line` after the block would produce ordering: connected…, agent:…, [model banner], worktree:…, permissions:…, debug log:…, then "mcp: a, b". Hmm, or call `a.line("mcp: "+names)` right before/after the block.
+
+Actually, let me think about where it's most useful for the user: right after "connected to ...", probably before the worktree line. But `a.line` posts ChatLine asynchronously via `s.run` — ordering with direct appends under the lock could race in terms of display order, but since both go through the same core loop message order… `a.line` does `a.s.run(...)` which waits for core to execute; the direct append happens under lock before `s.showChat(a)`. Hmm, actually showChat is after the block. The ChatLine calls from a.line get posted to core; the chat display… let me check showChat and ChatLine semantics. Actually, more simply: to guarantee ordering, add the line inside the existing `a.mu.Lock()` block (direct append, same as "connected to"), and separately call journal.Append. But the task explicitly says "via `a.line`".
+
+Hmm wait — let me re-read: "log `mcp: <names>` (names only — never env values!) via `a.line` + names-only journal entry". OK, the intent is: transcript line via a.line (or equivalent) and a journal entry. Use `a.line(...)` for the transcript line — calling it right after the block of direct appends, before `s.journal.Append`. But actually, to maintain ordering consistency, we could call a.line for the mcp line before showChat. Let me look at the exact code region again:
+
+```go
+	a.mu.Lock()
+	a.setSessionMetaLocked(sess)
+	a.lines = append(a.lines, "connected to "+strings.Join(display, " "))
+	if hello.AgentInfo.Name != "" {
+		a.lines = append(a.lines, "agent: "+strings.TrimSpace(hello.AgentInfo.Name+" "+hello.AgentInfo.Version))
+	}
+	if banner := formatModelEffortBanner(a.currentModelEffortLocked()); banner != "" {
+		a.lines = append(a.lines, banner)
+	}
+	if worktree != "" {
+		a.lines = append(a.lines, "worktree: "+dir+" (branch "+worktree+")")
+	}
+	if a.permissions != config.ACPAsk {
+		a.lines = append(a.lines, "permissions: "+a.permissions)
+	}
+	if s.opts.Agents.ACP.Debug {
+		a.lines = append(a.lines, "debug log: "+logPath)
+	}
+	a.mu.Unlock()
+	s.journal.Append(agent.Entry{Agent: id, Method: "acp.session", Detail: strings.Join(display, " "), Result: "ok"})
+	s.showChat(a)
+	s.syncAgentStatus()
+	return a.info(), nil
+```
+
+Add after `a.mu.Unlock()`:
+
+```go
+	if len(mcpServers) > 0 {
+		a.line("mcp: " + strings.Join(mcpNames(mcpServers), ", "))
+	}
+	s.journal.Append(agent.Entry{Agent: id, Method: "mcp.servers", Detail: strings.Join(names, ", "), Result: "ok"})
+```
+
+Hmm, wait — but if we call a.line after the direct appends, the ChatLine message arrives at core after "connected" etc. (which were added directly to a.lines without ChatLine — how do they get to the client? showChat renders the transcript. ChatLine probably adds to chat display state…). Let me check c.ChatLine.
+
+Actually, let me check what showChat does and whether ChatLine is only relevant for live updates. Let me grep core.ChatLine.
+tool: bash cd /Users/comanche_ak/.ezh/state/worktrees/bench-ezh-task24-s1-2/exp-ezh-task... [running]
+tool: bash failed (57ms)
+  internal/core/chat.go:180:func (c *Core) ChatLine(id, text string) {
+thinking: Let's check showChat in acp.go:418:
+tool: bash cd /Users/comanche_ak/.ezh/state/worktrees/bench-ezh-task24-s1-2/exp-ezh-task... [running]
+tool: bash completed (6ms)
+thinking: OK. `showChat` renders `a.lines` as the source of truth. So the cleanest thing is to add the mcp line to `a.lines` within the block (via direct append), then call `a.line` — no wait, that would duplicate.
+
+The simplest and correct approach that respects "via `a.line`": call `a.line(...)` after the block. `a.line` appends to `a.lines` and pushes ChatLine to core. But `showChat` is called after that and re-renders the entire `a.lines` — so ordering within the final render is determined by `a.lines` order, and `a.line` appends to the same slice. ChatLine before ShowChat may get overwritten by ShowChat's full snapshot, but that's fine.
+
+However, if I call a.line before the direct-append block, ordering is: mcp line first, then "connected to..." — that's also weird.
+
+Better: call `a.line` immediately after `a.mu.Unlock()`, before showChat. Then a.lines = [..., "mcp: a, b"] and showChat renders everything. The ChatLine message from a.line might add the line to the active chat view before ShowChat replaces it — no duplication issue since ShowChat replaces.
+
+Hmm, actually wait: ChatLine appends to c.chat.lines when the chat is active with that id. showChat calls c.ShowChat which sets lines wholesale. So final state = a.lines. Good, no duplication.
+
+But there's a subtle point: at the time a.line is called, the chat window for this agent hasn't been shown yet (showChat comes later). c.chat.id is probably a different agent or none, so ChatLine goes into chatSnapshots or gets discarded. Then ShowChat renders a.lines including the mcp line. Fine.
+
+Actually, on reflection — simpler and more robust is: put the mcp line append inside the lock block, right after "connected to"/agent/banner... but the task says "via a.line". The phrase "via `a.line`" is probably just describing how transcript lines get logged. Using a.line directly satisfies that most literally. Let me call a.line after the block.
+
+Hmm, one more consideration — race tests: two agents, two worktrees, `-race`. a.line touches a.lines under a.mu and posts to core. Fine.
+
+Next, journal entry: names-only. E.g.:
+
+```go
+s.journal.Append(agent.Entry{Agent: id, Method: "mcp.servers", Detail: strings.Join(names, ", "), Result: "ok"})
+```
+
+Should journaling only happen when servers exist? For consistency with a.line logging, yes — only when len(mcpServers) > 0. Hmm, but should the journal entry record that mcp resolution happened with zero servers? The task says "log `mcp: <names>` (names only — never env values!) via `a.line` + names-only journal entry". Let me only log when there are servers; logging an empty "mcp: " line is noise. Actually... hmm, let me think about what's more defensible. If zero servers are enabled, "mcp: " with an empty name is noise. Skip when empty.
+
+Wait, actually, should I reconsider: maybe always log the journal entry with detail "" when empty? The journal Entry has `Detail,omitempty`. An "mcp.servers" entry with empty detail and Result "ok"... I think skipping both when empty is cleanest and matches "if nothing is enabled, return nil/empty slice" (no noise).
+
+Hmm, but wait — maybe tests will check the journal entry. Since I'm writing the tests myself, I'll assert names-only journal entries when servers exist.
+
+Next, helper for names: build from mcpServers slice:
+
+```go
+names := make([]string, 0, len(mcpServers))
+for _, srv := range mcpServers {
+    names = append(names, srv.Name)
+}
+```
+
+Where to put it? Inline in acp.go, or a small helper in mcp.go. Let me put a helper `mcpServerNames(servers []acp.MCPServer) []string` in mcp.go... actually simpler to inline it in acp.go. Hmm, tests might want it too. Let me make it a small unexported helper in mcp.go.
+
+Next, `agentMCPServers(dir, profile string)` signature: "calls config.ResolveMCP with Expand: true, Workspace: dir, Profile: profile (falling back to s.opts.MCPProfile), Offline: s.opts.MCPOffline, Getenv: os.Getenv".
+
+```go
+func (s *Session) agentMCPServers(dir, profile string) ([]acp.MCPServer, error) {
+	if profile == "" {
+		profile = s.opts.MCPProfile
+	}
+	resolved, err := config.ResolveMCP(s.opts.MCP, s.project.MCP, s.opts.SpannerCG, config.ResolveSel{
+		Profile:   profile,
+		Workspace: dir,
+		Offline:   s.opts.MCPOffline,
+		Expand:    true,
+		Getenv:    os.Getenv,
+	})
+	if err != nil {
+		return nil, err
+	}
+	if len(resolved) == 0 {
+		return nil, nil
+	}
+	out := make([]acp.MCPServer, 0, len(resolved))
+	for _, srv := range resolved {
+		env := make([]acp.MCPEnvVar, 0, len(srv.Env))
+		for name, value := range srv.Env {
+			env = append(env, acp.MCPEnvVar{Name: name, Value: value})
+		}
+		sort.Slice(env, func(i, j int) bool { return env[i].Name < env[j].Name })
+		out = append(out, acp.MCPServer{
+			Name:    srv.Name,
+			Command: srv.Command[0],
+			Args:    append([]string{}, srv.Command[1:]...),
+			Env:     env,
+		})
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
+	return out, nil
+}
+```
+
+ResolveMCP already sorts by name, but the task says "sort servers and env entries by name" — an extra defensive sort is fine and cheap.
+
+Wait — one issue: the old SpannerCG tests expect `Args: []string{}` when there are no args, and `Env: []acp.MCPEnvVar{}` when there's no env. `append([]string{}, ...)` returns a non-nil empty slice. `make([]acp.MCPEnvVar, 0, 0)` is non-nil. Good.
+
+Note: the legacy SpannerCG path inside ResolveMCP — when legacy is present and enabled and no command is set anywhere: command = default ["spannercg","serve","--mcp"]. And "explicitly disabled": legacy.Enabled = &disabled → legacyPresent is true, but the enabled filter skips it. But wait — subtle point: what if legacy is present and enabled=false, but `[mcp.servers.spannercg]` doesn't exist? The name "spannercg" is in `names` (legacyPresent), gets merged, enabled=false → skip. Output empty → nil. ✓ matches "disabled by default"... wait "disabled by default" has global = config.SpannerCG{} → legacyPresent is false → names empty → nil. ✓
+
+Next, legacy env synthesis check: legacy Env + Tools → SPANNERCG_MCP_TOOLS. In "global enabled" test: Env {Z_VAR: last, A_VAR: first}, Tools "explore,node" → env {Z_VAR, A_VAR, SPANNERCG_MCP_TOOLS=explore,node}. Expected after sort: A_VAR, SPANNERCG_MCP_TOOLS, Z_VAR. ✓
+
+"project ezh toml override": projectTOML `[spannercg] enabled=true command=["project-sp","--mcp"] tools="callers" env={SHARED=project, EXTRA=yes}`. Global: Enabled, Command ["global-sp","serve"], Env {KEEP=global, SHARED=global}, Tools "explore".
+
+Legacy base: enabled=true, command=["global-sp","serve"], env={KEEP:global, SHARED:global, SPANNERCG_MCP_TOOLS:explore}.
+Project layer: enabled=true, command=["project-sp","--mcp"], env merged: SHARED=project, EXTRA=yes (SPANNERCG_MCP_TOOLS stays as "explore" from legacy? no wait —).
+
+Hmm! In ResolveMCP, the project env is merged on top of the merged env. The legacy layer sets SPANNERCG_MCP_TOOLS=explore (from legacy.Tools="explore"). The project layer's env has SHARED and EXTRA, but not SPANNERCG_MCP_TOOLS. So the merged env stays as SPANNERCG_MCP_TOOLS="explore"?? But the old ResolveSpannerCG behavior: project wins... let me check the old ResolveSpannerCG semantics. The test expects SPANNERCG_MCP_TOOLS="callers" (project's tools win).
+
+Wait, but how did S1.1a/S1.1b handle this? The comment in ResolveMCP says: "legacy [spannercg] base layer, reproducing ResolveSpannerCG semantics: tools become SPANNERCG_MCP_TOOLS unless env already has that key". Hmm, but in my trace above, the project's tools="callers" would... let me re-read the project layer merge in ResolveMCP:
+
+```go
+		if p, ok := project.Servers[name]; ok {
+			...
+			if len(p.Env) > 0 {
+				if env == nil {
+					env = make(map[string]string, len(p.Env))
+				}
+				for k, v := range p.Env {
+					env[k] = v
+				}
+			}
+```
+
+The project layer only handles `[mcp.servers.spannercg]`, not the legacy project `[spannercg]` section! Wait — but `s.project.MCP` is the `[mcp]` section of .ezh.toml, and `s.project.SpannerCG` is the `[spannercg]` section...
+
+Hold on. `ResolveMCP(global, project MCP, legacy SpannerCG, sel)` — the `legacy` parameter is a single SpannerCG. Which one? In my mcp.go I was planning to pass `s.opts.SpannerCG` (global). But the project's `[spannercg]` section (from .ezh.toml) also exists as `s.project.SpannerCG`. How do we merge global legacy + project legacy?
+
+Let me look at how ResolveSpannerCG merges global and project:
+agent: Let me check `ResolveSpannerCG` and how the project's legacy `[spannercg]` interacts with `ResolveMCP`:
+tool: bash cd /Users/comanche_ak/.ezh/state/worktrees/bench-ezh-task24-s1-2/exp-ezh-task... [running]
+tool: bash completed (11ms)
+thinking: In this version, ResolveSpannerCG is in config.go. Let me read it, and also check the tests in mcp_test.go to see how the tests in S1.1b handle legacy merging (whether ResolveMCP takes a merged legacy, or takes global+project separately).
+tool: bash cd /Users/comanche_ak/.ezh/state/worktrees/bench-ezh-task24-s1-2/exp-ezh-task... [running]
+tool: bash cd /Users/comanche_ak/.ezh/state/worktrees/bench-ezh-task24-s1-2/exp-ezh-task... [running]
+tool: bash completed (7ms)
+tool: bash completed (9ms)
+thinking: Important realization: `ResolveMCP(global, project MCP, legacy SpannerCG, sel)` takes a single `legacy SpannerCG`. The legacy `[spannercg]` sections exist in both config.toml (global) and .ezh.toml (project). To preserve the existing semantics ("the repository's `.ezh.toml` continues to work as-is" — the project's `[spannercg]` overrides the global one), the server wiring should first call `config.ResolveSpannerCG(s.opts.SpannerCG, s.project.SpannerCG)` to merge the two legacy layers, and then pass the merged result as `legacy` to `ResolveMCP`.
+
+This exactly reproduces the old behavior: the old `agentMCPServers` was doing `config.ResolveSpannerCG(s.opts.SpannerCG, s.project.SpannerCG)`.
+
+And the "project's ezh.toml override" test case: global's SpannerCG + projectTOML's `[spannercg]` section. If we pre-merge with ResolveSpannerCG: enabled=true (project), command=["project-sp","--mcp"] (project), env merged {KEEP: global, SHARED: project}, tools="callers" (project's tools takes precedence). Then legacy = that merged SpannerCG. ResolveMCP synthesizes: command=["project-sp","--mcp"], env={KEEP:global, SHARED:project, SPANNERCG_MCP_TOOLS: callers}. ✓ Matches the expected test values.
+
+Now, about the task spec: "call `config.ResolveMCP` with `Expand: true`, `Workspace: dir`, `Profile: profile` (falling back to `s.opts.MCPProfile`), `Offline: s.opts.MCPOffline`, `Getenv: os.Getenv`." It doesn't say anything about the legacy argument. Passing `config.ResolveSpannerCG(s.opts.SpannerCG, s.project.SpannerCG)` is the natural choice to preserve SpannerCG behavior.
+
+Hmm, wait, but there's a subtle point: `SpannerCGServerName` handling — what if the project has `[mcp.servers.spannercg]` AND the project also has legacy `[spannercg]`? The merged legacy becomes the base, and `[mcp.servers.spannercg]` is layered on top per-field. This matches the spec's "the effective server per name = legacy [spannercg] (only for the name "spannercg") → global → project, with [mcp.servers.spannercg] merged on top of the legacy base."
+
+Hmm, but there's a subtle issue with the legacy merge in ResolveMCP: `legacyPresent := legacy.Enabled != nil || len(legacy.Command) > 0 || len(legacy.Env) > 0 || legacy.Tools != ""`. ResolveSpannerCG with both empty returns a zero-value SpannerCG → legacyPresent is false. Good.
+
+Another subtle point: ResolveSpannerCG with only project fields set — e.g., project's `[spannercg] enabled = true` only. The merged result: Enabled=true, no command. ResolveMCP: legacy command is empty → default ["spannercg","serve","--mcp"]. ✓ Same as before.
+
+Next, about `s.project` — it's loaded inside `New` via `config.LoadProject(s.dir)`. Does `LoadProject` decode `Project.MCP`? S1.1a added `Project.MCP MCP` with `toml:"mcp"`. Let me verify quickly. Also check whether `LoadProject` uses DisallowUnknownFields and validateMCP.
+
+Now — where does `s.project.MCP` come from in tests? `newTestSessionWith` sets `opt.Dir = dir`, writes `.ezh.toml` there, and then `New` loads the project from `s.dir`. In the spannercg tests, projectTOML was written to `dir` (a new temp dir) and `o.Dir = dir`. Good — the same pattern works for `[mcp]` sections too.
+
+Next, the changes to acp.go. Current code:
+
+```go
+	dir := s.dir
+	if worktree != "" {
+		var err error
+		dir, err = s.createWorktree(worktree)
+		if err != nil {
+			return agent.Info{}, err
+		}
+	}
+	id := s.nextACPID(command[0])
+	logPath := filepath.Join(s.opts.Paths.State, "agents", id+".log")
+	if err := os.MkdirAll(filepath.Dir(logPath), 0o700); err != nil {
+		return agent.Info{}, err
+	}
+	logFile, err := os.OpenFile(logPath, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
+	if err != nil {
+		return agent.Info{}, err
+	}
+	mcpServers := s.agentMCPServers()
+```
+
+New code:
+
+```go
+	dir := s.dir
+	if worktree != "" {
+		var err error
+		dir, err = s.createWorktree(worktree)
+		if err != nil {
+			return agent.Info{}, err
+		}
+	}
+	// Resolve the shared MCP server set for this agent's workspace (worktree
+	// directory when present) before anything is published; resolve errors
+	// fail fast and the snapshot is immutable afterwards.
+	mcpServers, err := s.agentMCPServers(dir, "")
+	if err != nil {
+		return agent.Info{}, err
+	}
+	id := s.nextACPID(command[0])
+	...
+```
+
+Wait, but `err` is already declared earlier: `permissions, err := config.ParseACPPermissions(permissions)`. So `mcpServers, err := ...` — since mcpServers is new, `:=` is fine (at least one new variable on the left side).
+
+Next, about logging. After the session is created successfully:
+
+```go
+	a.mu.Unlock()
+	if len(mcpServers) > 0 {
+		names := make([]string, 0, len(mcpServers))
+		for _, srv := range mcpServers {
+			names = append(names, srv.Name)
+		}
+		a.line("mcp: " + strings.Join(names, ", "))
+		s.journal.Append(agent.Entry{Agent: id, Method: "mcp.servers", Detail: strings.Join(names, ", "), Result: "ok"})
+	}
+	s.journal.Append(agent.Entry{Agent: id, Method: "acp.session", Detail: strings.Join(display, " "), Result: "ok"})
+```
+
+Hmm, wait — ordering: should the mcp line come before "connected to"? The a.line call appends to a.lines after the block, so the transcript order is: connected, agent, banner, worktree, permissions, debug, mcp. That's fine — actually it might be better right after "connected", but... it's not a big deal. Let me keep it simple: call a.line right after the mu.Unlock block.
+
+Hmm, actually wait. Let me reconsider whether to log the mcp names before starting the agent (so the user sees it even if the session fails)? The task says "save an immutable snapshot on acpAgent.mcpServers and log mcp: <names> (names only — never env values!) via a.line + names-only journal entry". It doesn't specify exact timing. Logging after successful connection is cleanest (the agent started with these servers).
+
+Actually, hmm, one consideration: if we log before `acp.Start`, and startup fails, the line gets added to a.lines but the agent is removed — invisible. If we log after success, it's always shown. Let's log after success.
+
+Journal method name: let's use "mcp.servers". Hmm, or "acp.mcp"? Existing methods: "agent.permissions", "acp.session", "acp.session.new". Let's use "mcp.servers"... or maybe "acp.mcp" fits the pattern better? Hmm. The journal is per-agent, and the detail is names. Let's go with "mcp.servers". Hmm, wait — actually let me think about what tests will check. Since I'm writing the tests, either works. Let's use "mcp.servers".
+
+Next, `clearSession` — no changes (reuses a.mcpServers). ✓ Already fine.
+
+Next, Options in session.go:
+
+```go
+	Databases map[string]config.Database // database tool window connections
+	SpannerCG config.SpannerCG
+	// MCP is the shared [mcp] server set (task 24): passed to ACP agents in
+	// session/new mcpServers.
+	MCP config.MCP
+	// MCPProfile is the session-level profile selection (EZH_MCP_PROFILE);
+	// the per-agent --mcp-profile flag (S1.3) overrides it.
+	MCPProfile string
+	// MCPOffline excludes servers without allow_offline (EZH_MCP_OFFLINE=1).
+	MCPOffline bool
+```
+
+cmd/ezh/main.go serveCmd:
+
+```go
+	s, err := server.New(server.Options{
+		...
+		SpannerCG:  cfg.SpannerCG,
+		MCP:        cfg.MCP,
+		MCPProfile: os.Getenv("EZH_MCP_PROFILE"),
+		MCPOffline: os.Getenv("EZH_MCP_OFFLINE") == "1",
+		Version:    version,
+		...
+	})
+```
+
+Check: does main.go already import os? Definitely (it uses os.Interrupt). ✓
+
+Next, agents.go — "update call sites if needed". The two call sites pass `(command, worktree, permissions)` — the signature of startACPAgent doesn't change, so no update needed. The profile argument comes in S1.3. So agents.go: no changes needed. I'll note that in the plan.
+
+Next, tests. Rename `spannercg_test.go` → `mcp_test.go`, keeping `TestACPAgentSpannerCGMCPServers` green, and adding:
+
+1. **Ordering of multiple server names** — global config with servers "zeta", "alpha", "mid" enabled → expect sorted [alpha, mid, zeta], and the wire records in the same order.
+2. **Profile filtering** — servers with tags, profile selecting a subset; untagged servers excluded when a profile is active. Test via Options.MCPProfile and via default_profile.
+3. **Offline exclusion** — Options.MCPOffline=true excludes servers without allow_offline; includes those with allow_offline=true.
+4. **Two agents in two worktrees** — assert per-agent cwd and {workspace} expansion. This requires worktree support — `startACPAgent(command, worktree, "")` calls `s.createWorktree(worktree)`. Let me check createWorktree — it needs a git repo! Let me check how existing worktree tests set up git. Let me search for worktree tests.
+5. **Resolve error fails agent startup** — e.g., enabled server with no command anywhere (new section, no legacy) → startACPAgent returns error; or unknown profile; or missing env var when Expand. Also assert the agent is not published (s.acpAgent(id) == nil / no acpSet entry).
+
+Let me check how worktree is tested elsewhere — search for createWorktree in tests:
+agent: Now let me check `createWorktree` and existing worktree tests, plus `LoadProject`:
+tool: bash cd /Users/comanche_ak/.ezh/state/worktrees/bench-ezh-task24-s1-2/exp-ezh-task... [running]
+tool: bash cd /Users/comanche_ak/.ezh/state/worktrees/bench-ezh-task24-s1-2/exp-ezh-task... [running]
+tool: bash completed (13ms)
+tool: bash completed (19ms)
+thinking: Worktree requires a git repository. Let me check how the git test sets up the repository — I'll look at git_test.go to see if there's a helper for creating a git repository, and also check whether there are any existing tests that use `--worktree` with startACPAgent. I'll search for "createWorktree" or worktree within the tests:
+tool: bash cd /Users/comanche_ak/.ezh/state/worktrees/bench-ezh-task24-s1-2/exp-ezh-task... [running]
+tool: bash completed (10ms)
+thinking: There's `newGitTestSession` in git_test.go. Let me check that along with the worktree tests in agents_test.go:
+tool: bash cd /Users/comanche_ak/.ezh/state/worktrees/bench-ezh-task24-s1-2/exp-ezh-task... [running]
+tool: bash completed (9ms)
+thinking: There's `newGitTestSession`, and there are also worktree tests in agents_test.go. In my two-worktree MCP test, I need a git repo session and ACP agents in two worktrees. I can reuse the `newGitTestSession` pattern, but I need to set Options (MCP config) before `New`. `newGitTestSession` doesn't take a mutate function. Either I write my own setup in mcp_test.go modeled on newGitTestSession with mutate support, or more simply, I can build the git repo myself.
+
+Actually, let me look around lines 50-130 of agents_test.go to see how the worktree ACP test is done (whether it uses startACPAgent directly or not):
+tool: bash cd /Users/comanche_ak/.ezh/state/worktrees/bench-ezh-task24-s1-2/exp-ezh-task... [running]
+tool: bash completed (5ms)
+thinking: All the necessary information is in place. `newGitTestSession` doesn't support mutating Options, so in the two-worktree MCP test I'll write my own git session setup helper (mimicking newGitTestSession, but with mutate support). Actually — I could also modify `newGitTestSession` to accept options mutation, but... that's in git_test.go and used by other tests. Better to add a local helper in mcp_test.go, or better yet: refactor `newGitTestSession` to take a `mutate func(*Options)`? That would change the signature at other call sites. Let me check the call sites of newGitTestSession:
+tool: bash cd /Users/comanche_ak/.ezh/state/worktrees/bench-ezh-task24-s1-2/exp-ezh-task... [running]
+tool: bash completed (18ms)
+thinking: Add a `newGitTestSessionWith(t, mutate func(*Options))` helper to git_test.go and refactor `newGitTestSession` to call it — minimal changes, no impact on existing call sites. No wait, simpler: just leave `newGitTestSession` alone and write my own helper in mcp_test.go. But duplicating the git setup code is ugly. Cleaner approach: refactor newGitTestSession in git_test.go to delegate to a new `newGitTestSessionWith(t, mutate)`. That's a small, safe change.
+
+Hmm, wait. Actually there's one thing I should check: in the two-worktree test, the session needs `s.git != nil`. `New` probably opens the git repo when Dir is a git repo. OK.
+
+Also, regarding the two-worktree test using ACP agents: `startACPAgent(command, worktree, "")` — command = helper process. Both agents write session/new records to the same record file (EZH_TEST_ACP_MCP_FILE)... The records include the `cwd` parameter. Let me check what NewSessionDetailed sends — per the task spec, `{"cwd", "mcpServers"}`. The helper records the entire params JSON. So I can assert per-record `cwd` == the agent's worktree dir, and that the env value contains `{workspace}` expanded to that dir.
+
+Note: the record file is appended to by two helper processes — each writes one line per session/new. Since both agents start sequentially (I control the start order), the lines will be in order. But to be safe, I can parse all lines and match by cwd rather than by order.
+
+Wait, actually there's a subtlety with `{workspace}` expansion: the env value in config is something like `{workspace}/data` or a command argument like `--root={workspace}`. Each agent's worktree dir differs. The helper process receives mcpServers in session/new params, so I can assert env value == worktreeDir + "/data" for that cwd.
+
+Also — git worktree creation: `s.git.WorktreeAdd(ctx, dir, name, true)`. Two worktrees = two branches. OK.
+
+One concern: `startACPAgent` uses `s.nextACPID(command[0])` — no problem with two agents.
+
+Now, regarding the "resolve error causes agent startup to fail" test:
+- Options.MCP has an enabled server with no command → ResolveMCP error "server %q is enabled but no layer defines command". startACPAgent must return an error and not publish the agent.
+- Also unknown profile: Options.MCPProfile = "nope" → error "unknown profile".
+- Missing env var: env value "$MISSING_VAR_XYZ" with Expand=true → error. t.Setenv can't unset... no wait, t.Setenv can set. To make a var missing, just use a name unlikely to exist, e.g. "EZH_TEST_MCP_MISSING_VAR". But note: os.Getenv is used — in the test binary's environment. Use a clearly nonexistent name.
+
+Also, verify that on error the agent is not published: check `s.acpAgent(info.ID)` — but info isn't returned on error. Instead check that the acpSet is empty: `s.acpMu.Lock(); n := len(s.acpSet); s.acpMu.Unlock()`. Also check that no journal/log file was created? Log file: in my reordering, resolve happens before log file creation, so no log file. Can assert the agents directory is empty... actually `s.opts.Paths.State/agents` — MkdirAll happens for logPath. If resolve fails first, no agents dir. Let me just assert acpSet is empty and error is non-nil.
+
+Wait — one more important check: in my reordering, I moved `mcpServers, err := s.agentMCPServers(dir, "")` to before `id := s.nextACPID(...)`. Hmm, but is it OK to resolve before worktree creation... no wait, it's after worktree creation (dir is known). Right: worktree block first, then resolve.
+
+Hmm, actually wait: should resolve happen before or after `nextACPID`/log file? Task: "compute mcpServers, err := s.agentMCPServers(dir, "") after the worktree dir is known (createWorktree), fail fast on resolve error (don't publish/start the agent)". Doing it right after the worktree block, before nextACPID/log file — that's the earliest fail-fast point.
+
+Next, about `clearSession` — "keep clearSession reusing only a.mcpServers (don't reload config)". Already the case. ✓ No changes.
+
+Next, `internal/server/agents.go`: "update call sites if needed" — signature unchanged → no changes needed.
+
+Next, main.go wiring. Let me look at the exact serveCmd block again (around line 402):
+
+```go
+	s, err := server.New(server.Options{
+		Paths:     p,
+		Name:      name,
+		Path:      abs,
+		Dir:       dir,
+		Editor:    cfg.Editor,
+		Agents:    cfg.Agents,
+		Languages: cfg.Languages,
+		Debuggers: cfg.Debuggers,
+		Databases: cfg.Databases,
+		SpannerCG: cfg.SpannerCG,
+		Version:   version,
+		Notify:    agent.NotifySystem,
+	})
+```
+
+Add:
+```go
+		SpannerCG:  cfg.SpannerCG,
+		MCP:        cfg.MCP,
+		MCPProfile: os.Getenv("EZH_MCP_PROFILE"),
+		MCPOffline: os.Getenv("EZH_MCP_OFFLINE") == "1",
+```
+
+gofmt will realign. Check that `os` is imported in main.go — yes (os.Interrupt is used).
+
+Wait, are there other places that construct server.Options? Let me grep `server.Options{` across the repo.
+
+Also — `cmd/ezh/main.go` has `mcpConfigCmd` that uses ResolveSpannerCG — out of scope (S1.4), leave alone.
+
+Next, test file. Plan for `mcp_test.go`:
+
+1. Keep `TestACPAgentSpannerCGMCPServers` (rename the file). It uses `newTestSessionWith` with `o.SpannerCG = tc.global` and projectTOML written to dir. Still works: agentMCPServers now calls ResolveSpannerCG(opts.SpannerCG, project.SpannerCG) → ResolveMCP.
+
+Wait — one important check: in the "project ezh toml override" case, projectTOML has `[spannercg]` with `env = { SHARED = "project", EXTRA = "yes" }`. LoadProject must parse Project.SpannerCG. That was already working before (old code used s.project.SpannerCG). ✓
+
+2. New test `TestACPAgentMCPServersOrder` (multi-server name ordering): global config with servers "zulu", "alpha", "mike" enabled, each with command. Expected wire order is alpha, mike, zulu. Assert a.mcpServers and the recorded session/new params.
+
+3. `TestACPAgentMCPServerProfileFilter`: servers with tags; profile "coding" tags ["code"]; server A tag ["code"], server B tag ["db"], server C no tag. Options.MCPProfile="coding" → only A. Also default_profile fallback via project/global MCP.DefaultProfile. Also "*" wildcard matches everything.
+
+4. `TestACPAgentMCPServerOffline`: Options.MCPOffline=true; server X without allow_offline, server Y with allow_offline=true → only Y. Also, offline exclusion is not overridden by project (that's config-level, already tested in S1.1b; here only wire-level exclusion).
+
+5. `TestACPAgentMCPServersWorktreeWorkspace`: git repo session; two ACP agents in worktrees "feature/one", "feature/two"; MCP server with env `WS={workspace}/x` and command arg `--root={workspace}`; set env var via t.Setenv for $ expansion test too, e.g. `TOKEN=$EZH_TEST_MCP_TOKEN`. Assert per record: cwd == agent's worktree dir, env WS value == dir+"/x", arg --root==dir. Also assert a.mcpServers snapshot matches. Run under -race.
+
+Hmm wait — one issue: `{workspace}` in command args: ResolveMCP expands command tokens too (step 4/5 loops over command args). Right: `for i, arg := range command`. ✓
+
+6. `TestACPAgentMCPServersResolveErrorFailsStart`: subcases:
+   - enabled server with no command → error, no agent published.
+   - unknown profile (Options.MCPProfile="nope") → error.
+   - missing env var at expansion time → error.
+   Assert: startACPAgent returns error containing substring; s.acpSet empty.
+
+Also, should I assert that the journal entry is names-only? The task says journal entry is names-only. Can assert in one test: after starting an agent with servers, read the journal file `Paths.State/agents/<id>.jsonl`... wait, journal dir — where is the journal created? `s.journal = agent.NewJournal(...)` — let me check where. Probably Paths.State/agents. Let me grep.
+
+Also `a.line` — assert transcript contains "mcp: alpha, ..." line? Can check via a.lines. Let me check the journal path:
+tool: bash cd /Users/comanche_ak/.ezh/state/worktrees/bench-ezh-task24-s1-2/exp-ezh-task... [running]
+tool: bash cd /Users/comanche_ak/.ezh/state/worktrees/bench-ezh-task24-s1-2/exp-ezh-task... [running]
+tool: bash completed (11ms)
+tool: bash completed (56ms)
+thinking: I have all the information I need. First I'll write the checklist in `.plan.md`, then implement.
+
+Checklist:
+
+1. `internal/server/mcp.go` (new): Replace `spannercg.go` with `agentMCPServers(dir, profile string) ([]acp.MCPServer, error)`. Call `config.ResolveMCP` with `Expand: true`, `Workspace: dir`, `Profile: profile||s.opts.MCPProfile`, `Offline: s.opts.MCPOffline`, `Getenv: os.Getenv`, `legacy = config.ResolveSpannerCG(s.opts.SpannerCG, s.project.SpannerCG)`. Sort servers/env by name, and if empty return nil. Delete `spannercg.go`.
+2. `internal/server/session.go`: Add `MCP config.MCP`, `MCPProfile string`, `MCPOffline bool` to Options (keep SpannerCG).
+3. `internal/server/acp.go`: In startACPAgent, after createWorktree compute `mcpServers, err := s.agentMCPServers(dir, "")`, and on error fail fast before log file/publication. Snapshot into acpAgent. After connect, log `mcp: <names>` via a.line and a names-only journal entry. clearSession unchanged.
+4. `internal/server/agents.go`: No signature changes → no updates needed (verify).
+5. `cmd/ezh/main.go` serveCmd: Wire up `MCP: cfg.MCP`, `MCPProfile: os.Getenv("EZH_MCP_PROFILE")`, `MCPOffline: os.Getenv("EZH_MCP_OFFLINE") == "1"`.
+6. Tests: `git mv internal/server/spannercg_test.go internal/server/mcp_test.go`. Keep TestACPAgentSpannerCGMCPServers. Add ordering, profile filtering, offline exclusion, two worktrees ({workspace}+cwd under -race), and resolve-error-fails tests. Add `newGitTestSessionWith` helper (refactor git_test.go).
+7. Verification: the specified go test/vet/gofmt commands.
+8. Delete .plan.md and commit on the worktree branch.
+
+Alright, let's write .plan.md and get started.
+agent: I have the full picture now. Let me write the checklist to `.plan.md`:
+tool: write /Users/comanche_ak/.ezh/state/worktrees/bench-ezh-task24-s1-2/exp-ezh-task24-... [running]
+tool: write completed (1ms)
+thinking: Okay, let's implement it. First, I'll start with `internal/server/mcp.go` (new file), then delete `spannercg.go`.
+agent: Now implementing. First, the new `internal/server/mcp.go` replacing `spannercg.go`:
+tool: write /Users/comanche_ak/.ezh/state/worktrees/bench-ezh-task24-s1-2/exp-ezh-task24-... [running]
+tool: bash cd /Users/comanche_ak/.ezh/state/worktrees/bench-ezh-task24-s1-2/exp-ezh-task... [running]
+tool: write completed (1ms)
+tool: bash completed (36ms)
+thinking: Next up are `session.go` (Options) and `acp.go` (startACPAgent):
+tool: edit /Users/comanche_ak/.ezh/state/worktrees/bench-ezh-task24-s1-2/exp-ezh-task24-... [running]
+tool: edit /Users/comanche_ak/.ezh/state/worktrees/bench-ezh-task24-s1-2/exp-ezh-task24-... [running]
+tool: edit completed (4ms)
+tool: edit completed (5ms)
+thinking: Wait — there's a problem with the first edit in acp.go. The original code was as follows:
+
+```go
+	dir := s.dir
+	if worktree != "" {
+		var err error
+		dir, err = s.createWorktree(worktree)
+		...
+	}
+	id := s.nextACPID(command[0])
+	logPath := ...
+	if err := os.MkdirAll(...); err != nil { ... }
+	logFile, err := os.OpenFile(...)
+```
+
+Note: `permissions, err := config.ParseACPPermissions(permissions)` declares `err` earlier. Then inside the worktree block there's `var err error` (shadowing). After that, `logFile, err := os.OpenFile` — wait, this is `:=` with logFile being new... but `err` already exists in the outer scope from ParseACPPermissions. `logFile, err := ...` redeclares... no wait, `:=` requires at least one new variable on the left-hand side. logFile is new, so this is fine, and err gets reused (same scope).
+
+In my edit, I added `mcpServers, err := s.agentMCPServers(dir, "")` right after the worktree block — mcpServers is new, err exists in the function scope (from ParseACPPermissions). No problem.
+
+Then, further down, `logFile, err := os.OpenFile(...)` — err still exists, logFile is new. No problem.
+
+Next, let me check the `a := &acpAgent{...}` block — it was using `mcpServers: mcpServers`. This still works.
+
+Let me check the relevant section of the resulting acp.go to make sure everything is consistent.
+agent: Let me verify the modified `startACPAgent` region:
+tool: read /Users/comanche_ak/.ezh/state/worktrees/bench-ezh-task24-s1-2/exp-ezh-task24-... [running]
+tool: read completed (1ms)
+thinking: acp.go seems to have no issues. Next up is wiring up `cmd/ezh/main.go`:
+agent: Now wire `cmd/ezh/main.go`:
+tool: edit /Users/comanche_ak/.ezh/state/worktrees/bench-ezh-task24-s1-2/exp-ezh-task24-... [running]
+tool: edit completed (1ms)
+thinking: Next, I'll build to check for compilation errors, and after that I'll write tests. First, let me build:
+tool: bash cd /Users/comanche_ak/.ezh/state/worktrees/bench-ezh-task24-s1-2/exp-ezh-task... [running]
+tool: bash completed (4.0s)
+thinking: The build passes cleanly. Next up is the test file. First, I'll add a `newGitTestSessionWith` helper to git_test.go (refactoring `newGitTestSession` so it delegates to it). Let me check the entirety of newGitTestSession so I can refactor it correctly:
+agent: Build and vet clean. Now the tests. First, refactor `newGitTestSession` in `git_test.go` to support Options mutation:
+tool: read /Users/comanche_ak/.ezh/state/worktrees/bench-ezh-task24-s1-2/exp-ezh-task24-... [running]
+tool: read completed (1ms)
+thinking: Refactor: add `newGitTestSessionWith(t *testing.T, mutate func(*Options))`, and have `newGitTestSession` call it by passing nil. Insert the mutate call before `New(opt)`.
+tool: edit /Users/comanche_ak/.ezh/state/worktrees/bench-ezh-task24-s1-2/exp-ezh-task24-... [running]
+tool: edit completed (1ms)
+thinking: Next, write a new test in `internal/server/mcp_test.go`. The existing file has `TestACPAgentSpannerCGMCPServers`. Things to add:
+
+1. `TestACPAgentMCPServersOrdered` — name ordering across multiple servers.
+2. `TestACPAgentMCPServersProfileFilter` — profile filtering.
+3. `TestACPAgentMCPServersOffline` — offline exclusion.
+4. `TestACPAgentMCPServersWorktrees` — 2 agents, 2 worktrees, cwd + {workspace} expansion, -race.
+5. `TestACPAgentMCPServersResolveErrorFailsStart` — resolve error → startup failure, no agent is published.
+
+Helper to build config.MCP with boolPtr — config has `boolPtr` in mcp_test.go (config package, unexported). In the server package we need our own. Let's define a local helper `mcpBool(b bool) *bool` in mcp_test.go... actually, let me check whether the server package already has a bool pointer helper: grep for "func boolPtr" inside internal/server.
+
+Also, a helper to read the recorded session/new records. The existing SpannerCG test parses records inline. For the new tests, write a small helper `readSessionNewRecords(t, path) []map[string]any`.
+
+Important details about the wire format of session/new records: the helper records `m.Params` — what shape is that? Let me check acp.NewSessionDetailed to see what parameters get sent: `{"cwd", "mcpServers"}`. Let me verify the field names in the client.
+agent: Now let me check the `NewSessionDetailed` wire params and any existing bool-pointer helpers in the server package:
+tool: bash cd /Users/comanche_ak/.ezh/state/worktrees/bench-ezh-task24-s1-2/exp-ezh-task... [running]
+tool: bash completed (12ms)
+thinking: The record parameters contain `cwd` and `mcpServers`. Alright, let's write the test. I'll append the new test to `internal/server/mcp_test.go`.
+
+Test plan details:
+
+**TestACPAgentMCPServersOrdered**:
+```go
+t.Setenv("GO_WANT_SERVER_ACP", "1")
+recordPath := ...
+t.Setenv("EZH_TEST_ACP_MCP_FILE", recordPath)
+opt with o.MCP = config.MCP{Servers: map[string]config.MCPServer{
+    "zulu": {Enabled: &yes, Command: []string{"zulu-cmd"}},
+    "alpha": {Enabled: &yes, Command: []string{"alpha-cmd", "--flag"}},
+    "mike": {Enabled: &yes, Command: []string{"mike-cmd"}},
+}}
+start agent; expect a.mcpServers names to be [alpha mike zulu]; record: mcpServers array in the same order, no "type" field, args/env are arrays.
+```
+
+Also, verify that the env entries are sorted: give zulu env {Z: "1", A: "2"} and expect sorted [A, Z].
+
+**TestACPAgentMCPServersProfileFilter**:
+Global MCP:
+- profiles: coding → tags ["code"], db → tags ["db"], all → ["*"]
+- servers: search (tags ["code"]), dbtool (tags ["db"]), plain (no tags)
+All enabled, with commands.
+
+Subcases:
+- Options.MCPProfile = "coding" → only search.
+- Options.MCPProfile = "all" → all three (wildcard matches everything, including untagged).
+- No profile, but MCP.DefaultProfile = "db" (global default) → only dbtool.
+- Profile is unknown → error at startup (this is covered by the resolve-error test, but we could include it here too).
+
+Wait — does the profile filter exclude untagged ones when a profile is active? Yes: `if profile != "" && !profileWildcard && !tagsIntersect(tags, profileTags) { continue }`, and tagsIntersect returns false when len(a)==0. So untagged plain is excluded under "coding". Under the wildcard "all", profileWildcard=true → included. ✓
+
+**TestACPAgentMCPServersOffline**:
+- servers: online-only (no allow_offline), offline-ok (AllowOffline: true).
+- o.MCPOffline = true → only offline-ok.
+- o.MCPOffline = false → both.
+Also assert that the wire record contains only offline-ok when offline.
+
+**TestACPAgentMCPServersWorktrees** (git required):
+- newGitTestSessionWith with mutate: o.MCP server "ws" enabled, command ["ws-server", "--root={workspace}"], env {WS: "{workspace}/data", TOKEN: "$EZH_TEST_MCP_TOKEN"}.
+- t.Setenv("EZH_TEST_MCP_TOKEN", "s3cret-token").
+- Start two agents with worktrees "feature/one" and "feature/two".
+- For each agent: a.dir == worktree directory (under Paths.State/worktrees/...), assert that a.mcpServers snapshot has Args ["--root="+a.dir], Env WS=a.dir+"/data", TOKEN="s3cret-token".
+- Read the record file: 2 lines; each line has cwd and mcpServers; map by cwd: for each record, cwd must match one of the agent directories, and env/args must be expanded to that cwd. Also assert the two cwds are different.
+- Also assert that the transcript contains a "mcp: ws" line? And that the journal entry contains only the name. Let's add journal assertions here or in the ordered test: read s.journal.Read(a.id), expect it to contain `"method":"mcp.servers"` and `"detail":"ws"` and must not contain the token value. This is a good secret-hygiene check: journal detail must not contain "s3cret-token".
+
+Wait — journal.Read returns formatted text. Let me check the rest of journal.Read's formatting... it writes out each entry. Let me look at the rest of Read to know the format. Actually simpler: read the raw JSONL file at Paths.State/agents/<sanitized id>.jsonl. SanitizeName(agent) — id is something like "fake-acp-1"? Let me check SanitizeName and nextACPID's naming. `s.nextACPID(command[0])` — command[0] is os.Args[0] (path to test binary). Hmm, the id is derived from the command name. Let me check nextACPID.
+
+Actually, the existing test at acp_test.go:966 uses `s.journal.Read(a.id)`. Let me look at that test to see the expected format:
+tool: bash cd /Users/comanche_ak/.ezh/state/worktrees/bench-ezh-task24-s1-2/exp-ezh-task... [running]
+tool: bash completed (14ms)
+thinking: `s.journal.Read(a.id)` returns formatted text like `HH:MM:SS  mcp.servers [ok]  ws`. This is sufficient for assertions: the journal contains "mcp.servers" and the name, and does not contain the secret value.
+
+Alright, let's write the new test. I'll append it to mcp_test.go. I also need a bool pointer helper — I'll check whether one already exists in the server package's tests:
+agent: Now I'll write the new tests. Let me check for an existing bool-pointer helper in the server test package first:
+tool: bash cd /Users/comanche_ak/.ezh/state/worktrees/bench-ezh-task24-s1-2/exp-ezh-task... [running]
+tool: bash failed (11ms)
+  internal/server/mcp_test.go:32:				Enabled: &disabled,
+thinking: There's no boolPtr in the server tests, and `grep func boolPtr` against config/mcp_test.go didn't find anything either (the exit 1 is due to the second grep). Let me check what mcp_test.go in config uses — it was using `boolPtr(false)` on line 220 of the earlier grep output... yeah, it definitely was using it. Let me check where boolPtr is defined in the config package:
+tool: bash cd /Users/comanche_ak/.ezh/state/worktrees/bench-ezh-task24-s1-2/exp-ezh-task... [running]
+tool: bash completed (7ms)
+thinking: `boolPtr` is exclusive to config's spannercg_test.go. In the server's mcp_test.go, I'll define a local helper `mcpOn()`/`mcpBool`. Alright, let me write the additional tests. I'll append them to `internal/server/mcp_test.go`.
+
+Let me carefully design each test:
+
+```go
+func mcpBoolPtr(v bool) *bool { return &v }
+
+// mcpSessionNewRecords reads the session/new request records written by
+// TestACPServerHelperProcess into EZH_TEST_ACP_MCP_FILE.
+func readMCPRecords(t *testing.T, path string) []map[string]any {
+	t.Helper()
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out []map[string]any
+	for _, line := range bytes.Split(bytes.TrimSpace(data), []byte("\n")) {
+		if len(line) == 0 {
+			continue
+		}
+		var rec map[string]any
+		if err := json.Unmarshal(line, &rec); err != nil {
+			t.Fatal(err)
+		}
+		out = append(out, rec)
+	}
+	return out
+}
+```
+
+Hmm, wait — for tests that don't set up an agent, the records file may not exist. In the worktree test, I'll read it after starting both agents.
+
+**Test 1: ordering of multiple servers**
+
+```go
+func TestACPAgentMCPServersOrdered(t *testing.T) {
+	t.Setenv("GO_WANT_SERVER_ACP", "1")
+	recordPath := filepath.Join(t.TempDir(), "session-new.jsonl")
+	t.Setenv("EZH_TEST_ACP_MCP_FILE", recordPath)
+
+	_, s, _, cleanup := newTestSessionWith(t, "package main\n", func(o *Options) {
+		o.MCP = config.MCP{Servers: map[string]config.MCPServer{
+			"zulu":  {Enabled: mcpBoolPtr(true), Command: []string{"zulu-cmd", "serve"}, Env: map[string]string{"Z_VAR": "z", "A_VAR": "a"}},
+			"alpha": {Enabled: mcpBoolPtr(true), Command: []string{"alpha-cmd"}},
+			"mike":  {Enabled: mcpBoolPtr(true), Command: []string{"mike-cmd", "--x"}},
+		}}
+	})
+	defer cleanup()
+
+	info, err := s.startACPAgent([]string{os.Args[0], "-test.run=TestACPServerHelperProcess"}, "", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = s.closeACPAgent(info.ID) }()
+
+	a := s.acpAgent(info.ID)
+	if a == nil {
+		t.Fatal("ACP agent not found")
+	}
+	var gotNames []string
+	for _, srv := range a.mcpServers {
+		gotNames = append(gotNames, srv.Name)
+	}
+	if want := []string{"alpha", "mike", "zulu"}; !reflect.DeepEqual(gotNames, want) {
+		t.Fatalf("server names = %v, want %v", gotNames, want)
+	}
+	// Env entries are sorted by name.
+	for _, srv := range a.mcpServers {
+		if srv.Name != "zulu" {
+			continue
+		}
+		if want := []acp.MCPEnvVar{{Name: "A_VAR", Value: "a"}, {Name: "Z_VAR", Value: "z"}}; !reflect.DeepEqual(srv.Env, want) {
+			t.Fatalf("zulu env = %+v, want %+v", srv.Env, want)
+		}
+	}
+
+	records := readMCPRecords(t, recordPath)
+	if len(records) != 1 {
+		t.Fatalf("recorded %d session/new requests, want 1", len(records))
+	}
+	serversRaw, _ := json.Marshal(records[0]["mcpServers"])
+	var wire []acp.MCPServer
+	if err := json.Unmarshal(serversRaw, &wire); err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(wire, a.mcpServers) {
+		t.Fatalf("wire servers = %+v, want %+v", wire, a.mcpServers)
+	}
+}
+```
+
+Wait — DeepEqual between wire and a.mcpServers: wire's Args/Env come from JSON. For alpha: Args=[] (JSON `[]` → non-nil empty slice? json.Unmarshal of `[]` into []string returns an empty non-nil slice. Yes.) Env `[]` → empty non-nil. OK.
+
+Hmm, but note: `reflect.DeepEqual(wire, a.mcpServers)` — a.mcpServers is []acp.MCPServer with Name/Command/Args/Env. The JSON round-trip preserves these fields. Empty slices: JSON `[]` unmarshals to `[]string{}` (non-nil). OK.
+
+Also, should I assert that there's no "type" key in each server record? The existing SpannerCG test does this. I could add a check in the ordering test that iterates over the raw servers. Let me keep it simple — unmarshal into []map[string]any and check for the absence of "type" and that args/env are non-nil.
+
+**Test 2: profile filtering**
+
+```go
+func TestACPAgentMCPServersProfileFilter(t *testing.T) {
+	mcp := config.MCP{
+		Profiles: map[string]config.MCPProfile{
+			"coding": {Tags: []string{"code"}},
+			"db":     {Tags: []string{"db"}},
+			"all":    {Tags: []string{"*"}},
+		},
+		Servers: map[string]config.MCPServer{
+			"search": {Enabled: ..., Command: []string{"search-cmd"}, Tags: []string{"code"}},
+			"dbtool": {Enabled: ..., Command: []string{"dbtool-cmd"}, Tags: []string{"db"}},
+			"plain":  {Enabled: ..., Command: []string{"plain-cmd"}},
+		},
+	}
+	cases := []struct {
+		name    string
+		mutate  func(*Options)
+		want    []string
+	}{
+		{"session profile", func(o *Options) { o.MCPProfile = "coding" }, []string{"search"}},
+		{"wildcard profile includes untagged", func(o *Options) { o.MCPProfile = "all" }, []string{"dbtool", "plain", "search"}},
+		{"no profile keeps every enabled server", nil, []string{"dbtool", "plain", "search"}},
+	}
+	...
+	for each case: new session with o.MCP = mcp + mutate; start agent; assert names.
+}
+```
+
+Should I also test default_profile? That's config-level behavior (S1.1b's test covers it), but wiring it through the server is nice: add a case where MCP.DefaultProfile="db" and no MCPProfile → only dbtool. Let me add it as a 4th case.
+
+**Test 3: offline**
+
+```go
+func TestACPAgentMCPServersOffline(t *testing.T) {
+	mcp := config.MCP{Servers: map[string]config.MCPServer{
+		"online":  {Enabled: true, Command: []string{"online-cmd"}},
+		"offline": {Enabled: true, Command: []string{"offline-cmd"}, AllowOffline: true},
+	}}
+	cases: offline=false → [offline, online]; offline=true → [offline].
+	Also, in the offline case, assert that the wire records contain only "offline".
+}
+```
+
+**Test 4: worktree**
+
+```go
+func TestACPAgentMCPServersWorktrees(t *testing.T) {
+	t.Setenv("GO_WANT_SERVER_ACP", "1")
+	t.Setenv("EZH_TEST_MCP_TOKEN", "s3cret-token")
+	recordPath := filepath.Join(t.TempDir(), "session-new.jsonl")
+	t.Setenv("EZH_TEST_ACP_MCP_FILE", recordPath)
+
+	_, s, _, cleanup := newGitTestSessionWith(t, func(o *Options) {
+		o.MCP = config.MCP{Servers: map[string]config.MCPServer{
+			"ws": {
+				Enabled: mcpBoolPtr(true),
+				Command: []string{"ws-server", "--root={workspace}"},
+				Env:     map[string]string{"WS": "{workspace}/data", "TOKEN": "$EZH_TEST_MCP_TOKEN"},
+			},
+		}}
+	})
+	defer cleanup()
+
+	dirs := make(map[string]string) // agent ID -> worktree directory
+	for _, branch := range []string{"feature/one", "feature/two"} {
+		info, err := s.startACPAgent([]string{os.Args[0], "-test.run=TestACPServerHelperProcess"}, branch, "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func(id string) { _ = s.closeACPAgent(id) }(info.ID)
+		a := s.acpAgent(info.ID)
+		if a == nil {
+			t.Fatal("ACP agent not found")
+		}
+		if a.dir == s.dir || !strings.HasPrefix(a.dir, s.opts.Paths.State+string(filepath.Separator)) {
+			t.Fatalf("agent dir %q is not a worktree under %q", a.dir, s.opts.Paths.State)
+		}
+		if len(a.mcpServers) != 1 {
+			t.Fatalf("agent %s: %d MCP servers, want 1", info.ID, len(a.mcpServers))
+		}
+		srv := a.mcpServers[0]
+		wantArgs := []string{"--root=" + a.dir}
+		wantEnv := []acp.MCPEnvVar{{Name: "TOKEN", Value: "s3cret-token"}, {Name: "WS", Value: a.dir + "/data"}}
+		if !reflect.DeepEqual(srv.Args, wantArgs) || !reflect.DeepEqual(srv.Env, wantEnv) {
+			t.Fatalf("agent %s: args = %v env = %+v, want args %v env %+v", info.ID, srv.Args, srv.Env, wantArgs, wantEnv)
+		}
+		dirs[info.ID] = a.dir
+	}
+	if dirs[<id1>] == dirs[<id2>] { t.Fatal("worktrees are not distinct") }
+
+	// Transcript + journal: names only.
+	for id, dir := range dirs { ... check that a.lines contains "mcp: ws"; journal contains "mcp.servers" and "ws" but not "s3cret-token" }
+
+	// Wire records: per-cwd expansion.
+	records := readMCPRecords(t, recordPath)
+	if len(records) != 2 { fatal }
+	seen := map[string]bool{}
+	for _, rec := range records {
+		cwd, _ := rec["cwd"].(string)
+		if !seen[cwd] { ... must be one of dirs values }
+		seen[cwd] = true
+		var wire []acp.MCPServer
+		raw, _ := json.Marshal(rec["mcpServers"])
+		json.Unmarshal(raw, &wire)
+		if len(wire) != 1 { fatal }
+		if wire[0].Args[0] != "--root="+cwd { fatal }
+		env values: WS == cwd+"/data", TOKEN == "s3cret-token"
+	}
+	if len(seen) != 2 { fatal }
+}
+```
+
+Wait — does the session/new record include "cwd"? Yes: `map[string]any{"cwd": cwd, "mcpServers": servers}`.
+
+One concern: `newGitTestSessionWith` — the mutate function sets o.MCP. But `New(opt)` loads the project from opt.Dir (the repo). The repo has no .ezh.toml, so project.MCP is empty. Good.
+
+Another concern: two agents in worktrees — `createWorktree` runs `s.git.WorktreeAdd(ctx, dir, name, true)`. Both worktrees are created from the same repo. Existing tests (TestAgentsInDifferentWorktrees) do exactly this with PTY agents. For ACP agents, startACPAgent works the same way.
+
+Also, the agent command is the test binary's helper process — the helper process's cwd... does acp.Start set the process's cwd to dir? Probably. Doesn't matter for the records.
+
+Race: two agents started sequentially — no problem. The task says "two agents in two worktrees, asserting per-agent cwd and {workspace} expansion" and "-race tests cover two agents in two worktrees". Sequential startup is fine.
+
+Hmm — one point: the journal check "does not contain s3cret-token": journal.Read(a.id) — the journal file is at Paths.State/agents/<SanitizeName(id)>.jsonl. Note: the log file is also at Paths.State/agents/<id>.log — the ACP agent's log records the raw JSONL conversation, which will contain the expanded token (that's the agent's own log, so it's fine — it's what the agent received). The journal must be names-only.
+
+Wait, actually — hmm, is it OK that the agent's log file contains the expanded secret? The agent receives the env value over the wire anyway (that's the whole point — the consumer needs the actual value). The log is ezh's local record of the agent's stdio. Task 23 probably had the same property. Fine.
+
+**Test 5: resolve error fails startup**
+
+```go
+func TestACPAgentMCPServersResolveErrorFailsStart(t *testing.T) {
+	t.Setenv("GO_WANT_SERVER_ACP", "1")
+	cases := []struct {
+		name   string
+		mutate func(*Options)
+		want   string // error substring
+	}{
+		{"enabled without command", func(o *Options) {
+			o.MCP = config.MCP{Servers: map[string]config.MCPServer{"broken": {Enabled: mcpBoolPtr(true)}}}
+		}, `server "broken"`},
+		{"unknown profile", func(o *Options) { o.MCPProfile = "nope" }, "unknown profile"},
+		{"missing env var", func(o *Options) {
+			o.MCP = config.MCP{Servers: map[string]config.MCPServer{"broken": {Enabled: mcpBoolPtr(true), Command: []string{"c"}, Env: map[string]string{"X": "$EZH_TEST_MCP_ABSENT"}}}}
+		}, "EZH_TEST_MCP_ABSENT"},
+		{"unknown token", func(o *Options) {
+			o.MCP = config.MCP{Servers: map[string]config.MCPServer{"broken": {Enabled: mcpBoolPtr(true), Command: []string{"c", "{nowhere}"}}}}
+		}, "unknown token"},
+	}
+	for ...:
+		recordPath := filepath.Join(t.TempDir(), "session-new.jsonl")
+		t.Setenv("EZH_TEST_ACP_MCP_FILE", recordPath)
+		_, s, _, cleanup := newTestSessionWith(t, "package main\n", tc.mutate)
+		// Note: cleanup needs to run; use defer within the subtest closure.
+		_, err := s.startACPAgent([]string{os.Args[0], "-test.run=TestACPServerHelperProcess"}, "", "")
+		if err == nil || !strings.Contains(err.Error(), tc.want) {
+			t.Fatalf("startACPAgent err = %v, want containing %q", err, tc.want)
+		}
+		s.acpMu.Lock()
+		n := len(s.acpSet)
+		s.acpMu.Unlock()
+		if n != 0 {
+			t.Fatal("failed agent start published an agent")
+		}
+		// No session/new was recorded.
+		if _, statErr := os.Stat(recordPath); !os.IsNotExist(statErr) {
+			t.Fatalf("session/new recorded despite resolve error: %v", statErr)
+		}
+		cleanup()
+}
+```
+
+Hmm — "unknown token {nowhere}": resolveMCPString validates tokens in both modes. `{nowhere}` → error "unknown token {nowhere}". ✓. But wait — when Expand=true, does token validation happen before the expansion error? Order within resolveMCPString: for command args, `{` case → token != workspace → error. ✓
+
+For "missing env var": `$EZH_TEST_MCP_ABSENT` — need to make sure this variable is unset in the test environment. t.Setenv can't unset... actually Go 1.24+? No, t.Setenv only sets. Use a name that's guaranteed not to exist: "EZH_TEST_MCP_ABSENT_VAR" — safe. But wait: could it leak from a previous test? No, I control all the tests. Also note: `go test` runs with the user's environment — an env var with that name is extremely unlikely.
+
+Also, about the error message for a missing variable: `mcp: server %q: environment variable %s (%s) is not set`. Substring "EZH_TEST_MCP_ABSENT_VAR" ✓.
+
+For "enabled without command": error `mcp: server "broken" is enabled but no layer defines command`. Substring `server "broken"` ✓.
+
+Also, should I assert that the log file wasn't created? The resolve happens before nextACPID/logPath creation, so Paths.State/agents shouldn't exist. Let me check: `os.Stat(filepath.Join(s.opts.Paths.State, "agents"))` → IsNotExist. This is a good "fails before doing anything" assertion. Hmm, but note: is there anything else that creates the agents directory at session startup? Let me check New... the journal is created lazily (Append does MkdirAll). Let me grep for MkdirAll of "agents" at session startup... actually, to be safe, I'll skip this assertion or verify it empirically. I'll include it and see if the test passes.
+
+Also — subtests with cleanup: the pattern in the existing SpannerCG test uses `defer cleanup()` inside t.Run. I'll do the same.
+
+One more thing — the existing test file imports: bytes, encoding/json, os, path/filepath, reflect, testing, acp, config. My additions need "strings" (for worktree test and error substrings).
+
+Also — `readMCPRecords` helper: name it `readSessionNewRecords`.
+
+Now — one more thing to double-check: `TestACPAgentSpannerCGMCPServers` — with my changes, the "disabled by default" case: `o.SpannerCG = config.SpannerCG{}` → legacy = ResolveSpannerCG(zero, project.SpannerCG). If projectTOML is empty, project.SpannerCG is zero → legacy is zero → legacyPresent is false → nil. ✓
+
+"explicitly disabled": Enabled=&false → ResolveSpannerCG: out.Enabled = project.Enabled (nil) → global.Enabled = &false. legacyPresent: Enabled != nil → true. Merge: enabled=false → skip → nil. ✓
+
+Good. Also, the record assertion in that test: when want==nil, mcpServers must be "[]" — NewSessionDetailed normalizes nil servers to `make([]MCPServer, 0)` → `[]`. ✓ (no change).
+
+Now, about the placement of the `mcp: ws` line in the transcript — I'll assert `strings.Contains` on a.lines via a.mu. In the worktree test, I'll check that each agent's lines contain "mcp: ws".
+
+Alright, let me write the test code. I'll append it to mcp_test.go.
+agent: Now let me write the new tests, appending to `internal/server/mcp_test.go`:
+tool: bash cd /Users/comanche_ak/.ezh/state/worktrees/bench-ezh-task24-s1-2/exp-ezh-task... [running]
+tool: bash failed (363ms)
+  internal/server/mcp.go
+thinking: Two issues:
+1. gofmt is flagging `internal/server/mcp.go` and `cmd/ezh/main.go` — needs formatting (alignment of struct fields in main.go, and something in mcp.go).
+2. `newGitTestSessionWith` returns 3 values `(Options, *Session, func())`, but my test is assigning it to 4. Fix: use 3 values.
+
+Let's fix the test call and run gofmt -w.
+tool: edit /Users/comanche_ak/.ezh/state/worktrees/bench-ezh-task24-s1-2/exp-ezh-task24-... [running]
+tool: bash cd /Users/comanche_ak/.ezh/state/worktrees/bench-ezh-task24-s1-2/exp-ezh-task... [running]
+tool: edit completed (1ms)
+tool: bash failed (481ms)
+  # github.com/DmitriiTrifonov/ezh/internal/server
+thinking: Need to add the "strings" import to mcp_test.go. Current imports: bytes, encoding/json, os, path/filepath, reflect, testing, acp, config.
+tool: edit /Users/comanche_ak/.ezh/state/worktrees/bench-ezh-task24-s1-2/exp-ezh-task24-... [running]
+tool: edit completed (1ms)
+thinking: Alright, let's run the tests. First, I'll start with the targeted race tests:
+tool: bash cd /Users/comanche_ak/.ezh/state/worktrees/bench-ezh-task24-s1-2/exp-ezh-task... [running]
+tool: bash failed (174ms)
+  # github.com/DmitriiTrifonov/ezh/internal/server
+thinking: In the worktree test, I wrote this:
+
+```go
+		defer func(id string) { _ = s.closeACPAgent(id) }(info.ID)
+```
+
+Hmm, line 512 — "declared and not used: id". Wait, that's a closure parameter... let me look at line 512. Maybe it's the `for id, dir := range dirs` loop:
+
+```go
+	var one, two string
+	for id, dir := range dirs {
+		if one == "" {
+			one = dir
+			continue
+		}
+		two = dir
+	}
+```
+
+Here `id` is declared but not used. Fix: use `for _, dir := range dirs`.
+tool: edit /Users/comanche_ak/.ezh/state/worktrees/bench-ezh-task24-s1-2/exp-ezh-task24-... [running]
+tool: edit completed (1ms)
+thinking: Wait, that `defer func(id string)...(info.ID)` — the parameter `id` is used inside (`closeACPAgent(id)`), so that's fine. The unused one was the loop variable. Re-run:
+tool: bash cd /Users/comanche_ak/.ezh/state/worktrees/bench-ezh-task24-s1-2/exp-ezh-task... [running]
+tool: bash completed (5.4s)
+thinking: The target race test passed. Next, run the full verification suite:
+1. `go test ./internal/server ./cmd/ezh`
+2. `go vet` (done, passed)
+3. `CGO_ENABLED=0 go test -tags notreesitter ./internal/server`
+4. `gofmt -l internal/server cmd/ezh`
+
+Also, update the progress notes in .plan.md. First, run the full server tests (may take a while) and cmd/ezh.
+agent: Targeted race tests pass. Now the full verification suite:
+tool: bash cd /Users/comanche_ak/.ezh/state/worktrees/bench-ezh-task24-s1-2/exp-ezh-task... [running]
+tool: bash completed (9.1s)
+thinking: The full test passed. Next up is the pure-Go matrix and gofmt:
+tool: bash cd /Users/comanche_ak/.ezh/state/worktrees/bench-ezh-task24-s1-2/exp-ezh-task... [running]
+tool: bash completed (8.1s)
+thinking: All verifications passed:
+- ✅ `go test -count=1 -race ./internal/server -run 'TestACPAgent.*MCPServers|TestACPClearPromptClearsTranscript'`
+- ✅ `go test ./internal/server ./cmd/ezh`
+- ✅ `go vet ./internal/server ./cmd/ezh`
+- ✅ `CGO_ENABLED=0 go test -tags notreesitter ./internal/server`
+- ✅ `gofmt -l internal/server cmd/ezh` (clean)
+
+Also, since I touched git_test.go and session.go, let me double-check that the config package tests still pass, and just to be safe, run a broader build too. Actually, `go build ./...` passed earlier. To make sure nothing else is broken, let me quickly run `go test ./internal/config` (I haven't touched config, but it's cheap to confirm the whole thing compiles). Actually, AGENTS.md says `make check` before finishing, but the task's verification list is the explicit gate. Still, let me quickly run make check... it might take a while (full test matrix). The task says "verify with the following: ..." — those 5 commands. All done. But AGENTS.md says "Before finishing: make check (vet + CGO and pure-Go notreesitter test matrices) and gofmt -l . must be clean." Hmm — make check runs the full test suite for both packages and both matrices. The verification commands the user provided are a subset of that. Just to be safe, let me run `make check` — it's the project rule. Let me check what make check does.
+agent: All verification gates pass. Per AGENTS.md, `make check` should also be clean before finishing — let me check what it runs and execute it:
+tool: bash cd /Users/comanche_ak/.ezh/state/worktrees/bench-ezh-task24-s1-2/exp-ezh-task... [running]
+tool: bash completed (7ms)
+thinking: `make check` = vet + test + test-pure across the entire repository. The full test suite might take some time, but this is the project's gate. Let's run it (with a generous timeout). Actually, `make test` is probably `go test ./...`. First let me check the test target, then run make check.
+tool: bash cd /Users/comanche_ak/.ezh/state/worktrees/bench-ezh-task24-s1-2/exp-ezh-task... [running]
+tool: bash completed (18.0s)
+thinking: `make check` passed cleanly (exit code 0, no failures — all output lines were "ok"/"no test files", which were filtered out).
+
+Next, I'll update the progress in .plan.md, then delete it and commit. First, let me check the final diff summary:
+agent: `make check` is clean. Let me update the plan, review the final diff, then clean up and commit:
+tool: edit /Users/comanche_ak/.ezh/state/worktrees/bench-ezh-task24-s1-2/exp-ezh-task24-... [running]
+tool: bash cd /Users/comanche_ak/.ezh/state/worktrees/bench-ezh-task24-s1-2/exp-ezh-task... [running]
+tool: edit completed (2ms)
+tool: bash completed (24ms)
+thinking: The diff stat for main.go shows 27 lines of changes — this seems like more than just my 4-line edit. Let me check the diff for main.go — gofmt -w may have reformatted the entire struct literal (realignment). Let's take a look:
+agent: Let me review the actual diffs before committing (main.go shows more churn than expected — likely gofmt realignment):
+tool: bash cd /Users/comanche_ak/.ezh/state/worktrees/bench-ezh-task24-s1-2/exp-ezh-task... [running]
+tool: bash completed (11ms)
+thinking: The diff is as intended (the changes in main.go are just gofmt re-aligning the struct literal after adding longer keys — this is normal and necessary).
+
+One thing to double-check: the doc comment in session.go references `docs/tasks/24-shared-mcp.md` — does that file exist in the repo? The earlier `ls docs/tasks/` showed up to 23-spannercg.md and README.md, but 24-shared-mcp.md wasn't there. Hmm — the task spec is at the benchmark artifact path, not inside docs/tasks/. Referencing a non-existent file in a comment is a bit sloppy. Let me check whether docs/tasks/24-shared-mcp.md exists… from the earlier ls: files 01–23 and README.md. So 24-shared-mcp.md doesn't exist in the repo. The comment should reference something that exists, or just say "task 24". The SpannerCG comment in config/mcp.go says "(docs/tasks/24-shared-mcp.md)" — wait, that's S1.1a code that's already on this branch! Let me check:
+
+From the earlier read of internal/config/mcp.go: "// MCP is the shared [mcp] section (docs/tasks/24-shared-mcp.md)." — yeah, the S1.1a commit already references that path. So referencing it in my comment is consistent with the existing convention on this branch (presumably S1.5 will add the task file, or it exists in the main repo). Let me check git: is docs/tasks/24-shared-mcp.md tracked?
+agent: One check — the session.go comment references `docs/tasks/24-shared-mcp.md`; let me confirm that file exists (S1.1a's `config/mcp.go` references it too):
+tool: bash cd /Users/comanche_ak/.ezh/state/worktrees/bench-ezh-task24-s1-2/exp-ezh-task... [running]
+tool: bash failed (9ms)
+  docs/tasks/20-toolstrip-hints-and-tooltips.md
+thinking: `docs/tasks/24-shared-mcp.md` doesn't exist in the repo, but the S1.1a code already committed on this branch (`internal/config/mcp.go`) references it. So my reference is consistent with the existing branch convention (the task spec file is planned to be added, probably in S1.5 or separately). I'll leave it as is — consistency with the already-merged S1.1a code is the right call, and the docs are out of scope for me anyway.
+
+Next: delete .plan.md, stage everything, and commit. Commit message following the repo convention: looking at git log: "feat(config): add shared MCP [mcp] schema, validation and resolution (task 24 S1.1a/S1.1b)". So: "feat(server): wire shared MCP into ACP agents with per-worktree snapshots (task 24 S1.2)".
+
+Let me write a good commit message:
+
+```
+feat(server): wire shared MCP into ACP agent starts (task 24 S1.2)
+
+Replace the SpannerCG-only agentMCPServers with the shared [mcp]
+resolution: agentMCPServers(dir, profile) calls config.ResolveMCP in
+Expand mode with the agent's worktree dir as {workspace}, the session
+profile (EZH_MCP_PROFILE) and the offline guard (EZH_MCP_OFFLINE),
+merging the legacy [spannercg] layers underneath as before.
+
+startACPAgent now resolves the server set after createWorktree and
+before anything is published: resolve errors fail the start fast, and
+the name-sorted snapshot on acpAgent.mcpServers is immutable (clear /clear
+still reuses it without re-reading config). Transcripts and the journal
+record server names only, never env values.
+
+server.Options gains MCP/MCPProfile/MCPOffline, wired from cfg.MCP and
+the environment in ezh serve. Tests move spannercg_test.go to
+mcp_test.go and add ordering, profile filtering, offline exclusion,
+two-worktree {workspace}/cwd and fail-fast coverage.
+```
+
+Hmm, "clear /clear" is a typo. Let me tidy it up. Also, AGENTS.md says "after a task is complete, always confirm with the user about committing and pushing." — but the user has explicitly instructed: "when done, delete .plan.md and commit the changes to this worktree branch (never commit or push to main or master)." So committing is authorized; pushing is not requested — I won't push.
+
+Let me delete .plan.md and commit.
+agent: This reference matches the convention already established by the merged S1.1a code (`internal/config/mcp.go` references the same path). The task file itself will be placed later (S1.5). Alright, let's delete `.plan.md` and commit:
+tool: bash cd /Users/comanche_ak/.ezh/state/worktrees/bench-ezh-task24-s1-2/exp-ezh-task... [running]
+tool: bash completed (59ms)
+thinking: Committed to the worktree branch `exp/ezh-task24-s1-2/strata-128k-pi-rpc__24-shared-mcp-s1-2` (not main/master). Working tree is clean. `.plan.md` has been deleted and not committed.
+
+Finally, let me do a sanity check to make sure everything is still green after the commit (a quick re-run of the target tests isn't strictly necessary — nothing has changed since verification). Done.
+
+Summary for the user.
+agent: Done. S1.2 is implemented and committed on the worktree branch `exp/ezh-task24-s1-2/strata-128k-pi-rpc__24-shared-mcp-s1-2` (commit `6228fef`; nothing pushed, `.plan.md` removed uncommitted).
+
+## What changed
+
+**`internal/server/mcp.go`** (new, replaces `spannercg.go`)
+- `func (s *Session) agentMCPServers(dir, profile string) ([]acp.MCPServer, error)` — pre-merges legacy layers via `config.ResolveSpannerCG(s.opts.SpannerCG, s.project.SpannerCG)` (preserves project `[spannercg]` override semantics), then calls `config.ResolveMCP` with `Expand: true`, `Workspace: dir`, `Profile: profile || s.opts.MCPProfile`, `Offline: s.opts.MCPOffline`, `Getenv: os.Getenv`. Converts to `acp.MCPServer` with non-nil `Args`/`Env`, sorts servers and env entries by name, returns nil when none enabled. Also added `mcpServerNames` helper for names-only logging.
+
+**`internal/server/session.go`** — `Options` gains `MCP config.MCP`, `MCPProfile string`, `MCPOffline bool` (`SpannerCG` kept).
+
+**`internal/server/acp.go`** — `startACPAgent` now resolves the server set right after `createWorktree` (before `nextACPID`/log-file creation, so a resolve error fails fast with no leaked handle and no publication), stores the immutable snapshot on `acpAgent.mcpServers`, and after a successful connect logs `mcp: <names>` via `a.line` plus a names-only `mcp.servers` journal entry. `clearSession` untouched — still reuses only `a.mcpServers`.
+
+**`internal/server/agents.go`** — no changes needed (call sites pass the same signature; per-agent profile arrives in S1.3).
+
+**`cmd/ezh/main.go`** — `serveCmd` wires `MCP: cfg.MCP`, `MCPProfile: os.Getenv("EZH_MCP_PROFILE")`, `MCPOffline: os.Getenv("EZH_MCP_OFFLINE") == "1"`.
+
+**Tests** — `spannercg_test.go` → `mcp_test.go` (all original SpannerCG cases green); added `TestACPAgentMCPServersOrdered`, `...ProfileFilter` (session profile, wildcard `*`, untagged exclusion, global `default_profile`), `...Offline`, `...Worktrees` (two git worktrees, per-agent `cwd`, `{workspace}`/`$VAR` expansion, names-only transcript/journal, no secret leakage), `...ResolveErrorFailsStart` (4 error cases: no command, unknown profile, missing env var, unknown token — asserting no agent published and no `session/new` recorded). `git_test.go` gained `newGitTestSessionWith(t, mutate)`.
+
+## Verification (all green)
+- `go test -count=1 -race ./internal/server -run 'TestACPAgent.*MCPServers|TestACPClearPromptClearsTranscript'` ✅
+- `go test ./internal/server ./cmd/ezh` ✅
+- `go vet ./internal/server ./cmd/ezh` ✅
+- `CGO_ENABLED=0 go test -tags notreesitter ./internal/server` ✅
+- `gofmt -l internal/server cmd/ezh` clean ✅
+- Bonus: full `make check` (vet + both test matrices) exit 0 ✅
+
+Out of scope as specified: S1.3 (`--mcp-profile` flag), S1.4 (`ezh mcp config`/doctor), S1.5 (docs).
+— end_turn

@@ -1,0 +1,37 @@
+{
+  "topic": "ezh-task24-s1-1",
+  "repo": "$HOME/Developer/ezh",
+  "port": 8080,
+  "timeout_s": 2400,
+  "manage_server": true,
+  "stop_server_after": true,
+  "keep_agents": false,
+  "configs": [
+    {
+      "id": "strata-128k-pi-rpc",
+      "kind": "rpc",
+      "command": [
+        "pi",
+        "--no-session",
+        "--offline",
+        "--provider",
+        "local",
+        "--model",
+        "qwen4-35b-a3b-128k"
+      ],
+      "permissions": "auto",
+      "server_target": "strata",
+      "server_arg": "",
+      "setup_commands": []
+    }
+  ],
+  "tasks": [
+    {
+      "id": "24-shared-mcp-s1-1",
+      "prompt_file": "ezh-task24-s1-1-prompt.md",
+      "verify_cmd": "go test ./internal/config && go vet ./internal/config && CGO_ENABLED=0 go test -tags notreesitter ./internal/config",
+      "verify_timeout_s": 240,
+      "timeout_s": 2400
+    }
+  ]
+}

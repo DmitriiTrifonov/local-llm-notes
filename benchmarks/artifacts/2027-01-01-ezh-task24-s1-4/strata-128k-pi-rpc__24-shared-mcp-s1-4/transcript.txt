@@ -1,0 +1,1438 @@
+connected to pi --mode rpc --no-session --offline --provider local --model qwen4-35b-a3b-128k
+model: Qwen4 35B A3B 128K (local) (local/qwen4-35b-a3b-128k) · effort: high
+worktree: /Users/comanche_ak/.ezh/state/worktrees/bench-ezh-task24-s1-4/exp-ezh-task24-s1-4-strata-128k-pi-rpc__24-shared-mcp-s1-4 (branch exp/ezh-task24-s1-4/strata-128k-pi-rpc__24-shared-mcp-s1-4)
+permissions: auto
+you: Read `/Users/comanche_ak/Developer/llm/benchmarks/artifacts/2027-01-01-ezh-plan-shared-mcp-r2/24-shared-mcp.md` and `AGENTS.md` in this worktree.
+
+First write a concise checklist (5-15 lines: files to edit, exact change, tests) to `.plan.md` in the worktree root (do not commit `.plan.md`) and update it as you go.
+
+This branch already includes **S1.1a/S1.1b (`6365444`), S1.2 (`6228fef`), and S1.3 (`87d342d`)**. Implement **Subtask S1.4** (unified `ezh mcp config` rendering + `ezh doctor` checks) inside this worktree:
+
+- `cmd/ezh/main.go` (`mcpConfigCmd` and `doctorCmd`):
+  - Keep `--server ezh` (default) output **byte-for-byte identical** to task 23.
+  - Keep `--server spannercg` working without a session and even when disabled (using legacy defaults when undeclared).
+  - `--server all` includes `ezh` (when a session resolves) plus every effectively-enabled shared server, sorted deterministically.
+  - Support `--server <name>` for any declared server (prints even when disabled, like `spannercg`). Unknown server name → usage + exit 2.
+  - Support `--profile <name>` filter calling `config.ResolveMCP` with **`Expand: false`** so printed snippets keep **raw** `$VAR`/`${VAR}` references and literal `{workspace}` (never leak expanded secrets!). Resolve errors → non-zero exit.
+  - In `doctorCmd`, add a `[mcp]` resolve check and print a deprecation notice when both legacy `[spannercg]` and `[mcp.servers.spannercg]` coexist (snippet-only migration guidance; never edit user config files).
+- Extend `cmd/ezh/main_test.go`:
+  - Existing `TestMCPConfigSpannerCGAndAll` stays byte-exact and green.
+  - New tests: multi-server `--server all` (sorted), `--server <name>` (incl. disabled), unknown server name (exit 2), `--profile` filter, unexpanded `$VAR` and literal `{workspace}` in output, and `doctor` warning when both `[spannercg]` and `[mcp.servers.spannercg]` exist.
+
+**Out of scope for this PR:** docs updates (`S1.5`), editing any agent config file, and Stage 2 proxy commands.
+
+Verify with:
+- `go test -count=1 ./cmd/ezh`
+- `go vet ./cmd/ezh`
+- `gofmt -l cmd/ezh`
+
+Remove `.plan.md` and commit your changes on this worktree branch when done (never commit or push to `main` or `master`).
+
+thinking: Let's start by reading the task file and the AGENTS.md file first.
+tool: read /Users/comanche_ak/Developer/llm/benchmarks/artifacts/2027-01-01-ezh-plan-sha... [running]
+tool: bash cd /Users/comanche_ak/.ezh/state/worktrees/bench-ezh-task24-s1-4/exp-ezh-task... [running]
+tool: read completed (5ms)
+tool: bash completed (21ms)
+thinking: Alright, let's take a look at the current state of the code: "cmd/ezh/main.go" (mcpConfigCmd and doctorCmd), "internal/config/mcp.go", and the tests.
+tool: bash cd /Users/comanche_ak/.ezh/state/worktrees/bench-ezh-task24-s1-4/exp-ezh-task... [running]
+tool: read /Users/comanche_ak/.ezh/state/worktrees/bench-ezh-task24-s1-4/exp-ezh-task24-... [running]
+tool: read completed (4ms)
+tool: bash completed (6ms)
+thinking: I'm now going to check `cmd/ezh/main.go` — `mcpConfigCmd` and `doctorCmd`, as well as main_test.go.
+tool: read /Users/comanche_ak/.ezh/state/worktrees/bench-ezh-task24-s1-4/exp-ezh-task24-... [running]
+tool: read completed (1ms)
+thinking: Let me check the existing tests for MCP config in cmd/ezh/main_test.go, and also check the `SpannerCG` type in config.go, as well as how doctor is being tested. Additionally, I'll check the fields of `config.Project` (e.g., the `MCP` field) and how `LoadProject` behaves. I'll also check the `IsEnabled`, `MCPCommand`, and `MCPEnv` methods on the `SpannerCG` type.
+tool: bash cd /Users/comanche_ak/.ezh/state/worktrees/bench-ezh-task24-s1-4/exp-ezh-task... [running]
+tool: bash completed (11ms)
+thinking: Let's look at the current mcpConfigCmd and doctorCmd more carefully, and also check the existing tests in main_test.go to understand the test structure (how the tests set up EZH_HOME, config files, sessions, etc.).
+
+I'll read the relevant parts of main_test.go.
+tool: read /Users/comanche_ak/.ezh/state/worktrees/bench-ezh-task24-s1-4/exp-ezh-task24-... [running]
+tool: read completed (1ms)
+thinking: Alright, let's look at the rest of main_test.go and check the doctor tests and how sessions are created in tests (server.List, etc.). I'll also check how existing doctor tests work, and whether there are test helpers for creating fake sessions.
+tool: read /Users/comanche_ak/.ezh/state/worktrees/bench-ezh-task24-s1-4/exp-ezh-task24-... [running]
+tool: bash cd /Users/comanche_ak/.ezh/state/worktrees/bench-ezh-task24-s1-4/exp-ezh-task... [running]
+tool: read completed (1ms)
+tool: bash failed (38ms)
+  internal/server/socket.go:222:func List(p config.Paths) ([]Listed, error) {
+thinking: There's no existing doctor test in cmd/ezh/main_test.go. Let me check `server.List` and `Listed`, and also how the doctor test can verify things — the doctor test needs to write config files to EZH_HOME/config/config.toml and .ezh.toml (inside the worktree directory). Let me check the signature of `server.List` and the `Listed` struct.
+tool: bash cd /Users/comanche_ak/.ezh/state/worktrees/bench-ezh-task24-s1-4/exp-ezh-task... [running]
+tool: bash completed (14ms)
+thinking: Alright, I've got the overall picture now. Let me carefully design the new `mcpConfigCmd`.
+
+Current behavior of `mcpConfigCmd`:
+1. `--server ezh` (default): resolves session name (via `namedSession`, from flag / EZH_SESSION / project folder name — no running session required). For client antigravity/agy, prints `agy mcp add ...`. Otherwise, prints a JSON snippet for ezh. Byte-identical.
+2. `--server spannercg|all`: validates client, optionally verifies session name flag, loads config via `config.Resolve`, `config.Load(p.ConfigFile())`, `config.LoadProject(".")`, then `ResolveSpannerCG`. For `all`, adds the ezh entry (requires session name via `namedSession`). For spannercg (or enabled sp), adds a spannercg entry from `sp.MCPCommand()` / `sp.MCPEnv()`.
+
+New requirements:
+- `--server ezh` output is byte-identical (keep the fast path).
+- `--server spannercg` works without a session and even when disabled (legacy default when undeclared).
+- `--server all` = `ezh` (when session resolves) + all effectively-enabled shared servers, sorted deterministically.
+- `--server <name>` for any declared server: prints even when disabled (like spannercg). Unknown server name → usage + exit 2.
+- `--profile <name>` filter: calls `config.ResolveMCP` with `Expand: false`, outputting raw `$VAR`/`${VAR}` references and literal `{workspace}`. Resolve error → non-zero exit.
+- `doctorCmd`: add a `[mcp]` resolve check and display a deprecation notice when both legacy `[spannercg]` and `[mcp.servers.spannercg]` coexist.
+
+Key design decisions:
+
+**How to determine "declared servers" for `--server <name>`:** Union of `global.MCP.Servers` keys, `project.MCP.Servers` keys, plus "spannercg" (always valid, legacy default). Also legacy `[spannercg]` presence — but "spannercg" is always accepted regardless.
+
+**How to render `--server <name>`:** Call `ResolveMCP` with `Expand: false` and filter by name? Hmm — but ResolveMCP filters by enabled. For `--server <name>` we need to print even when disabled. So we can't use ResolveMCP's enabled filter directly.
+
+Options:
+1. Call `ResolveMCP` with `Expand: false` to get the enabled set, and additionally resolve the requested single server through a "force" path. But ResolveMCP has no force option.
+2. For a named server, manually compute the merged server from the layers (like legacy code does with spannercg) — but that duplicates merge logic.
+3. Call `ResolveMCP` with a synthesized config that forces enabled=true for that server? That could break the merge semantics (e.g., project's allow_offline guard errors). Hmm, actually forcing enabled would bypass disabled servers but also changes validation… Actually a cleaner approach: call `ResolveMCP` twice — once for filtering (to know what's enabled) — no wait.
+
+Let me think about what "declared" means: "supports `--server <name>` for any declared server (prints even when disabled, like `spannercg`)". So for a declared server, we should merge the layers (legacy→global→project for spannercg; global→project for others) and print the merged result with `Expand: false` semantics — keeping raw env values and `{workspace}`.
+
+But when printing a disabled server: env expansion — with `Expand: false`, references remain raw. Good. What about command defaults? For "spannercg" name, default `["spannercg","serve","--mcp"]` when no layer sets command. For other servers… what does the current spannercg path do? It uses `sp.MCPCommand()` which defaults to `["spannercg","serve","--mcp"]`. ResolveMCP applies the same default only for SpannerCGServerName.
+
+Simplest approach that reuses ResolveMCP while preserving per-field semantics: for `--server <name>` (name != "ezh", name != "all"), call `ResolveMCP` with `Expand: false` and no profile/offline filtering, then filter the result by name… but that loses disabled servers.
+
+Alternative: temporarily force enable the requested server? That mutates the parsed config… Actually we can make a modified copy of global/project MCP configs where the requested server's `Enabled` is forced to true. But that changes the merge: e.g., project sets enabled=false, global sets enabled=true — forcing project's enabled to true is fine (it's already a "declared" layer). But if a server is declared only in global with enabled=false and project doesn't declare it… we'd force global's enabled. The enabled merge is: legacy base (spannercg only), then global if Enabled non-nil, then project if Enabled non-nil. Forcing enabled=true on all layers that declare the name yields effective enabled=true. For non-spannercg names, forcing `Enabled = &true` on each layer that has the server works, and the rest of the merge is unchanged. But there's a subtlety: `validateMCP` errors should surface — the load already does validation (config.Load / LoadProject call validate). Also the project allow_offline guard in ResolveMCP: if we force enabled=true on a server with allow_offline relaxations… the guard triggers when project sets allow_offline=true and global didn't approve. Forcing enabled doesn't change that. But wait — if the server is disabled and user asks for it explicitly, do we want the allow_offline guard error to fail the command? The guard is about offline enforcement, and since we're not filtering by offline in CLI rendering (sel.Offline=false), forcing enabled could trigger the guard error "project cannot set allow_offline = true for server %q while offline mode is enforced" — only when sel.Offline is true. With sel.Offline=false and global undefined → no error. OK.
+
+Hmm but wait — is forcing enabled the right semantics? Another subtlety: what if a server is declared in both global (enabled=true) and project… doesn't matter.
+
+Actually, hold on. Let me reconsider: maybe cleaner to write a helper that resolves a single server with "print" semantics: merge layers manually mirroring ResolveMCP but without enabled filtering, and with command default for spannercg. That duplicates merge logic (~60 lines) and risks divergence.
+
+The "force enabled" trick is less code and reuses ResolveMCP's merge exactly. But mutates the parsed struct — we need copies (copy maps/slices to avoid mutating shared state; actually these are fresh parses so mutation is fine, but copying the Enabled pointer is cleaner).
+
+Wait actually there's an even simpler way: call ResolveMCP normally (Expand=false, no offline, no profile) to get the enabled set. If requested name is in the result, print it. If not (disabled), do the forced-enabled resolution to print it. That's two calls but simple. Or just always force-enabled on the requested name — for enabled servers, forcing enabled=true on layers where it's already true is a no-op; for disabled ones it prints them. But careful: forcing `Enabled = true` when no layer declares enabled anywhere (nil) — that declares it. That's exactly what we want for "print even when disabled".
+
+But wait — what about `--profile` combined with `--server <name>`? The profile filter applies. If the named server is excluded by profile… the spec says `--profile <name>` filter invokes ResolveMCP with Expand:false. And "unknown server/profile → usage + exit 2". For named server + profile: I think we should print the server honoring the profile filter — but a disabled server can't be included via profile anyway (profile filters enabled servers). Hmm, the simplest coherent semantics:
+
+- `--server all` (default for shared servers): ResolveMCP(Expand=false, profile, no offline) → print all enabled servers (plus ezh).
+- `--server <name>`: print that one server, even if disabled. If profile is specified… hmm. Let's say the profile applies: resolve with profile and force-enabled. If excluded by profile, don't print? Or print anyway?
+
+The spec doesn't nail this down. Let's keep it simple and predictable: `--server <name>` prints the named server merged from config with Expand:false regardless of profile filtering… no wait, that would let --profile be silently ignored for a named server.
+
+Hmm. Let me think about what makes sense: `--profile` is "let the user preview the exact set of servers an agent would receive". `--server <name>` is "show me this server's snippet". Combining them: probably "show this server as the agent would see it under this profile" — meaning apply profile filter. If excluded, output would be empty `{"mcpServers": {}}`? Or error?
+
+Let's go with: apply profile filter to named server too; if excluded, print empty mcpServers (still exit 0 since it's a valid request). Actually… let me reconsider — simpler and matches "preview" semantics: yes, apply profile.
+
+Wait but there's an issue with force-enabled + profile: a server that's disabled and excluded by profile — force enabled then profile excludes it → empty output. Fine.
+
+Hmm actually let me reconsider forcing enabled at all. Alternative interpretation of the spec: "--server <name> for any declared server (prints even when disabled, like spannercg)". The spannercg behavior prints the merged server regardless of enabled. So for any declared name, print the merged snippet regardless of enabled. And profile: does spannercg currently honor --profile? --profile is new in S1.4, so there's no legacy behavior for it. Apply profile filter only to the "all" path, and for `--server <name>`…
+
+Hmm, need to decide. Let me see what's testable per the spec: "new tests: multi-server `--server all` (sorted), `--server <name>` (including disabled), unknown server name (exit 2), `--profile` filter, unexpanded `$VAR` and literal `{workspace}` in output, and `doctor` warnings when both `[spannercg]` and `[mcp.servers.spannercg]` exist."
+
+The --profile filter test is probably against `--server all`. Let me define clean semantics:
+
+- `--server <name>`: resolve that server ignoring profile and enabled filters (pure snippet print, Expand=false). Unknown name → exit 2 with usage. This mirrors spannercg semantics exactly: "print even when disabled". Profile only affects `all`.
+
+Hmm but then `--server spannercg --profile foo` ignores the profile. That's defensible: named server = explicit request. But the task says "`--profile <name>` filter invokes `config.ResolveMCP` with `Expand: false`". That's a general statement.
+
+Alternative: named server also honors profile. Let me think about which is less surprising… For an explicit `--server name`, I lean toward honoring the profile too, because ResolveMCP is called in either case and the profile filter is part of resolution. But then "prints even when disabled" conflicts with profile (disabled servers can't pass enabled filter regardless of profile).
+
+OK another thought: for named servers, we can call ResolveMCP with a copy of the config where the named server's Enabled is forced to true, and apply the profile filter. Result: if profile excludes by tags, not printed. If no profile, printed even when disabled. This satisfies both "print even when disabled" (no profile) and "--profile filter invokes ResolveMCP" (with profile).
+
+But wait: forcing enabled=true also bypasses… no wait. Also the "enabled server without command" error: forcing enabled on a declared server without a command anywhere would error with `mcp: server %q is enabled but no layer defines command` (except spannercg default). That's probably the right behavior — can't print a snippet without a command. Exit non-zero. Good, matches "Resolve error → non-zero exit".
+
+Hmm wait but there's a subtle issue: the force-enabled copy. Where do we force? Both global and project layers that declare that name? Merge order: legacy → global → project, non-nil Enabled wins. If global declares enabled=true and project declares enabled=false, effective is false. Forcing both to true yields true. If we only force global, project's false wins. To honor "declared server prints even when disabled", we should force enabled=true on every layer that declares that name. So: iterate global.Servers[name] and project.Servers[name] copies, set Enabled = &true. Legacy spannercg: if legacyPresent, force legacy.Enabled = &true? For spannercg, legacy is the base; forcing `legacy.Enabled` to true when legacy exists. But if global/project declare spannercg with enabled=false… forcing all three layers → true. OK.
+
+Actually hmm, wait. Is force-enabling the right approach, or should disabled servers print with some marker? Current spannercg behavior: prints the merged snippet without any "disabled" marker. So force-enabled copy preserves byte-compat for spannercg.
+
+But wait — one more consideration: legacy spannercg's command default. In ResolveMCP, when command is empty after merge, if name==spannercg use default `["spannercg","serve","--mcp"]`. Good, that handles "legacy default when undeclared".
+
+And `--server spannercg` when nothing is declared at all: legacyPresent=false, no global/project servers… then names list doesn't include "spannercg" and ResolveMCP returns empty! Current behavior: `--server spannercg` prints spannercg even when undeclared (using legacy default) — test "default command when enabled without command" has enabled=true without command; and "invalid server" test. Hmm wait, what does current code do when `[spannercg]` is entirely absent? `sp := ResolveSpannerCG(cfg.SpannerCG, proj.SpannerCG)` → zero value; `sp.IsEnabled()` is false. `--server spannercg` → prints regardless: `cmd := sp.MCPCommand()` → default `["spannercg","serve","--mcp"]`, `sp.MCPEnv()` → nil (tools empty). So current behavior prints default spannercg even when completely undeclared!
+
+Task says: "`--server spannercg` works without session and even when disabled (using legacy default when undeclared)". So yes — spannercg must always be printable. Therefore for `--server spannercg`, we must ensure ResolveMCP sees it as declared. Options: synthesize a legacy SpannerCG? If nothing declares spannercg, legacyPresent=false → name not included. We could special-case: if requested name == "spannercg" and no layer declares it (legacy absent, no global/project server), pass a synthesized `legacy = SpannerCG{Enabled: &true}`? But that changes semantics of the legacy base layer (Enabled=true, no command → default command applied, env nil). Hmm wait, actually if we pass `SpannerCG{Enabled: &true}`, legacyPresent becomes true and the spannercg name gets included, enabled=true, command default applied. Env: legacy.Env empty, no SPANNERCG_MCP_TOOLS. Matches current MCPEnv() behavior (nil when no tools… let me check MCPEnv).
+
+Let me check SpannerCG.MCPEnv:
+
+```go
+func (s SpannerCG) MCPEnv() map[string]string {
+```
+Need to read. Probably returns nil if no env and no tools, otherwise map with SPANNERCG_MCP_TOOLS.
+
+For JSON output: current spannercg entry has `"env,omitempty"`? Let me check: `spannerCGEntry` has `Env map[string]string \`json:"env,omitempty"\``. So nil env → omitted. In new code using ResolveMCP, ResolvedServer.Env is nil when no env set → with omitempty, omitted. Good.
+
+But hmm, wait: in the new unified rendering, what does the JSON structure look like? Currently for spannercg/all: `servers := map[string]any{}` with entries `ezhEntry{Command, Args}` (no env field) and `spannerCGEntry{Command, Args, Env}`. JSON marshal of map[string]any sorts keys (Go sorts map keys when marshaling). For `all`: ezh + spannercg sorted → "ezh" < "spannercg". For multi-server: sorted by name. Go's JSON marshaling of map sorts keys lexicographically, so output is deterministic and sorted.
+
+To preserve byte-compat for spannercg entries: current spannercg entry is `{"command": ..., "args": [...], "env": {...}}` with env omitted when nil. New unified entry type should be `struct { Command string; Args []string; Env map[string]string `json:"env,omitempty"` }`. For ezh entries: currently no env field at all. If we use the same struct with `env,omitempty`, ezh entries (nil env) marshal identically (no env key).
+
+Wait — but ezh entries in "all": current code uses `ezhEntry` without env; JSON output for ezh in all = `{"command": "ezh", "args": [...]}`. With unified struct with omitempty env and nil env → same output. And the default `--server ezh` path must remain byte-identical — keep that code path entirely untouched (the early-return branch). Actually we can keep the entire ezh branch as-is.
+
+Now Args: current spannercg entry: `Args: append([]string{}, cmd[1:]...)` — non-nil empty slice when cmd has only one element? `append([]string{}, ...)` returns empty non-nil slice → JSON `[]`. In new code from ResolveMCP, Command[1:] could be empty slice (non-nil? `command[1:]` on a 1-element slice returns an empty non-nil slice… actually slicing gives a slice with len 0, cap 0 but non-nil). JSON marshal of empty non-nil slice → `[]`. Hmm but `command[1:]` when command has len 1: `s[1:]` is valid, returns empty slice with same backing array — is it nil? No: slicing a slice never produces nil, even from an empty… `s[1:]` where len(s)==1 gives len 0, non-nil slice. JSON: `[]`. Current code: `append([]string{}, cmd[1:]...)` — also `[]`. Same. But for safety let me normalize: if len(args)==0 use `[]string{}`.
+
+Edge: `ResolvedServer.Command` for spannercg default = `[]string{"spannercg","serve","--mcp"}` → args `["serve","--mcp"]`. Matches current.
+
+Now `--server all` semantics: "includes `ezh` (when session resolves) + all effectively-enabled shared servers, sorted deterministically". Current: ezh always included in all (namedSession can error → exit 2). "When session resolves" — keep: namedSession flag/EZH_SESSION/project dir name; errors → exit 2 (same as now). Hmm, "when session resolves" might mean when namedSession succeeds. Current behavior errors if it can't resolve (e.g., invalid name). Keep current behavior: error → exit 2. Actually wait — current code for `all` calls `namedSession(*nameFlag)` and errors exit 2. But it also does the `*nameFlag != ""` validation earlier. Let's keep it: all always includes ezh; if session name can't be resolved, exit 2 as today.
+
+Hmm actually re-reading: "`--server all` includes `ezh` (when session resolves) + all effectively-enabled shared servers". I think this just describes the current + new behavior. Keep exit 2 on session resolution failure (byte-compat with task 23).
+
+Offline: should CLI rendering honor offline? ResolveSel has Offline. In CLI, EZH_MCP_OFFLINE env — is it read? S1.2 wired `Options.MCPOffline` from env at session start. For CLI rendering, task says `--profile` filter invokes ResolveMCP with Expand:false. Doesn't mention offline for CLI. Let me keep Offline: false in CLI (declarative filtering is for ACP wire; doctor shows problems). Hmm, but should doctor's resolve check use offline? Doctor doesn't know about sessions… doctor runs without session context. Keep doctor simple: ResolveMCP with Expand=false, no offline, no profile (or default profile?).
+
+Wait — doctor's `[mcp]` resolve check: what does it check? "Add `[mcp]` resolve check" — i.e., try to resolve the shared MCP set and report errors (unknown profile, enabled without command, etc.). Should also load project config? doctor runs from cwd; LoadProject(".") reads .ezh.toml from cwd. Hmm, doctor currently doesn't read project config. Let me check what doctor does: resolve paths, check outside EZH_HOME, list sessions. Adding: load global config (already via p.ConfigFile()? no — doctor uses config.Resolve for paths but doesn't Load config.toml). Let me add:
+
+```go
+cfg, err := config.Load(p.ConfigFile())  // hmm, does Load handle missing file?
+```
+
+Let me check config.Load behavior for missing file. And LoadProject for missing .ezh.toml.
+
+Then run ResolveMCP(cfg.MCP, proj.MCP, cfg.SpannerCG… wait legacy is per-layer: ResolveMCP(global, project MCP, legacy SpannerCG, sel) — legacy is a single SpannerCG; probably resolved via ResolveSpannerCG(cfg.SpannerCG, proj.SpannerCG) like agentMCPServers does. Let me check how server/mcp.go does it (S1.2).
+
+Deprecation notice: when both legacy `[spannercg]` and `[mcp.servers.spannercg]` exist. "Exist" means: legacy section has any content (legacyPresent semantics: Enabled != nil || Command || Env || Tools != "") AND (global.MCP.Servers["spannercg"] exists OR project.MCP.Servers["spannercg"] exists). Print guidance snippet — "snippet-only migration guidance; never edit user config files". So print something like:
+
+```
+note: [spannercg] and [mcp.servers.spannercg] both exist; [mcp.servers.spannercg] wins per field. Migrate by moving settings to [mcp] and removing [spannercg]: ezh mcp config --server spannercg
+```
+
+Something like that. Not a "problem" (doesn't fail doctor?). Deprecation notice — I'd print it as a "note:" line and not count it as a problem. But resolve errors count as problems (exit 1? or… doctor returns 1 if problems>0). Hmm, should [mcp] resolve errors make doctor exit 1? "doctor lists them" — resolve errors are listed as problems. Let me count them as problems (consistent with other problems → exit 1). Hmm but wait: doctor currently prints "ok" and returns 0 when no problems. Deprecation notice: print but don't fail. I think that's right.
+
+Where to print: after the session listing, before the problems summary? Let me structure:
+
+```go
+// [mcp] shared server resolution check
+if err := checkMCPConfig(p, stdout); err != nil { ... }
+```
+
+Actually let me write it inline in doctorCmd:
+
+```go
+	cfg, cfgErr := config.Load(p.ConfigFile())
+	proj, projErr := config.LoadProject(".")
+	if cfgErr == nil && projErr == nil {
+		legacy := config.ResolveSpannerCG(cfg.SpannerCG, proj.SpannerCG)
+		if _, err := config.ResolveMCP(cfg.MCP, proj.MCP, legacy, config.ResolveSel{Expand: false}); err != nil {
+			fmt.Fprintf(stdout, "problem: mcp: %v\n", err)
+			problems++
+		}
+		// deprecation notice
+		_, legacyNew := ... 
+	}
+```
+
+Hmm wait, does config.Load error on missing config.toml? Let me check. Also LoadProject("." ) when .ezh.toml is absent — probably returns empty Project, nil error. Need to verify.
+
+Also note: doctor is run from arbitrary cwd; LoadProject(".") is fine.
+
+Now for the deprecation condition: legacy section present (ResolveSpannerCG of… hmm, "both legacy [spannercg] and [mcp.servers.spannercg] exist"). Legacy present = cfg.SpannerCG or proj.SpannerCG has any content. ResolveSpannerCG merges; zero-value result means neither has content? If cfg.SpannerCG has Enabled=&true → resolved has it. Actually simpler: check `legacySpannerCGPresent(cfg, proj)` := any field non-empty on either cfg.SpannerCG or proj.SpannerCG. And new-section present := cfg.MCP.Servers["spannercg"] != nil || proj.MCP.Servers["spannercg"] != nil.
+
+Hmm wait, subtle: ResolveMCP's legacyPresent check is `legacy.Enabled != nil || len(legacy.Command) > 0 || len(legacy.Env) > 0 || legacy.Tools != ""`. For doctor, check both global and project legacy sections directly:
+
+```go
+func legacySpannerCGPresent(cfg config.Config, proj config.Project) bool {
+	for _, s := range []config.SpannerCG{cfg.SpannerCG, proj.SpannerCG} {
+		if s.Enabled != nil || len(s.Command) > 0 || len(s.Env) > 0 || s.Tools != "" {
+			return true
+		}
+	}
+	return false
+}
+```
+
+And print notice:
+
+```go
+if legacyPresent && (cfg.MCP.Servers["spannercg"] != nil || proj.MCP.Servers["spannercg"] != nil) {
+	fmt.Fprintln(stdout, "note: [spannercg] and [mcp.servers.spannercg] both exist; the [mcp] section wins per field.")
+	fmt.Fprintln(stdout, "note: migrate by moving [spannercg] settings into [mcp.servers.spannercg] and removing [spannercg]; ezh mcp config --server spannercg prints the merged snippet")
+	problems++? no — just note, don't count.
+}
+```
+
+Hmm, "display deprecation notice when both legacy [spannercg] and [mcp.servers.spannercg] coexist (snippet-only migration guidance; never edit user config files)". So the notice should include migration guidance. Let me keep it to one or two lines.
+
+Now the main mcpConfigCmd rewrite. Let me write the new implementation:
+
+```go
+func mcpConfigCmd(args []string, stdout, stderr io.Writer) int {
+	const usageLine = "usage: ezh mcp config [--session <s>] [--agent <name>] [--client antigravity|agy] [--server ezh|spannercg|all|<name>] [--profile <name>]"
+	fs := flag.NewFlagSet("mcp config", flag.ContinueOnError)
+	fs.SetOutput(stderr)
+	fs.Usage = func() { fmt.Fprintln(stderr, usageLine) }
+	nameFlag := fs.String("session", "", "...")
+	agentFlag := fs.String("agent", "", "agent identity to put in the snippet")
+	clientFlag := fs.String("client", "", "print setup for a known client: antigravity or agy")
+	serverFlag := fs.String("server", "ezh", "MCP server(s) to include: ezh, spannercg, all or a declared server name")
+	profileFlag := fs.String("profile", "", "filter shared servers by [mcp.profile] tags")
+	if err := fs.Parse(args); err != nil {
+		return 2
+	}
+	if fs.NArg() != 0 {
+		fs.Usage()
+		return 2
+	}
+	serverName := *serverFlag
+	// validate client (unchanged)
+	...
+```
+
+Wait — the current ezh branch handles the client validation itself: for ezh, client must be antigravity/agy or "" or "generic". For spannercg/all: same validation happens later (unknown client → exit 2). Note the current code: in ezh branch, `if client != "" && client != "generic"` → check antigravity/agy. In shared branch, `if client != "" && client != "generic" && client != "antigravity" && client != "agy"` → error. Same semantics.
+
+For new named servers: same JSON output as shared branch (client antigravity/agy still prints JSON per task 23 tests: "antigravity client with spannercg still prints JSON").
+
+Plan for the new code structure:
+
+1. Parse flags; validate NArg.
+2. ezh branch: unchanged (early return).
+3. Validate client.
+4. Validate session flag if set (unchanged).
+5. Resolve paths, load global + project configs.
+6. Validate `--server` value: ezh/spannercg/all handled; otherwise check declared names: global.MCP.Servers, project.MCP.Servers, or "spannercg". Unknown → `ezh mcp config: unknown server %q` + usage + exit 2.
+
+Wait, current error message: `unknown server %q (supported: ezh, spannercg, all)`. The existing test checks `strings.Contains(stderr, "unknown server")` and `"ezh|spannercg|all"`. The usage line contains `--server ezh|spannercg|all`… If I change the usage line to `[--server ezh|spannercg|all|<name>]`, the test's check for "ezh|spannercg|all" still passes (substring). The error message "(supported: ezh, spannercg, all)" — I can extend it to mention declared names. Test only checks for "unknown server" and "ezh|spannercg|all" substrings. Let me keep the message informative: `unknown server %q (supported: ezh, spannercg, all, or a declared server name)`. Hmm but "ezh|spannercg|all" check — that's from the usage line. Keep the usage containing `ezh|spannercg|all`.
+
+7. Load config; for named/all/spannercg: build resolved servers.
+
+Resolution for shared servers:
+
+```go
+	legacy := config.ResolveSpannerCG(cfg.SpannerCG, proj.SpannerCG)
+	sel := config.ResolveSel{Expand: false, Profile: *profileFlag, Workspace: ...}
+```
+
+Workspace when Expand=false: not used (no substitution). Pass "" or cwd; irrelevant.
+
+But: profile validation — ResolveMCP errors on unknown profile. Good: "unknown server/profile → usage + exit 2"? Task says "Resolve error → non-zero exit". And CLI section of spec: "unknown server/profile → usage + exit 2". Hmm: "new `--server <name>` prints any declared server (even disabled, like spannercg; `spannercg` stays valid even when undeclared, using legacy defaults); new `--profile <name>` filter. Unknown server/profile → usage + exit 2."
+
+So unknown profile → usage + exit 2. But ResolveMCP returns error "mcp: unknown profile %q" for unknown profile — that's a resolve error → we should print usage + exit 2 for it? Task instructions say "Resolve error → non-zero exit" (generic). Hmm, conflicting: spec §6 says unknown server/profile → usage + exit 2.
+
+Decision: unknown profile → usage + exit 2 (pre-check: is the profile declared in global.Profiles or project.Profiles? But default_profile fallback… sel.Profile=="" falls back to default; explicit --profile name must exist in project or global Profiles map, else ResolveMCP errors). Actually simplest: pre-check `*profileFlag != ""` and not in global.Profiles or project.Profiles → usage + exit 2. Other resolve errors (enabled without command, project allow_offline violation, etc.) → print error, exit 1.
+
+Hmm wait, but unknown profile could also come from default_profile in config… that would be a config error → exit 1 with message. Fine.
+
+8. Determine which servers to render:
+
+- `all`: all enabled resolved servers (ResolveMCP output) + ezh entry.
+- `spannercg`: force-enabled spannercg resolution.
+- `<name>`: force-enabled resolution of that name.
+
+Force-enabled approach: make a modified copy of the config:
+
+```go
+func forceMCPServerEnabled(g, p config.MCP, name string) (config.MCP, config.MCP) {
+	// copy layers, set Enabled=true for name where declared
+}
+```
+
+Hmm wait. But hold on — for spannercg, forcing enabled across layers: legacy base (legacy.Enabled), global.Servers["spannercg"], project.Servers["spannercg"]. The legacy SpannerCG passed to ResolveMCP is already merged (ResolveSpannerCG output). If we force legacy.Enabled = &true when legacy is present… but ResolveSpannerCG's output — if neither layer has enabled, resolved.Enabled is nil → legacyPresent depends on other fields. If [spannercg] is entirely absent and we want `--server spannercg` to print default: synthesize legacy = SpannerCG{Enabled: &true}.
+
+Hmm wait. But there's a cleaner way for the force-enabled case: since we're going to print regardless of enabled, we can construct the ResolveMCP call with:
+
+```go
+	g2, p2 := cfg.MCP, proj.MCP  // copies
+	if srv, ok := g2.Servers[name]; ok { srv.Enabled = boolPtr(true); g2.Servers[name] = srv }
+	...
+```
+
+MCPServer is a value type in the map; need map copy to avoid mutating (cfg.MCP is a local copy of parsed config — actually cfg is local from config.Load, so mutation is safe, but map inside is shared… cfg is freshly parsed so mutation is fine, but let me copy the maps to be clean).
+
+Also legacy: if name == "spannercg": if legacy present (after ResolveSpannerCG) → set legacy.Enabled = &true; else if not declared anywhere → legacy = SpannerCG{Enabled: &true}. Wait but if global/project declares spannercg with enabled=false and legacy absent: forcing global/project Enabled to true → effective enabled true. Good. If legacy present (say enabled=true) and no [mcp.servers.spannercg]: force legacy.Enabled=true (already true or nil→true). Good.
+
+Edge: `--server spannercg` when project declares spannercg with enabled=false and global has enabled=true: current behavior (task 23): ResolveSpannerCG → enabled=true → prints enabled=true merged. New force-enabled: same result (true wins anyway). When project enabled=false and global absent: current: ResolveSpannerCG → enabled=false → `--server spannercg` prints anyway (explicit). New: force project Enabled=true → prints merged with project's command/env. Same output.
+
+So force-enabled reproduces task 23 behavior for spannercg exactly.
+
+Now `all`: current behavior adds spannercg only when `sp.IsEnabled()` (effective enabled after merge). ResolveMCP with no forcing handles this: enabled filter. But wait — one difference: current `all` uses ResolveSpannerCG's result; ResolveMCP's legacy base replicates that (per S1.1a contract). And `all` also includes new [mcp] servers when enabled. Good.
+
+But hmm — one subtlety about `all` + Expand=false: env values keep raw `$VAR`. Task 23's spannercg in `all` was printing MCPEnv() raw (no expansion ever happened — ResolveSpannerCG/MCPEnv don't expand). So byte-compat preserved: env values printed raw. E.g., existing test has env `TOKEN_FILE = "/tmp/tok"` — literal, no $, fine.
+
+But wait — token validation with Expand=false: resolveMCPString validates `{...}` tokens in both modes (unknown token = error even without expansion). If legacy spannercg env had `{foo}`, task 23 would print it, new code would error. Edge case, acceptable (fail-fast is the design).
+
+Another subtlety: `all` currently includes ezh even when… ezh is always included (session name required). Keep.
+
+9. Render JSON. Structure:
+
+```go
+	type snippetServer struct {
+		Command string            `json:"command"`
+		Args    []string          `json:"args"`
+		Env     map[string]string `json:"env,omitempty"`
+	}
+	servers := map[string]any{}
+	// ezh entry for all:
+	if includeEzh {
+		name, err := namedSession(*nameFlag) ... exit 2
+		argsOut := []string{"mcp", "--session", name}
+		if *agentFlag != "" { argsOut = append(argsOut, "--agent", *agentFlag) }
+		servers["ezh"] = snippetServer{Command: "ezh", Args: argsOut}
+	}
+	for _, rs := range resolved {
+		args := []string{}
+		if len(rs.Command) > 1 { args = append([]string{}, rs.Command[1:]...) }
+		servers[rs.Name] = snippetServer{Command: rs.Command[0], Args: args, Env: rs.Env}
+	}
+```
+
+Wait — JSON key ordering: map[string]any with string keys → Go sorts keys on marshal. Deterministic.
+
+Hmm, but one byte-compat concern: task 23's `all` output had `ezhEntry` without env; new snippetServer with omitempty env → identical when env nil. ezh entry env is nil. ✓.
+
+spannercg entry: task 23 uses `Env: sp.MCPEnv()`. Let me check MCPEnv — need to read. If tools set → map with SPANNERCG_MCP_TOOLS. ResolveMCP's legacy base: env gets SPANNERCG_MCP_TOOLS=tools unless already present. Same. If no env at all: MCPEnv returns nil? Let me check config.go lines 39-65.
+
+Also `Args`: task 23: `append([]string{}, cmd[1:]...)` → `[]` for single-command. New: same normalization. But note: ResolveMCP's command for spannercg default is exactly 3 elements. For custom command `["custom-sp","serve","--mcp"]` → args `["serve","--mcp"]`. ✓.
+
+Env nil vs empty map: ResolveMCP for spannercg with legacy env → non-nil map. If no env anywhere: legacy base creates env map only if legacy.Env or Tools non-empty… let me re-check: `if name == SpannerCGServerName && legacyPresent { env = make(...); for k,v := range legacy.Env {...}; if legacy.Tools != "" {...} }`. If legacyPresent but Env empty and Tools empty → env = empty non-nil map! Then JSON with omitempty → empty map is omitted (omitempty omits empty maps). ✓ Same as MCPEnv? Need to check MCPEnv: probably returns nil when no env and no tools. Either way omitempty handles both.
+
+Wait actually one more: for `all` when spannercg enabled with env — task 23 prints env. New: same via ResolveMCP. ✓.
+
+10. Encode with json.Encoder SetIndent("","  ") — same as before. ✓.
+
+Now — the ezh-only branch stays entirely untouched for byte-compat. Actually hmm: should `--server ezh --profile foo` error? Profile is irrelevant for ezh. Currently --profile doesn't exist. Adding the flag, `--server ezh --profile x` — silently ignore or error? Let's keep simple: ezh branch doesn't use profile; ignore. Hmm but silently ignoring flags is bad… spec doesn't mention. Ignore (ezh server is not a shared MCP server; profile filters shared servers). Actually wait — maybe better to validate profile even for ezh? No — keep ezh branch 100% untouched for byte-compat and simplicity.
+
+Hmm wait, actually one issue: the ezh branch currently returns before client validation for shared branch… no, ezh branch does its own client validation. Fine.
+
+Now doctor. Let me also double-check `config.Load` behavior on missing file and `LoadProject` on missing file.
+
+Also — doctor's resolve check: which sel? Profile: none (don't pass; ResolveMCP falls back to default_profile — if default_profile is unknown, error → problem listed. Good, that's a config problem). Expand: false. Offline: false. Workspace: "".
+
+Wait but hmm: should doctor's resolve check include legacy? Yes: ResolveMCP(cfg.MCP, proj.MCP, ResolveSpannerCG(cfg.SpannerCG, proj.SpannerCG), sel).
+
+Doctor output ordering: after session listing. If problems → exit 1 (existing). Deprecation notice: print as note, don't count as problem. Hmm — or should it? "Display deprecation notice when both coexist (snippet-only migration guidance…)". Notice, not problem. Let me print:
+
+```
+note: [spannercg] and [mcp.servers.spannercg] are both defined; [mcp.servers.spannercg] wins per field
+note: migrate: move [spannercg] settings into [mcp.servers.spannercg], remove [spannercg], then run: ezh mcp config --server spannercg
+```
+
+Hmm, let me make it concise. Maybe:
+
+```
+note: legacy [spannercg] and [mcp.servers.spannercg] both exist; [mcp] wins per field — move the [spannercg] settings into [mcp.servers.spannercg] and drop [spannercg] (ezh mcp config --server spannercg prints the merged snippet)
+```
+
+One line or two. Test will check for presence of substring like "deprecat" or "[mcp.servers.spannercg]". Let me include the word "deprecated".
+
+Now tests. Existing tests to keep green:
+- TestMCPConfig (byte-exact ezh). ✓ untouched path.
+- TestMCPConfigSpannerCGAndAll — must stay byte-exact… well, "stay byte-exact and green" means the test continues to pass with the same assertions. Let me re-verify each subtest against new implementation:
+  - "spannercg only works without session": global config with spannercg enabled, custom command, tools, env. `--server spannercg` → force-enabled resolution → legacy base: enabled=true (forced anyway), command custom-sp, env PATH, TOKEN_FILE, SPANNERCG_MCP_TOOLS=explore,node. Output entry: command custom-sp, args [serve --mcp], env {PATH, TOKEN_FILE, SPANNERCG_MCP_TOOLS}. ✓
+  - "all includes ezh and enabled spannercg": session project, agent agy → ezh entry + spannercg (enabled). ✓ 2 servers.
+  - "antigravity client with spannercg still prints JSON": `--server spannercg --client antigravity` → not agy prefix → JSON. ✓ (client validation passes, shared branch prints JSON).
+  - "project ezh toml merge and disabled filtering": project spannercg enabled=false, command proj-sp, env EXTRA=1. `--server all` → spannercg disabled → only ezh. ✓ (ResolveMCP: legacy enabled… wait: global enabled=true, project enabled=false → project wins → disabled → excluded from all). ✓. `--server spannercg` → force → command proj-sp, env PATH (global) + EXTRA (project). ✓.
+  - "default command when enabled without command": config.toml `[spannercg] enabled=true`. `--server spannercg` → legacy present, enabled true, no command → default ["spannercg","serve","--mcp"], env: legacy.Env empty, Tools empty → env is empty map or nil → omitempty. Test checks `sp.Env != nil` → must be nil or empty… test: `if sp.Command != "spannercg" || ... || sp.Env != nil` → fail if Env non-nil. Decoded from JSON: env omitted → map is nil. ✓ (omitempty).
+  - "invalid server and invalid config": `--server bogus` → exit 2, stderr contains "unknown server" and "ezh|spannercg|all" (from usage line — new usage must still contain `ezh|spannercg|all`). ✓ if I keep `--server ezh|spannercg|all|<name>` in usage. Hmm wait: "ezh|spannercg|all" is substring of "ezh|spannercg|all|<name>". ✓.
+    Then config.toml `[spannercg] command=[""]` → validate error on Load → exit 1 with "ezh mcp config:" error. ✓ (Load happens before resolution).
+
+Wait — ordering concern: in new code, when do we load config relative to server name validation? Current code: ezh branch first (no config load), then client validation, session flag validation, Resolve, Load, LoadProject, ResolveSpannerCG. For unknown server name: currently errors before config load (the switch at the top). New code needs config load to know declared names. So for `--server bogus` with invalid config: new order — load config first (exit 1 on invalid config), then check declared names. Old order: unknown server → exit 2 regardless of config. Test "invalid server and invalid config": first bogus (valid config at that point) → exit 2 ✓; then invalid config with `--server spannercg` → exit 1 ✓. Both pass in either order. But for `--server bogus` with invalid config, new code exits 1 (config error) vs old exit 2. Trivial; acceptable? Task says "unknown server name → usage + exit 2". To be safe, check well-known names first (ezh/spannercg/all), and for other names… still need config to know if declared. Hmm. We could check declared names without full validation… no, Load validates.
+
+Alternative: for unknown-name check, do it after load; but pre-check the three known ones before load? Old code: `--server bogus` → exit 2 immediately without touching config. If config is also broken, old → 2, new → 1. No test covers that combination. Let me accept new ordering (config load errors take precedence) — actually hmm wait. Let me reconsider: I could structure it as:
+
+1. ezh branch (no config).
+2. Client validation.
+3. Session flag validation.
+4. Resolve/Load/LoadProject (errors → exit 1).
+5. Server name validation: if not ezh/spannercg/all and not declared → usage + exit 2.
+6. Profile pre-check → usage + exit 2 if unknown.
+7. Resolve + render.
+
+That's clean. The only behavior change vs task 23: `--server bogus` with broken config now exits 1 instead of 2. Fine.
+
+Hmm wait, actually one more ordering detail: old code validates server name before client? No: old code: parse → NArg → serverName switch (unknown → exit 2) → ezh branch → client validation → session flag → config. So old: unknown server checked before client validation. New: client validation before server name check. `--server bogus --client unknown`: old → exit 2 (unknown server); new → exit 2 (unknown client). Both exit 2, different message. Fine.
+
+Now — declared names for `--server <name>`: keys of global.MCP.Servers + project.MCP.Servers + "spannercg" always. Should legacy [spannercg] presence add the name? "spannercg" is always valid anyway.
+
+Force-enabled details. Let me write a helper:
+
+```go
+// mcpSnippetConfig prepares the [mcp] layers and legacy [spannercg] for
+// `ezh mcp config --server <name>`, forcing enabled = true on the named
+// server so disabled declarations still print (task 23 spannercg semantics).
+func mcpSnippetConfig(cfg config.Config, proj config.Project, name string) (config.MCP, config.MCP, config.SpannerCG) {
+	g := cfg.MCP
+	if len(g.Servers) > 0 {
+		g.Servers = maps.Clone? // Go 1.27, maps.Clone available (1.21+)
+	}
+	...
+}
+```
+
+Hmm, since cfg/params are local copies freshly parsed in mcpConfigCmd, direct mutation of cfg.MCP.Servers map is actually safe (nothing else references it). But doctor also loads config… different call. In mcpConfigCmd, cfg and proj are local; mutating their MCP maps is fine. But wait — mutation of `cfg.MCP.Servers[name].Enabled` requires map copy or index assignment: `srv := g.Servers[name]; srv.Enabled = &yes; g.Servers[name] = srv` — this mutates the shared map (cfg.MCP.Servers). Since cfg is local and not reused, OK. But cleaner to clone. Go 1.27 has `maps.Clone` in stdlib "maps". Let me write it with maps.Clone for clarity… actually simpler: since we own cfg/proj here, mutate in place with a comment. Hmm, but proj from LoadProject(".") — also local. Fine, mutate in place; but I want the code to be obviously safe. Let me clone the Servers map when mutating.
+
+Legacy forcing:
+
+```go
+	legacy := config.ResolveSpannerCG(cfg.SpannerCG, proj.SpannerCG)
+	if name == config.SpannerCGServerName {
+		if _, inGlobal := cfg.MCP.Servers[name]; !inGlobal { ... }
+	}
+```
+
+Hmm wait, logic: force enabled=true on every layer that declares name, so effective enabled=true.
+
+- global.Servers[name] exists → force its Enabled.
+- project.Servers[name] exists → force its Enabled.
+- name == "spannercg": legacy (after ResolveSpannerCG) — if legacy has any content (legacyPresent) → force legacy.Enabled = &true. If legacy has no content and neither global nor project declares spannercg → synthesize legacy = SpannerCG{Enabled: &true} so the name is included with default command.
+
+Wait, careful: if legacy absent but global declares spannercg (enabled=false): force global → enabled true. ✓. If legacy present (say tools only, enabled nil) and global declares enabled=false: merge → legacy base (enabled nil→tools env), global enabled=false forces… we force both legacy.Enabled and global.Enabled to true → true. ✓ prints.
+
+If only legacy present: force legacy.Enabled=true → legacyPresent true → included. ✓.
+
+If nothing: synthesize legacy {Enabled:&true} → included, default command, no env. ✓ matches task 23 (`--server spannercg` prints default when undeclared? Wait — does task 23 print when completely undeclared? Let me re-verify: current code `if serverName == "spannercg" || sp.IsEnabled()` → yes, explicit spannercg always prints, even undeclared, with MCPCommand default and MCPEnv (nil/empty). Let me check MCPEnv for zero SpannerCG: need to read. Probably:
+
+```go
+func (s SpannerCG) MCPEnv() map[string]string {
+	env := maps.Clone(s.Env)? 
+	...
+}
+```
+
+Let me read config.go lines 26-100.
+
+Also need to double-check: does task 23's `--server all` include spannercg when undeclared? `sp.IsEnabled()` false → no. New ResolveMCP: no legacy, no servers → not included. ✓.
+
+Now `all` rendering with profile: ResolveMCP(sel.Profile = *profileFlag). And named server with profile: also apply (force enabled + profile filter). If excluded by profile → not printed → empty mcpServers? Or should named+profile that excludes be an error? Let me output empty `{"mcpServers": {}}`… hmm wait, actually for `all` with profile excluding everything: `{"mcpServers": {}}` with ezh? all always includes ezh. So `{"mcpServers": {"ezh": ...}}`. OK.
+
+Hmm wait — actually let me reconsider whether named server should honor profile. Re-reading task: "supports `--server <name>` for any declared server (prints even when disabled, like `spannercg`)". And separately: "supports `--profile <name>` filter invoking `config.ResolveMCP` with `Expand: false`". The combination is underspecified. Let me honor profile for named servers too (consistent single ResolveMCP call). Tests I write will cover named+no-profile mostly.
+
+Now, `--server all` "sorted deterministically": JSON map marshal sorts keys; ResolveMCP also sorts. ✓.
+
+Now let me also think about `Workspace` for Expand=false: pass "" — no substitution happens. OK.
+
+Getenv: nil (Expand false → not used).
+
+Offline: false. Hmm — should CLI honor EZH_MCP_OFFLINE? Spec §4/§5: offline filter is for ACP wire; CLI is not mentioned. Keep false.
+
+Now doctor implementation details. Let me check config.Load / LoadProject signatures and missing-file behavior, and the SpannerCG methods. Also check how S1.2's server/mcp.go calls ResolveMCP (to mirror legacy resolution).
+
+Also: does doctor need `config.Load` to tolerate missing config.toml? Let me read config.go.
+
+Let me also check the `run` function signature in main.go and how tests call `run([]string{...})` — yes, used in tests.
+
+One more: task says "`--server all` includes `ezh` (when session resolves)". Current code errors exit 2 if namedSession fails. Keep.
+
+Also usage line update: add `[--profile <name>]` and `|<name>`. Existing test checks stderr contains "ezh|spannercg|all" — keep that substring.
+
+Let me now read the needed parts of config.go.
+agent: Now let me look at the config pieces and how S1.2 wired `ResolveMCP` in the server:
+tool: bash cd /Users/comanche_ak/.ezh/state/worktrees/bench-ezh-task24-s1-4/exp-ezh-task... [running]
+tool: bash cd /Users/comanche_ak/.ezh/state/worktrees/bench-ezh-task24-s1-4/exp-ezh-task... [running]
+tool: bash completed (9ms)
+tool: bash completed (15ms)
+thinking: Good. `Load` handles the case where the file doesn't exist (returns default values, no error). `LoadProject` — let me quickly check the behavior when .ezh.toml doesn't exist. Also, I'll check the `Project` struct (the MCP field) too.
+tool: bash cd /Users/comanche_ak/.ezh/state/worktrees/bench-ezh-task24-s1-4/exp-ezh-task... [running]
+tool: bash completed (11ms)
+thinking: All the necessary information is gathered. First I'll write the plan file, then implement.
+
+Plan for the `mcpConfigCmd` rewrite:
+
+```go
+func mcpConfigCmd(args []string, stdout, stderr io.Writer) int {
+	const usageLine = "usage: ezh mcp config [--session <s>] [--agent <name>] [--client antigravity|agy] [--server ezh|spannercg|all|<name>] [--profile <name>]"
+	...flags: session, agent, client, server, profile
+	parse; NArg check
+	serverName := *serverFlag
+	if serverName == "ezh" { ...unchanged branch... }
+	// client validation (unchanged)
+	// session flag validation (unchanged)
+	p, err := config.Resolve... (unchanged)
+	cfg, err := config.Load(p.ConfigFile())
+	proj, err := config.LoadProject(".")
+	// server name validation: ezh is handled above; spannercg/all are known; otherwise must be declared
+	switch serverName {
+	case "spannercg", "all":
+	default:
+		if _, ok := cfg.MCP.Servers[serverName]; !ok {
+			if _, ok := proj.MCP.Servers[serverName]; !ok {
+				fmt.Fprintf(stderr, "ezh mcp config: unknown server %q (supported: ezh, spannercg, all, or any declared [mcp.servers] name)\n", serverName)
+				fs.Usage()
+				return 2
+			}
+		}
+	}
+	// profile validation: unknown profile → usage + exit 2
+	if *profileFlag != "" {
+		if _, ok := cfg.MCP.Profiles[*profileFlag]; !ok {
+			if _, ok := proj.MCP.Profiles[*profileFlag]; !ok {
+				fmt.Fprintf(stderr, "ezh mcp config: unknown profile %q\n", *profileFlag)
+				fs.Usage()
+				return 2
+			}
+		}
+	}
+	// resolve
+	legacy := config.ResolveSpannerCG(cfg.SpannerCG, proj.SpannerCG)
+	g, pr := cfg.MCP, proj.MCP  (already local copies — cfg/proj are local variables)
+	sel := config.ResolveSel{Profile: *profileFlag, Expand: false}
+	var servers map[string]any ...
+	if serverName == "all" {
+		// ezh entry + all enabled shared servers
+		resolved, err := config.ResolveMCP(g, pr, legacy, sel)
+		if err != nil { fmt.Fprintln(stderr, "ezh mcp config:", err); return 1 }
+		... add ezh entry (namedSession, exit 2 on error), add resolved entries
+	} else {
+		// named server: force enabled across layers so disabled declarations still print
+		forceMCPEnabled(&g, &pr, legacy?, serverName)  — need to modify legacy too
+		resolved, err := config.ResolveMCP(g, pr, legacyForced, sel)
+		...
+	}
+```
+
+Hmm, force-enabled for a named server: need to set Enabled on the following:
+- global.Servers[name] (if present)
+- project.Servers[name] (if present)
+- legacy (if name == "spannercg"): if legacy has content → Enabled=&true; otherwise, if neither global nor project declares spannercg → legacy = SpannerCG{Enabled: &true} (synthesized so the name gets included with the default command).
+
+Wait, if legacy has no content and global declares spannercg: force global's Enabled → included. ✓. If legacy has content (e.g. tools) and global declares spannercg with enabled=false: force both → enabled true. ✓.
+
+But hmm — one subtle point: what if the user requests `--server spannercg` and project declares `[mcp.servers.spannercg] enabled = false` and global declares nothing, and legacy is also absent? Force project's Enabled → true → output. ✓ ("output even when disabled").
+
+What about forcing on the `sel` side — do we also need to bypass the offline filter? sel.Offline=false, no problem. Profile: apply. If profile excludes the named server → not included in resolved → output nothing for it (empty mcpServers map). OK.
+
+Implementation of forcing with map copies:
+
+```go
+func mcpForceEnabled(g, p config.MCP, legacy config.SpannerCG, name string) (config.MCP, config.MCP, config.SpannerCG) {
+	yes := true
+	if g.Servers != nil {
+		g.Servers = maps.Clone(g.Servers)
+		if srv, ok := g.Servers[name]; ok { srv.Enabled = &yes; g.Servers[name] = srv }
+	}
+	if p.Servers != nil {
+		p.Servers = maps.Clone(p.Servers)
+		if srv, ok := p.Servers[name]; ok { srv.Enabled = &yes; p.Servers[name] = srv }
+	}
+	if name == config.SpannerCGServerName {
+		if legacy.Enabled != nil || len(legacy.Command) > 0 || len(legacy.Env) > 0 || legacy.Tools != "" {
+			legacy.Enabled = &yes
+		} else if _, inG := g.Servers[name]; !inG {
+			if _, inP := p.Servers[name]; !inP {
+				legacy = config.SpannerCG{Enabled: &yes}
+			}
+		}
+	}
+	return g, p, legacy
+}
+```
+
+Wait — note the `maps.Clone(g.Servers)` when g.Servers is nil: skip. But note: `srv.Enabled = &yes` — MCPServer is a value; modifying the copy and reassigning is fine.
+
+Hmm, one issue: `yes` is shared across assignments — no problem since it's read-only.
+
+Edge case: what if the requested name is "spannercg" and legacy has content but global/project also declare it... covered.
+
+Edge case: what if the requested name is a declared server but ResolveMCP still errors? E.g. enabled (forced) but no command anywhere and not spannercg → error "server %q is enabled but no layer defines command" → exit 1. Good — can't output a snippet without a command.
+
+Now, rendering entries. Current types: ezhEntry {Command, Args}, spannerCGEntry {Command, Args, Env omitempty}. New unified version:
+
+```go
+	type snippetServer struct {
+		Command string            `json:"command"`
+		Args    []string          `json:"args"`
+		Env     map[string]string `json:"env,omitempty"`
+	}
+	servers := map[string]any{}
+	if serverName == "all" {
+		name, err := namedSession(*nameFlag)
+		if err != nil { fmt.Fprintln(stderr, "ezh mcp config:", err); return 2 }
+		argsOut := []string{"mcp", "--session", name}
+		if *agentFlag != "" { argsOut = append(argsOut, "--agent", *agentFlag) }
+		servers["ezh"] = snippetServer{Command: "ezh", Args: argsOut}
+	}
+	for _, srv := range resolved {
+		servers[srv.Name] = snippetServer{
+			Command: srv.Command[0],
+			Args:    append([]string{}, srv.Command[1:]...),
+			Env:     srv.Env,
+		}
+	}
+```
+
+Wait — byte compatibility check for the `all` case in task-23: ezh entry is marshaled from `ezhEntry{Command, Args}` — no env. New snippetServer with nil Env + omitempty → no env key. Identical JSON. ✓
+
+spannercg entry in `all` (task 23): `spannerCGEntry{Command: cmd[0], Args: append([]string{}, cmd[1:]...), Env: sp.MCPEnv()}`. New: from ResolveMCP's legacy base. Compare env: MCPEnv returns nil if empty; ResolveMCP's legacy base: if legacyPresent and (Env or Tools non-empty) → map with those + SPANNERCG_MCP_TOOLS. Equivalent content. omitempty: nil and empty map both omitted. ✓
+
+But wait — there's one difference! Task 23's `all` path: spannercg is included only `if sp.IsEnabled()`. ResolveMCP's enabled filter: enabled==nil || !*enabled → skip. ResolveSpannerCG: enabled = global.Enabled, overridden by project if non-nil. ResolveMCP's legacy base sets enabled=legacy.Enabled (the resolved one), then global/project [mcp.servers] can override. If [mcp.servers.spannercg] doesn't exist → effective enabled = resolved legacy enabled. Same. ✓
+
+Another subtle difference: task 23's spannercg command default is applied via MCPCommand() when Command is empty; ResolveMCP applies the default when command is empty after merging all layers (including [mcp.servers.spannercg] if present). If [mcp.servers.spannercg] has a command and legacy doesn't → ResolveMCP uses the new section's command; task 23's ResolveSpannerCG only uses legacy... but that's the intended new behavior (new section wins). In the task-23 tests there's no [mcp.servers] section, so behavior is identical. ✓
+
+Now — `--server all` with a profile: resolved is filtered. ezh is always included.
+
+Also, hmm: `--server all` when session name resolution fails → exit 2 (same as task 23). ✓
+
+Next, the doctor changes:
+
+```go
+func doctorCmd(stdout, stderr io.Writer) int {
+	p, err := config.Resolve(config.OSEnv)
+	...
+	// after session listing, before problems check:
+	cfg, err := config.Load(p.ConfigFile())
+	if err != nil {
+		fmt.Fprintf(stdout, "problem: config: %v\n", err)  // hmm, or stderr + exit 1?
+		problems++
+	}
+	proj, err := config.LoadProject(".")
+	if err != nil { problems++; ... }
+	if no load errors {
+		legacy := config.ResolveSpannerCG(cfg.SpannerCG, proj.SpannerCG)
+		if _, err := config.ResolveMCP(cfg.MCP, proj.MCP, legacy, config.ResolveSel{Expand: false}); err != nil {
+			fmt.Fprintf(stdout, "problem: mcp: %v\n", err)
+			problems++
+		}
+		// deprecation notice
+		...
+	}
+```
+
+Hmm — wait, should load errors be "problems" (exit 1), or fatal stderr exit 1 like elsewhere? doctor prints problems to stdout and returns 1 if any. Config load errors are doctor-worthy problems. But note: `config.Load` on a malformed config.toml — doctor currently doesn't load config.toml at all, so a malformed config.toml currently doesn't affect doctor. New: doctor flags it. That's an improvement and aligns with "[mcp] resolve check". But is it too aggressive? If config.toml is malformed, Load errors before mcp validation. I think listing it as a problem is correct.
+
+Hmm, but wait: do we want doctor to exit 1 on a malformed config? The task says "add a [mcp] resolve check" — resolve errors → list. Load errors are a superset. Keep it: load error → problem line.
+
+Actually, let me reconsider: to keep the diff minimal and focused, maybe:
+
+```go
+	cfg, cfgErr := config.Load(p.ConfigFile())
+	proj, projErr := config.LoadProject(".")
+	if cfgErr != nil {
+		fmt.Fprintf(stdout, "problem: %s: %v\n", p.ConfigFile(), cfgErr)
+		problems++
+	}
+	if projErr != nil {
+		fmt.Fprintf(stdout, "problem: .ezh.toml: %v\n", projErr)
+		problems++
+	}
+	if cfgErr == nil && projErr == nil {
+		legacy := config.ResolveSpannerCG(cfg.SpannerCG, proj.SpannerCG)
+		if _, err := config.ResolveMCP(cfg.MCP, proj.MCP, legacy, config.ResolveSel{Expand: false}); err != nil {
+			fmt.Fprintf(stdout, "problem: mcp: %v\n", err)
+			problems++
+		}
+		if spannerCGLegacyPresent(cfg, proj) && mcpSpannerCGDeclared(cfg, proj) {
+			fmt.Fprintln(stdout, "note: [spannercg] and [mcp.servers.spannercg] both exist; [mcp.servers.spannercg] wins per field")
+			fmt.Fprintln(stdout, "note: deprecated: move the [spannercg] settings into [mcp.servers.spannercg] and remove [spannercg]; ezh mcp config --server spannercg prints the merged snippet (ezh never edits agent configs)")
+		}
+	}
+```
+
+Hmm wait, ResolveMCP's error already has a "mcp: " prefix, so `fmt.Fprintf(stdout, "problem: %v\n", err)` → "problem: mcp: server ...". Good.
+
+Wait, also — doctor's resolve check with default profile: if `[mcp] default_profile = "coding"` and the "coding" profile isn't declared anywhere → ResolveMCP errors with "unknown profile" → problem. Good.
+
+Also, should doctor pass a profile from...? No, doctor has no session. No problem.
+
+Helpers:
+
+```go
+// legacySpannerCGDefined reports whether either config layer carries a
+// non-empty legacy [spannercg] section.
+func legacySpannerCGDefined(cfg config.Config, proj config.Project) bool {
+	for _, s := range []config.SpannerCG{cfg.SpannerCG, proj.SpannerCG} {
+		if s.Enabled != nil || len(s.Command) > 0 || len(s.Env) > 0 || s.Tools != "" {
+			return true
+		}
+	}
+	return false
+}
+```
+
+And the new-section check: `cfg.MCP.Servers["spannercg"] != nil || proj.MCP.Servers["spannercg"] != nil` — map index returns zero value; `MCPServer{}` zero value vs declared: need the `ok` form:
+
+```go
+	_, gOK := cfg.MCP.Servers[config.SpannerCGServerName]
+	_, pOK := proj.MCP.Servers[config.SpannerCGServerName]
+```
+
+Note: `[mcp.servers.spannercg]` with no fields — declared but empty; still counts as coexistence. OK.
+
+Where in doctor's output? After the session loop. Then `if problems > 0 return 1; fmt.Fprintln(stdout, "ok"); return 0`. Notes don't block "ok"... hmm, if there are notes but no problems, print "ok" after the notes? A bit odd but fine. Actually maybe notes should only print when... no, print regardless; "ok" still means no problems. OK.
+
+Now — one more thing about doctor: `config.LoadProject(".")` uses cwd. doctor may be run from anywhere; that's the project-root convention used elsewhere (mcpConfigCmd also uses LoadProject(".")). Consistent.
+
+Next, tests. New tests in cmd/ezh/main_test.go:
+
+1. `TestMCPConfigMultiServerAll` — global config with multiple enabled servers (e.g. "github", "db", "zzz"), sorted output; `--server all --session project` → keys ezh, db, github, zzz (sorted). Verify JSON key order in raw output? Go marshals maps sorted, so raw output check is possible. Decode + check length and names; also check the order of names in the raw string. Let me check the order of occurrences in the raw output.
+
+2. `TestMCPConfigNamedServer` — declared server disabled → `--server <name>` outputs (exit 0); unknown name → exit 2 + usage. Also `--server spannercg` with nothing declared → default command snippet.
+
+3. `TestMCPConfigProfileFilter` — profiles: coding tags ["code"], servers: code-server tags ["code"] enabled, other-server tags ["db"] enabled. `--server all --profile coding` → only code-server + ezh. Unknown profile → exit 2 + usage.
+
+4. `TestMCPConfigRawReferences` — server with env `TOKEN = "$GITHUB_TOKEN"` and command argument containing `{workspace}`... wait, `{workspace}` in command: command = ["npx", "--root", "{workspace}/repo"]? Hmm, token validation with Expand=false preserves `{workspace}` as-is. And `$GITHUB_TOKEN` is preserved raw even if the env var is set in the test environment (t.Setenv("GITHUB_TOKEN", "secret") → assert "secret" is not in output, and "$GITHUB_TOKEN" is in output). Also `${OTHER_VAR}` form. Note: Expand=false doesn't require the variables to exist. But for safety, set the env var to a sentinel and assert non-leakage.
+
+Wait — note: `{workspace}` with Expand=false: resolveMCPString validates the token (only workspace allowed) and writes it raw. ✓. Also note: `$` followed by `{`? "${VAR}" is handled. Literal `$VAR` → `$` + name → preserved raw when Expand=false. ✓.
+
+5. `TestDoctorMCPDeprecation` — EZH_HOME temp dir, cwd temp dir with .ezh.toml containing `[mcp.servers.spannercg]` (enabled=true, command...), global config.toml containing `[spannercg] enabled=true`. Run doctor → exit... no problems → 0, stdout contains notes about both. Also a test that a broken [mcp] (enabled server without command) → doctor exit 1 + problem line. And a clean config → "ok" without notes.
+
+Hmm wait — doctor lists sessions via server.List(p) — empty temp home → no sessions → fine, no sockets.
+
+But note: doctor's ResolveMCP check — global config `[spannercg] enabled=true` + `[mcp.servers.spannercg] enabled=true command=[...]`: resolves fine. Deprecation note prints. Exit 0. ✓
+
+Broken mcp test: global config.toml `[mcp.servers.broken] enabled = true` (no command anywhere) → ResolveMCP error "server \"broken\" is enabled but no layer defines command" → problem → exit 1. ✓
+
+Also verify doctor's deprecation test needs both legacy and new section: legacy `[spannercg]` in global config.toml; `[mcp.servers.spannercg]` in project .ezh.toml. ✓
+
+Now — important: tests run `run([]string{"doctor"})`... check doctor's command name: `doctorCmd` is called from run when args[0]=="doctor"? Line 92. Yes.
+
+Also note: tests must not collide with the actual repo's .ezh.toml — tests chdir into a temp dir (t.Chdir). Existing tests use t.Chdir(workDir). t.Chdir is automatically restored. Note: `t.Chdir` is not parallel-safe, but tests here are sequential.
+
+Wait, one more thing: TestMCPConfigSpannerCGAndAll's subtest "invalid server and invalid config" expects stderr to contain "ezh|spannercg|all" — my new usage line: `[--server ezh|spannercg|all|<name>]` contains "ezh|spannercg|all". ✓ And the unknown server message — keep "unknown server".
+
+Also, `--server bogus` must exit 2 with usage. In the new flow, config is loaded first (valid config in that test) → then unknown → exit 2. ✓
+
+Now, `--profile` with `--server ezh`? The ezh branch returns before profile use — silently ignored. Acceptable. Hmm, should we reject `--profile` with `--server ezh`? Let's not; keep the ezh branch untouched.
+
+Also double-check flag package behavior: `--profile` value with empty string `--profile ""` → treated as no profile. Fine.
+
+Unknown profile check: check cfg.MCP.Profiles and proj.MCP.Profiles. But ResolveMCP also falls back: sel.Profile=="" → default. Explicit unknown profile → pre-check exit 2 + usage. But wait — what if the profile is declared but ResolveMCP still errors? Other errors → exit 1.
+
+Edge: `--profile` given, `--server spannercg`: force-enabled spannercg + profile filter → if tags don't intersect → not output → empty mcpServers. Hmm, is that OK? I think acceptable. Actually wait — should `--server <name>` bypass the profile? Let me think again... Task text: "supports `--server <name>` for any declared server (outputs even when disabled, like `spannercg`)". The intent of a named server is "give me this server's snippet". Applying the profile may hide it. But `--profile`'s intent is "preview what the agent gets". When combined explicitly, the user probably wants the named server within the profile context...
+
+Honestly, both are defensible. I'll go with applying the profile (single ResolveMCP path, less special-casing) and document it in the flag help: "filter shared servers by profile tags". If the named server is filtered out, output empty `{"mcpServers": {}}`. Hmm... actually wait. Let me reconsider once more. Risk: user has a profile active as default_profile, runs `--server mydb` to get the snippet for manual config, and gets empty output — confusing. But with explicit `--server mydb`, they're asking for that server specifically...
+
+The task spec is authoritative: "--server <name> for any declared server (outputs even when disabled, like spannercg)". "Outputs even when disabled" — the spirit is: explicit named request always outputs. If profile can suppress it, that contradicts "output even when disabled" in the default-profile case. Let's have the named-server path bypass the profile filter (pass Profile: "" to ResolveMCP, force enabled). And `--profile` applies to `all` only. Hmm, but then `--server mydb --profile coding` silently ignores profile...
+
+Hmm, wait, let me actually re-read the task once more: "supports `--profile <name>` filter, calling `config.ResolveMCP` with `Expand: false` so the output snippet retains raw `$VAR`/`${VAR}` references". This is about the mechanism. And CLI spec §6: "new `--profile <name>` filter. Unknown server/profile → usage + exit 2".
+
+Decision: apply the profile filter to the named server too, except... no. Ugh. Let me decide by test expectations I control: the task's test list has "`--server <name>` (including disabled)" and "`--profile` filter" as separate tests. The combination is untested. I'll implement: named server honors the profile filter (consistent, one code path), because "unknown profile → exit 2" suggests the profile is validated/used globally. And for the "output even when disabled" case: with no profile or a wildcard/profile that includes the tags... a disabled server with no tags under an active profile is excluded — but that's an explicit profile request.
+
+Hmm, no wait. Let me think about which is more defensible in review... The phrase "outputs even when disabled, like spannercg" is about the enabled filter, not the profile. The profile is an orthogonal selection. A user explicitly asking for a server by name gets it; the profile is for filtering sets ("preview the exact server set the agent receives" — that's the `all` use case).
+
+Final decision: `--server <name>` ignores `--profile` (explicit single-server request); `--server all` honors it. To avoid silent ignoring... should we error on `--server <name> --profile <p>`? That's hostile. Silently ignore with a note? No. Just ignore — document in help text that --profile filters the shared set (`all`). Hmm.
+
+Hmm, wait a moment, let me reconsider applying the profile to named too...
+
+OK, let me look at it from the "what would the task author test" angle: tests: "multi-server `--server all` (sorted), `--server <name>` (including disabled), unknown server name (exit 2), `--profile` filter, unexpanded `$VAR` and literal `{workspace}` in output". The --profile filter test is probably `--server all --profile coding` or default server all. Either design passes those tests. Going with: named ignores profile. Rationale in code comment: explicit named request always outputs (matches spannercg's "output even when disabled"); --profile narrows the `all` set.
+
+Hmm, actually wait — one more angle: if named ignores profile, then `--server spannercg --profile bogus` → exit 2 from profile pre-check? If we pre-check the profile regardless of server type (validating early), then yes exit 2 even when ignored. That's fine/good (catches typos).
+
+OK. Next, also handle: `--server all` — ezh inclusion "when the session resolves". Current: namedSession error → exit 2. Keep.
+
+Now let me write the code. Also update the usage line and the `--server` flag help.
+
+One more check — the ezh branch of `mcpConfigCmd`: don't touch it at all. But flag parsing now includes the profile flag; the ezh branch ignores it. Byte compatibility preserved.
+
+Also: `fs.Usage` is called on unknown server and unknown profile. On unknown profile, should we also print the "unknown profile" message? Yes: `ezh mcp config: unknown profile %q` + usage.
+
+Now, imports needed in main.go: "maps" for Clone? Let me check main.go's current imports. Also config is already imported.
+
+Let me check the imports at the top of main.go.
+agent: I have the full picture now. Let me write the plan file first:
+tool: write /Users/comanche_ak/.ezh/state/worktrees/bench-ezh-task24-s1-4/exp-ezh-task24-... [running]
+tool: bash cd /Users/comanche_ak/.ezh/state/worktrees/bench-ezh-task24-s1-4/exp-ezh-task... [running]
+tool: write completed (3ms)
+tool: bash completed (5ms)
+thinking: Alright, let's implement the changes to `mcpConfigCmd`. Replacing the shared server portion (from after the ezh branch to the end of the function), and adding the `--profile` flag and the updated usage.
+
+Current code region to be modified:
+
+```go
+func mcpConfigCmd(args []string, stdout, stderr io.Writer) int {
+	const usageLine = "usage: ezh mcp config [--session <s>] [--agent <name>] [--client antigravity|agy] [--server ezh|spannercg|all]"
+	...
+	serverFlag := fs.String("server", "ezh", "MCP server(s) to include: ezh, spannercg or all")
+	...
+```
+
+Edits:
+1. usageLine → add `[--profile <name>]` and `|<name>`.
+2. serverFlag help → "MCP server(s) to include: ezh, spannercg, all or a declared server name".
+3. Add profileFlag.
+4. Replace the switch validation of serverName: known names are ezh/spannercg/all; named ones are checked after loading the config. Actually, the current switch is before the ezh branch. New flow: the ezh branch needs to remain as the first thing right after parsing (since it doesn't load the config). So: remove the early switch, keep the ezh branch, and after loading the config validate the server name (spannercg/all are known; otherwise check the declared ones).
+
+5. Replace the tail portion (from `client := strings.ToLower(*clientFlag)` in the shared branch to the end) with the new resolution + rendering.
+
+Let's carefully write the new tail portion:
+
+```go
+	client := strings.ToLower(*clientFlag)
+	if client != "" && client != "generic" && client != "antigravity" && client != "agy" {
+		fmt.Fprintf(stderr, "ezh mcp config: unknown client %q (supported: antigravity, agy)\n", client)
+		return 2
+	}
+	if *nameFlag != "" {
+		if _, err := namedSession(*nameFlag); err != nil {
+			fmt.Fprintln(stderr, "ezh mcp config:", err)
+			return 2
+		}
+	}
+	p, err := config.Resolve(config.OSEnv)
+	if err != nil {
+		fmt.Fprintln(stderr, "ezh mcp config:", err)
+		return 1
+	}
+	cfg, err := config.Load(p.ConfigFile())
+	if err != nil {
+		fmt.Fprintln(stderr, "ezh mcp config:", err)
+		return 1
+	}
+	proj, err := config.LoadProject(".")
+	if err != nil {
+		fmt.Fprintln(stderr, "ezh mcp config:", err)
+		return 1
+	}
+	switch serverName {
+	case "spannercg", "all":
+	default:
+		if _, ok := cfg.MCP.Servers[serverName]; !ok {
+			if _, ok := proj.MCP.Servers[serverName]; !ok {
+				fmt.Fprintf(stderr, "ezh mcp config: unknown server %q (supported: ezh, spannercg, all or a declared [mcp.servers] name)\n", serverName)
+				fs.Usage()
+				return 2
+			}
+		}
+	}
+	if *profileFlag != "" {
+		if _, ok := cfg.MCP.Profiles[*profileFlag]; !ok {
+			if _, ok := proj.MCP.Profiles[*profileFlag]; !ok {
+				fmt.Fprintf(stderr, "ezh mcp config: unknown profile %q\n", *profileFlag)
+				fs.Usage()
+				return 2
+			}
+		}
+	}
+
+	type snippetServer struct {
+		Command string            `json:"command"`
+		Args    []string          `json:"args"`
+		Env     map[string]string `json:"env,omitempty"`
+	}
+	servers := map[string]any{}
+	legacy := config.ResolveSpannerCG(cfg.SpannerCG, proj.SpannerCG)
+	// Snippets always keep raw references: Expand is false, so $VAR/${VAR}
+	// and {workspace} are printed verbatim and no secret is ever expanded
+	// into shell history or files.
+	sel := config.ResolveSel{Expand: false}
+	var resolved []config.ResolvedServer
+	if serverName == "all" {
+		sel.Profile = *profileFlag
+		var err error
+		resolved, err = config.ResolveMCP(cfg.MCP, proj.MCP, legacy, sel)
+		if err != nil {
+			fmt.Fprintln(stderr, "ezh mcp config:", err)
+			return 1
+		}
+		name, err := namedSession(*nameFlag)
+		if err != nil {
+			fmt.Fprintln(stderr, "ezh mcp config:", err)
+			return 2
+		}
+		argsOut := []string{"mcp", "--session", name}
+		if *agentFlag != "" {
+			argsOut = append(argsOut, "--agent", *agentFlag)
+		}
+		servers["ezh"] = snippetServer{Command: "ezh", Args: argsOut}
+	} else {
+		// A named server prints even when disabled (task-23 spannercg
+		// semantics): force enabled on every layer that declares it. The
+		// profile filter only narrows the `all` set, never an explicit
+		// single-server request.
+		var g, pr config.MCP
+		g, pr, legacy = mcpForceEnabled(cfg.MCP, proj.MCP, legacy, serverName)
+		var err error
+		resolved, err = config.ResolveMCP(g, pr, legacy, sel)
+		if err != nil {
+			fmt.Fprintln(stderr, "ezh mcp config:", err)
+			return 1
+		}
+	}
+	for _, srv := range resolved {
+		servers[srv.Name] = snippetServer{
+			Command: srv.Command[0],
+			Args:    append([]string{}, srv.Command[1:]...),
+			Env:     srv.Env,
+		}
+	}
+	snippet := struct {
+		Servers map[string]any `json:"mcpServers"`
+	}{Servers: servers}
+	enc := json.NewEncoder(stdout)
+	enc.SetIndent("", "  ")
+	if err := enc.Encode(snippet); err != nil {
+		fmt.Fprintln(stderr, "ezh mcp config:", err)
+		return 1
+	}
+	return 0
+}
+```
+
+Wait — ordering issue: in task 23, for `all`, the ezh entry was added before the spannercg entry into the map — since map ordering is irrelevant to JSON (keys get sorted), no problem.
+
+Also note: in task 23's `all`, namedSession was called inside the `if serverName == "all"` block after ResolveSpannerCG — the error ordering differs slightly (config load happens first in both cases). No problem.
+
+Hmm, one thing: `resolved` for the named case — if the profile excludes it... I decided named ignores the profile, so sel.Profile stays "" for named. ✓ (sel is only set for all.)
+
+mcpForceEnabled helper:
+
+```go
+// mcpForceEnabled prepares the [mcp] layers and the legacy [spannercg] for
+// `ezh mcp config --server <name>`: it forces enabled = true on every layer
+// that declares the named server so a disabled declaration still prints (the
+// task-23 spannercg semantics). For "spannercg" with no declaration anywhere,
+// a synthetic legacy layer makes ResolveMCP fall back to the historical
+// default command ["spannercg", "serve", "--mcp"].
+func mcpForceEnabled(global, project config.MCP, legacy config.SpannerCG, name string) (config.MCP, config.MCP, config.SpannerCG) {
+	enabled := true
+	if global.Servers != nil {
+		global.Servers = maps.Clone(global.Servers)
+		if srv, ok := global.Servers[name]; ok {
+			srv.Enabled = &enabled
+			global.Servers[name] = srv
+		}
+	}
+	if project.Servers != nil {
+		project.Servers = maps.Clone(project.Servers)
+		if srv, ok := project.Servers[name]; ok {
+			srv.Enabled = &enabled
+			project.Servers[name] = srv
+		}
+	}
+	if name == config.SpannerCGServerName {
+		if legacy.Enabled != nil || len(legacy.Command) > 0 || len(legacy.Env) > 0 || legacy.Tools != "" {
+			legacy.Enabled = &enabled
+		} else if _, inGlobal := global.Servers[name]; !inGlobal {
+			if _, inProject := project.Servers[name]; !inProject {
+				legacy = config.SpannerCG{Enabled: &enabled}
+			}
+		}
+	}
+	return global, project, legacy
+}
+```
+
+Need to import "maps". Go 1.27 — no problem.
+
+Wait, one issue: `maps.Clone(nil)` returns nil; I'm guarding with `!= nil` anyway. Actually maps.Clone handles nil too, but the assignment `global.Servers = maps.Clone(global.Servers)` when nil → nil, no problem. But then `if srv, ok := ...` on a nil map is fine too. Can simplify without the guard:
+
+```go
+	global.Servers = maps.Clone(global.Servers)
+	if srv, ok := global.Servers[name]; ok { ... }
+```
+
+Hmm, but if global.Servers is nil, Clone returns nil, index lookup is fine, no assignment happens. OK, simpler.
+
+Edge case for the legacy check: `legacy.Enabled != nil || ...` — this duplicates ResolveMCP's legacyPresent logic. Could export a helper... but keeping it local is fine; alternatively could check `legacy != (config.SpannerCG{})`? SpannerCG contains a map — not comparable. Keep the field check.
+
+Next, doctorCmd. Insert after the session loop, before `if problems > 0`:
+
+```go
+	// Shared MCP check (task 24): resolve [mcp] + legacy [spannercg] exactly
+	// like the ACP wire does (minus expansion) and list resolve errors.
+	cfg, cfgErr := config.Load(p.ConfigFile())
+	if cfgErr != nil {
+		fmt.Fprintf(stdout, "problem: %s: %v\n", p.ConfigFile(), cfgErr)
+		problems++
+	}
+	proj, projErr := config.LoadProject(".")
+	if projErr != nil {
+		fmt.Fprintln(stdout, "problem: .ezh.toml:", projErr)
+		problems++
+	}
+	if cfgErr == nil && projErr == nil {
+		legacy := config.ResolveSpannerCG(cfg.SpannerCG, proj.SpannerCG)
+		if _, err := config.ResolveMCP(cfg.MCP, proj.MCP, legacy, config.ResolveSel{Expand: false}); err != nil {
+			fmt.Fprintf(stdout, "problem: %v\n", err)
+			problems++
+		}
+		if mcpLegacySpannerCGDefined(cfg, proj) && mcpNewSpannerCGDeclared(cfg, proj) {
+			fmt.Fprintln(stdout, "note: [spannercg] and [mcp.servers.spannercg] are both defined; [mcp.servers.spannercg] wins per field (legacy [spannercg] is deprecated)")
+			fmt.Fprintln(stdout, "note: migrate by moving the [spannercg] settings into [mcp.servers.spannercg] and removing [spannercg]; `ezh mcp config --server spannercg` prints the merged snippet (ezh never edits agent config files)")
+		}
+	}
+```
+
+Helpers:
+
+```go
+// mcpLegacySpannerCGDefined reports whether either config layer carries a
+// non-empty legacy [spannercg] section.
+func mcpLegacySpannerCGDefined(cfg config.Config, proj config.Project) bool {
+	for _, s := range []config.SpannerCG{cfg.SpannerCG, proj.SpannerCG} {
+		if s.Enabled != nil || len(s.Command) > 0 || len(s.Env) > 0 || s.Tools != "" {
+			return true
+		}
+	}
+	return false
+}
+
+// mcpNewSpannerCGDeclared reports whether either [mcp] layer declares a
+// [mcp.servers.spannercg] server.
+func mcpNewSpannerCGDeclared(cfg config.Config, proj config.Project) bool {
+	if _, ok := cfg.MCP.Servers[config.SpannerCGServerName]; ok {
+		return true
+	}
+	_, ok := proj.MCP.Servers[config.SpannerCGServerName]
+	return ok
+}
+```
+
+Wait — the ResolveMCP error already starts with "mcp: " so "problem: mcp: ..." is fine.
+
+Hmm, one concern: doctor currently doesn't load the project's .ezh.toml; if the repo's .ezh.toml has a secret literal in [mcp]... LoadProject validates. In the doctor test environment, cwd is a temp dir with no .ezh.toml → no problem. But wait — tests for doctor in the repo... my new tests chdir to a temp dir. But other existing tests that run `doctor`? None exist. OK.
+
+Also note: `config.Load(p.ConfigFile())` — p.ConfigFile() is $EZH_HOME/config/config.toml. In tests, home is a temp dir; if we don't write a config.toml → Load returns defaults. ✓
+
+Now — one more consideration about doctor's exit code: currently `if problems > 0 { return 1 }; fmt.Fprintln(stdout, "ok"); return 0`. Notes get printed before "ok". No problem.
+
+Next, the tests. Let me write them:
+
+```go
+func TestMCPConfigMultiServerAll(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("EZH_HOME", home)
+	t.Setenv("EZH_SESSION", "")
+	configDir := filepath.Join(home, "config")
+	if err := os.MkdirAll(configDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	globalTOML := `
+[mcp.servers.zzz]
+enabled = true
+command = ["zzz-mcp"]
+
+[mcp.servers.github]
+enabled = true
+command = ["npx", "-y", "@mcp/server-github"]
+env = { GITHUB_TOKEN = "$GITHUB_TOKEN" }
+
+[mcp.servers.db]
+enabled = true
+command = ["db-mcp", "--db", "dev"]
+
+[mcp.servers.disabled]
+enabled = false
+command = ["disabled-mcp"]
+`
+	if err := os.WriteFile(filepath.Join(configDir, "config.toml"), []byte(globalTOML), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	workDir := t.TempDir()
+	t.Chdir(workDir)
+
+	var stdout, stderr bytes.Buffer
+	if code := run([]string{"mcp", "config", "--server", "all", "--session", "proj"}, &stdout, &stderr); code != 0 {
+		t.Fatalf("exit %d: %s", code, stderr.String())
+	}
+	servers := decodeTestMCPSnippet(t, stdout.String())
+	if len(servers) != 4 {
+		t.Fatalf("servers = %+v, want ezh + db + github + zzz", servers)
+	}
+	if _, ok := servers["disabled"]; ok {
+		t.Fatalf("disabled server included: %+v", servers)
+	}
+	// JSON object keys are marshaled sorted; check deterministic order.
+	var order []string
+	for name := range servers { order = append(order, name) }  // map iteration is random
+```
+
+Hmm — to verify the order, decode into an ordered structure. Use json.Decoder with Token, or unmarshal into `struct { Servers map[...] }` — order is lost. Better: scan the raw output for the positions of the keys:
+
+```go
+	out := stdout.String()
+	prev := -1
+	for _, name := range []string{"db", "ezh", "github", "zzz"} {
+		i := strings.Index(out, "\""+name+"\":")
+		if i <= prev { t.Fatalf(...) }
+		prev = i
+	}
+```
+
+Hmm, `"db":` — careful, could "db" match inside another string? `"db":` is sufficiently unique. Keys in the output: `"db"`, `"ezh"`, `"github"`, `"zzz"` — each appears once as a server key. But note: could the "db" key string appear inside an env value? There's no env here, only the command. OK.
+
+Actually simpler and more robust: use json.Decoder token stream:
+
+```go
+	dec := json.NewDecoder(strings.NewReader(out))
+	...
+```
+
+That's more code. The Index approach is enough.
+
+Also verify that github's env retains the raw `$GITHUB_TOKEN` even when the environment variable is set:
+
+```go
+	t.Setenv("GITHUB_TOKEN", "ghp_secret_value")
+	...
+	if servers["github"].Env["GITHUB_TOKEN"] != "$GITHUB_TOKEN" { ... }
+	if strings.Contains(out, "ghp_secret_value") { t.Fatal("secret leaked") }
+```
+
+Wait — but GITHUB_TOKEN is set via t.Setenv... Expand=false doesn't read getenv at all, so it would be preserved even if unset. Setting a sentinel proves non-leakage.
+
+Hmm wait, one important check: does ResolveMCP with Expand=false validate the existence of env vars? No — missing variable errors only occur when Expand==true. ✓
+
+Next, the named server test:
+
+```go
+func TestMCPConfigNamedServer(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("EZH_HOME", home)
+	t.Setenv("EZH_SESSION", "")
+	configDir := ...
+	globalTOML := `
+[mcp.servers.github]
+enabled = false
+command = ["npx", "-y", "@mcp/server-github"]
+tags = ["code-search"]
+`
+	write...
+	workDir := t.TempDir(); t.Chdir(workDir)
+
+	t.Run("disabled declared server still prints", func(t *testing.T) {
+		run mcp config --server github → exit 0
+		servers := decode...
+		len == 1; github entry command "npx", args ["-y","@mcp/server-github"], Env nil
+	})
+
+	t.Run("unknown server name exits 2", func(t *testing.T) {
+		run --server nosuch → exit 2; stderr contains "unknown server" and usage "usage: ezh mcp config"
+	})
+
+	t.Run("spannercg undeclared prints legacy defaults", func(t *testing.T) {
+		run --server spannercg → exit 0
+		servers["spannercg"]: command "spannercg", args ["serve","--mcp"], Env nil
+	})
+}
+```
+
+Wait — in this test the global config declares only mcp.servers.github; the legacy [spannercg] is absent → `--server spannercg`: mcpForceEnabled synthesizes legacy {Enabled:&true} → ResolveMCP: legacyPresent, enabled true, command default ["spannercg","serve","--mcp"], env: legacy.Env is empty + Tools is empty → env map = make(...)... let me trace: `if name == SpannerCGServerName && legacyPresent { enabled = legacy.Enabled; ...; env = make(map, len+1); for range legacy.Env {}; if legacy.Tools != "" {...} }` → env is a non-nil empty map. Then no global/project layer. Then JSON: Env empty map + omitempty → omitted. Decoded result: nil. ✓ command default is applied since len(command)==0. ✓
+
+Hmm wait — but in the "disabled declared server still prints" case: github is declared in global with enabled=false. Force → enabled=true. command exists. Output ✓.
+
+Profile test:
+
+```go
+func TestMCPConfigProfileFilter(t *testing.T) {
+	globalTOML := `
+[mcp]
+default_profile = ""   # hmm, or omit
+
+[mcp.profile.coding]
+tags = ["code"]
+
+[mcp.profile.db]
+tags = ["db"]
+
+[mcp.servers.code1]
+enabled = true
+command = ["code1"]
+tags = ["code"]
+
+[mcp.servers.code2]
+enabled = true
+command = ["code2"]
+tags = ["code", "extra"]
+
+[mcp.servers.db1]
+enabled = true
+command = ["db1"]
+tags = ["db"]
+
+[mcp.servers.notag]
+enabled = true
+command = ["notag"]
+`
+	--server all --profile coding → ezh + code1 + code2 (notag excluded, db1 excluded)
+	--server all (no profile) → all four + ezh
+	--profile nosuch → exit 2 + usage
+}
+```
+
+Also a wildcard profile test? Profile tag "*"? Could add: `[mcp.profile.all] tags=["*"]` → includes everything including notag. Might include in the same test. Keep it concise — include wildcard, cheap.
+
+Raw references test:
+
+```go
+func TestMCPConfigRawReferences(t *testing.T) {
+	globalTOML := `
+[mcp.servers.refs]
+enabled = true
+command = ["refs-mcp", "--root", "{workspace}", "--tok", "$PLAIN_TOKEN", "${BRACED_TOKEN}"]
+env = { API_TOKEN = "$SECRET_TOKEN", MODE = "${MODE_VAR}", PLAIN = "plain-value" }
+`
+	t.Setenv("SECRET_TOKEN", "leaked-secret-1")
+	t.Setenv("BRACED_TOKEN", "leaked-secret-2")
+	t.Setenv("PLAIN_TOKEN", "leaked-secret-3")
+	t.Setenv("MODE_VAR", "prod")
+	--server refs → command args contain literal "{workspace}", "$PLAIN_TOKEN", "${BRACED_TOKEN}"; env is raw; output contains none of the sentinel values.
+}
+```
+
+Wait — `$PLAIN_TOKEN` inside command: resolveMCPString with Expand=false: `$` + env start char → name PLAIN_TOKEN → writes s[i:j] raw. ✓. `${BRACED_TOKEN}` → `${...}` form: i+1=='{', end=IndexByte(s[i+2:], '}') → name BRACED_TOKEN isMCPEnvName ✓ → writes raw `${BRACED_TOKEN}`. ✓. `{workspace}` → token workspace → Expand=false → writes `{workspace}` raw. ✓.
+
+Also `--server all` with refs? `--server refs` alone is enough (named). Should I also test `all`? The task says "unexpanded $VAR and literal {workspace} in output" — covered by the named test; all uses the same rendering. OK.
+
+Hmm — one more: also verify that env is preserved with `--server all --profile`... no, this is enough.
+
+Doctor test:
+
+```go
+func TestDoctorMCPCoexistenceAndResolve(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("EZH_HOME", home)
+	t.Setenv("EZH_SESSION", "")
+	configDir := filepath.Join(home, "config")
+	os.MkdirAll...
+	workDir := t.TempDir()
+	t.Chdir(workDir)
+
+	t.Run("clean config is ok", func(t *testing.T) {
+		// no configs at all
+		run doctor → exit 0; stdout contains "ok"; does not contain "note:" / "deprecated"
+	})
+
+	t.Run("legacy and new section coexistence warns", func(t *testing.T) {
+		global config.toml: [spannercg]\nenabled = true\ntools = "explore"
+		project .ezh.toml: [mcp.servers.spannercg]\nenabled = true\ncommand = ["spannercg","serve","--mcp"]
+		run doctor → exit 0; stdout contains "[mcp.servers.spannercg]" and "deprecated"
+	})
+
+	t.Run("broken mcp config is a problem", func(t *testing.T) {
+		global config.toml: [mcp.servers.broken]\nenabled = true  (no command)
+		run doctor → exit 1; stdout contains "problem:" and "broken" / "command"
+	})
+}
+```
+
+Wait — in the coexistence test, ResolveMCP must succeed: legacy [spannercg] enabled=true tools=explore → base; new section enabled=true command set → enabled true, command from new section. Resolves fine → no problem line, only note. Exit 0. ✓
+
+Hmm — also in the "clean config" subtest: doctor with no config files: Load returns defaults (no error), LoadProject(".") — workDir has no .ezh.toml → empty. ResolveMCP on empty → empty, no error. No legacy. Output: "home: ...", no sessions, "ok", exit 0. ✓
+
+Note however: subtests share state (config files persist across subtests). Order matters; write/delete files at each subtest's start. Use separate config content per subtest and overwrite at the start of each.
+
+Also: doctor lists sessions — home is a fresh temp dir, no run/ dir → SessionNames is empty? Let me check that SessionNames handles a nonexistent dir. doctorCmd calls server.List(p) → SessionNames(p) — if run dir is missing... let me check. Existing tests don't run doctor at all. Let me check SessionNames.
+
+Also — wait, one more thing about doctor: it prints "home: ..." via p.Home. No problem.
+
+Let me check SessionNames' behavior when the run dir doesn't exist.
+agent: Now let me check `SessionNames` behavior with a missing run dir (matters for doctor tests):
+tool: bash cd /Users/comanche_ak/.ezh/state/worktrees/bench-ezh-task24-s1-4/exp-ezh-task... [running]
+tool: bash completed (13ms)
+thinking: Good — if the run directory doesn't exist, it'll be handled. Next, implement the changes to main.go.
+agent: Now implementing the `main.go` changes:
+tool: edit /Users/comanche_ak/.ezh/state/worktrees/bench-ezh-task24-s1-4/exp-ezh-task24-... [running]
+tool: edit completed (12ms)
+thinking: Wait — there's one issue with the "all" branch: `resolved, err = config.ResolveMCP(...)` — `err` was previously declared via `p, err := config.Resolve(...)`, so `resolved, err =` is fine (resolved is declared with var). ✓
+
+Also, in the named branch: `g, pr, legacy = mcpForceEnabled(...)` — g, pr are declared with var. ✓
+
+Alright, let's build and run the existing tests to check the state of things before writing new tests.
+tool: bash cd /Users/comanche_ak/.ezh/state/worktrees/bench-ezh-task24-s1-4/exp-ezh-task... [running]
+tool: bash completed (3.5s)
+thinking: The existing MCP configuration tests pass. Next, add new tests to `cmd/ezh/main_test.go`. Add them after `TestMCPConfigAntigravity`.
+
+Tests:
+1. `TestMCPConfigMultiServerAll` — sorted multiple servers + raw environment variables + secrets don't leak.
+2. `TestMCPConfigNamedServer` — disabled declared server is shown; unknown name is exit 2; spannercg not declared → legacy default.
+3. `TestMCPConfigProfileFilter` — profile filtering against all (including wildcard + untagged exclusion + unknown profile is exit 2).
+4. `TestMCPConfigRawReferences` — `$VAR`, `${VAR}`, `{workspace}` are kept raw even when environment variables are set.
+5. `TestDoctorMCPChecks` — clean is ok; note on coexistence is exit 0; broken mcp is exit 1.
+
+Note: tests need to be careful about `t.Chdir` and shared state. Each test sets up its own home + workdir.
+
+Also, regarding the doctor tests — doctor's output includes a "home: ..." line. No problem.
+
+One consideration for TestMCPConfigMultiServerAll: the order check via strings.Index against `"db":` etc. The output contains `"ezh":`, `"db":`, `"github":`, `"zzz":`. Also, the github command contains "@mcp/server-github" — the substring `"github"` with quotes... the JSON string `"github":` appears only once as a key. But wait — could `"github"` appear inside the args value? The args value is `"@mcp/server-github"` — that's `server-github"`, not `"github":`. The pattern `"github":` requires a colon after the closing quote. Safe.
+
+Actually, a cleaner way to verify ordering: decode with a custom ordered parse. Use `json.Decoder` token-based: more simply — scan with an index loop. Let's go with that.
+
+Also, for the profile test, verify that the `--server all` output without profile includes everything, and with `--profile coding` only code1+code2+ezh.
+
+Wait, one important check regarding profile + ezh: `all` always includes ezh. ✓
+
+Also unknown profile: `--profile nosuch` → exit 2, stderr contains "unknown profile".
+
+For the doctor coexistence test: global config.toml has `[spannercg]` (enabled=true, tools="explore"), project .ezh.toml has `[mcp.servers.spannercg]` (enabled=true, command=["spannercg","serve","--mcp"]). ResolveMCP: legacy base + new section → enabled, command, env SPANNERCG_MCP_TOOLS=explore. Resolves without issue. doctor: note is shown, exit 0.
+
+Also verify that the note text contains "deprecated" and "[mcp.servers.spannercg]".
+
+Broken mcp: global `[mcp.servers.broken] enabled = true` no command → ResolveMCP error `mcp: server "broken" is enabled but no layer defines command` → problem line, exit 1.
+
+Clean: no config → exit 0, "ok", no "note:".
+
+Note that in the doctor tests, subtests overwrite the config file; set up each subtest explicitly (write or delete the file).
+
+Alright, let's write the tests. Insert them after the TestMCPConfigAntigravity function (which ends before TestAgentPresetShorthand).
+agent: Existing tests green. Now adding the new tests to `cmd/ezh/main_test.go`:
+tool: edit /Users/comanche_ak/.ezh/state/worktrees/bench-ezh-task24-s1-4/exp-ezh-task24-... [running]
+tool: edit completed (4ms)
+thinking: Wait a sec, that edit was wrong—I ended up deleting 2 lines from TestAgentPresetShorthand! I was intending to insert a new test before it. Let me revert that edit and do it correctly.
+agent: That edit was a mistake — let me revert it immediately:
+tool: edit /Users/comanche_ak/.ezh/state/worktrees/bench-ezh-task24-s1-4/exp-ezh-task24-... [running]
+tool: edit completed (1ms)
+thinking: Reverted it. Next, I'll properly insert the new test before `func TestAgentPresetShorthand`. I'll use a unique anchor — the end of the TestMCPConfigAntigravity function:
+
+```go
+	if !strings.Contains(stderr.String(), `unknown client "unknown"`) {
+		t.Fatalf("unknown client message = %q", stderr.String())
+	}
+}
+
+func TestAgentPresetShorthand(t *testing.T) {
+```
+
+I'll use `}\n\nfunc TestAgentPresetShorthand` as the anchor... the `}` before it is the closing brace of TestMCPConfigAntigravity. A safer anchor: the unique `unknown client message` block.
+agent: Now inserting the new tests properly, anchored at the end of `TestMCPConfigAntigravity`:
+tool: edit /Users/comanche_ak/.ezh/state/worktrees/bench-ezh-task24-s1-4/exp-ezh-task24-... [running]
+tool: edit completed (8ms)
+thinking: Wait — there's a problem with `TestDoctorMCPChecks`: the first subtest "clean config is ok" uses `setupMCPTestConfig(t, "")` and writes an empty config.toml. An empty config.toml → Load returns default values. OK.
+
+But in the "legacy and new spannercg sections warn" subtest, we're reading `os.Getenv("EZH_HOME")` — no problem.
+
+Also, in the broken mcp subtest: doctor's output should contain "problem: mcp: server \"broken\" is enabled but no layer defines command". Contains "broken" and "command". ✓
+
+One thing that concerns me about `TestMCPConfigNamedServer`'s "spannercg undeclared prints legacy defaults": the global TOML declares `[mcp.servers.github]` — legacy is absent. mcpForceEnabled("spannercg"): global.Servers doesn't have spannercg, project doesn't have it either → synthesize legacy {Enabled:&true}. ResolveMCP: legacyPresent → enabled is true; command is empty → default; env: legacy.Env is empty, Tools is "" → env = empty map (non-nil!). JSON omitempty → omitted. When decoded, Env is nil. ✓
+
+Also in that test, `--server spannercg` doesn't need a session. ✓ (namedSession isn't called outside the all branch.)
+
+Wait — hmm, one thing: in the new mcpConfigCmd, for `--server spannercg`, `*nameFlag != ""` check — nameFlag is empty. ✓.
+
+One more check — `TestMCPConfigMultiServerAll`: `--server all --session proj`. namedSession("proj") → ValidName("proj") OK.
+
+Order check: keys of `"db":` — wait, the output also contains `"--db"` inside db's args! db's command is `["db-mcp", "--db", "dev"]` → args are `["--db", "dev"]`. JSON: `"--db"` — my search pattern is `"db":` (with colon). `"--db"` is followed by `,` not `:`. Pattern `"db":` — does `--db",` contain `"db":`? The string is `"-db"`… the full JSON text: `"--db"` = quote dash dash d b quote. The pattern `"db":` = quote d b quote colon. In `"--db",` — after `--db` comes `"` then `,`. For `"db":` to match, we need quote-d-b-quote-colon consecutively. Inside `"--db",`: characters are `"`,`-`,`-`,`d`,`b`,`"`,`,` — the substring `d b " ,` — no colon. No match. Good. But hmm, what about the `"db"` key itself — `"db": {` matches. ✓
+
+Also "zzz" — no problem. "github" — `"github":` appears once as a key; also inside the args value `"@mcp/server-github"` → `server-github"` — no colon after the quote… the value ends with `github"` followed by `]` or `,`. Pattern requires `:`. Safe.
+
+Now — one more important verification: `decodeTestMCPSnippet` uses `testMCPSnippetServer` with `Env map[string]string json:"env"` (no omitempty) — decoding missing env → nil. ✓
+
+Alright, let's run the tests.
+tool: bash cd /Users/comanche_ak/.ezh/state/worktrees/bench-ezh-task24-s1-4/exp-ezh-task... [running]
+tool: bash completed (4.8s)
+thinking: All tests pass, vet is clean, gofmt is also clean. To confirm that the new tests actually ran, let me run them in verbose mode:
+agent: All green. Let me verify the new tests actually ran and double-check the byte-exactness of the frozen paths:
+tool: bash cd /Users/comanche_ak/.ezh/state/worktrees/bench-ezh-task24-s1-4/exp-ezh-task... [running]
+tool: bash completed (623ms)
+thinking: All tests pass. Next, do a final review of the modified code, and further re-verify the full `make check`-level sanity for the cmd/ezh package (the task only requires `go test ./cmd/ezh`, `go vet ./cmd/ezh`, and `gofmt -l cmd/ezh`). However, since I modified main.go which is used across the entire binary, just to be safe I'll also quickly run `go build ./...` and `go vet ./...`. Actually, the task's verification list is limited to cmd/ezh. Even so, a simple `go build ./...` is low-cost and safe.
+
+Also, I'll review the final diff of main.go and re-confirm the following:
+1. The ezh branch is unchanged (byte-for-byte identical).
+2. The `--server all` path: the ordering of the ezh entry and the ordering of resolve errors.
+3. The placement of the doctor code.
+
+I'll check the diff.
+agent: All tests pass. Let me review the final diff and run the full verification:
+tool: bash cd /Users/comanche_ak/.ezh/state/worktrees/bench-ezh-task24-s1-4/exp-ezh-task... [running]
+tool: bash completed (15ms)
+thinking: The diff looks good. One thing to verify: the byte-identity of the `--server ezh` path — the ezh branch is untouched (the diff shows the removal of the switch before it, but the branch body itself hasn't changed). TestMCPConfig asserts the exact byte sequence, and it's passing.
+
+Another sanity check: `go build ./...` and the full test matrix for the package have already been run. Also, I'll confirm there are no other callers of the removed symbols, and run a broader quick check: `go build ./...` + `go vet ./...` might take a while; the task only asks for vet on cmd/ezh. I'll quickly run `go build ./...`, then run the three verification commands exactly as specified.
+
+Also, I'll update the checklist in .plan.md, then delete it and commit.
+
+Furthermore — confirming that `.plan.md` is untracked and not committed. Also confirming that the branch is not main/master.
+agent: The diff looks correct. Final verification and cleanup:
+tool: bash cd /Users/comanche_ak/.ezh/state/worktrees/bench-ezh-task24-s1-4/exp-ezh-task... [running]
+tool: bash completed (4.5s)
+thinking: All verifications passed. Next things to do:
+1. Update the checklist in .plan.md (mark items as completed) — actually, the instructions say to "update as you go" and "delete .plan.md when done". Let me mark it as completed and then delete it.
+2. Delete .plan.md.
+3. Commit only the 2 files (cmd/ezh/main.go, cmd/ezh/main_test.go). Confirm that .plan.md is not staged.
+
+Let me quickly update the checkboxes in the plan file, then delete it and commit.
+agent: All clean. Updating the plan checklist, then removing `.plan.md` and committing:
+tool: bash cd /Users/comanche_ak/.ezh/state/worktrees/bench-ezh-task24-s1-4/exp-ezh-task... [running]
+tool: bash completed (31ms)
+thinking: There's an untracked `ezh` binary — did `go build ./...` create it? No wait, `go build ./...` doesn't write out binaries to the current directory... actually, `go build ./...` in a module that has a main package does write out the executable to the current directory! Right — `go build ./...` builds and writes out each main package's binary to the current directory. I should delete this (it's a build artifact and shouldn't be committed). Let me check .gitignore — probably `ezh` is ignored? git status shows `?? ezh`, so it's not being ignored. Deleting it.
+agent: The `go build ./...` dropped an `ezh` binary in the tree — removing it (not part of the change), then committing:
+tool: bash cd /Users/comanche_ak/.ezh/state/worktrees/bench-ezh-task24-s1-4/exp-ezh-task... [running]
+tool: bash completed (36ms)
+thinking: Commit completed successfully. Working tree is clean (git status --short after the commit output nothing). Doing a final check that .plan.md has been deleted and hasn't been committed, and that everything is fine.
+agent: Done. S1.4 is implemented and committed as `883dd91` on branch `exp/ezh-task24-s1-4/strata-128k-pi-rpc__24-shared-mcp-s1-4` (`.plan.md` was removed before committing and never tracked).
+
+## Summary
+
+**`cmd/ezh/main.go`**
+- **`mcpConfigCmd`**:
+  - `--server ezh` (default) branch untouched → byte-identical output (verified by the existing byte-exact `TestMCPConfig`).
+  - `--server spannercg|all` now render through `config.ResolveMCP` with `Expand: false`; `spannercg` still prints without a session, when disabled, and with the legacy `["spannercg","serve","--mcp"]` default when undeclared (synthetic legacy layer in the new `mcpForceEnabled` helper).
+  - `--server all` = `ezh` entry (session must resolve, exit 2 otherwise) + every effectively-enabled shared server; JSON map marshaling gives deterministic sorted keys.
+  - `--server <name>` accepts any declared `[mcp.servers]` name from either layer (prints even when disabled by force-enabling that server on every declaring layer); unknown name → `unknown server` + usage + exit 2.
+  - New `--profile <name>`: filters `--server all` via ResolveMCP tag rules; unknown profile → usage + exit 2; resolve errors → stderr + exit 1. Snippets keep raw `$VAR`/`${VAR}` and literal `{workspace}` — no expanded secrets (test asserts sentinel env values never leak).
+- **`doctorCmd`**: loads `config.toml` + `.ezh.toml`, lists load/`ResolveMCP` errors as `problem:` lines (exit 1), and prints snippet-only deprecation `note:` lines when legacy `[spannercg]` and `[mcp.servers.spannercg]` coexist — notes don't fail doctor and no config files are ever edited.
+
+**`cmd/ezh/main_test.go`** — `TestMCPConfig`, `TestMCPConfigSpannerCGAndAll`, `TestMCPConfigAntigravity` unchanged and green; new `TestMCPConfigMultiServerAll` (sorted order, disabled skipped, no secret leak), `TestMCPConfigNamedServer` (disabled declared server, undeclared spannercg defaults, unknown name exit 2), `TestMCPConfigProfileFilter` (tag intersection, `*` wildcard, untagged excluded, unknown profile exit 2), `TestMCPConfigRawReferences` (raw `$VAR`/`${VAR}`/`{workspace}` with all vars set in env), `TestDoctorMCPChecks` (clean ok / coexistence notice / broken `[mcp]` exit 1).
+
+**Verification:** `go test -count=1 ./cmd/ezh` ✅, `go vet ./cmd/ezh` ✅, `gofmt -l cmd/ezh` ✅ (also `go build ./...` clean).
+— end_turn

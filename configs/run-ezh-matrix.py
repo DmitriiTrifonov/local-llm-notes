@@ -274,12 +274,31 @@ def write_reproduce_md(
     (out_dir / "reproduce.md").write_text("\n".join(lines), encoding="utf-8")
 
 
+def parse_transcript_metrics(text: str) -> dict[str, int]:
+    """Extract ground-truth compaction and tool counters from ezh transcript.txt."""
+    compactions = 0
+    tool_calls = 0
+    tool_errors = 0
+    for line in text.splitlines():
+        if line.startswith("compact: done"):
+            compactions += 1
+        elif line.startswith("tool: ") and line.endswith(" [running]"):
+            tool_calls += 1
+        elif re.match(r"^tool:\s+\S+\s+failed(?:\s|$)", line):
+            tool_errors += 1
+    return {
+        "compactions_transcript": compactions,
+        "tool_calls_transcript": tool_calls,
+        "tool_errors_transcript": tool_errors,
+    }
+
+
 def write_summary_md(out_dir: Path, topic: str, results: list[dict[str, Any]]) -> None:
     lines = [
         f"# Сводка матрицы `ezh` RPC/ACP: `{topic}`",
         "",
-        "| Config | Kind | Task | State | Verify | Wall (s) | Turns | In | Out | Cached | Swap Δ (MB) | Branch |",
-        "| --- | --- | --- | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | --- |",
+        "| Config | Kind | Task | State | Verify | Wall (s) | Turns | Compact | In | Out | Cached | Swap Δ (MB) | Branch |",
+        "| --- | --- | --- | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- |",
     ]
     for r in results:
         verdict = r.get("verdict") or "n/a"
@@ -288,8 +307,8 @@ def write_summary_md(out_dir: Path, topic: str, results: list[dict[str, Any]]) -
         lines.append(
             f"| `{r['config_id']}` | `{r['kind']}` | `{r['task_id']}` | "
             f"`{r.get('state', 'error')}` | **{verdict}** | {r.get('wall_s', 0):.1f} | "
-            f"{r.get('turns', 0)} | {r.get('input_tokens', 0)} | {r.get('output_tokens', 0)} | "
-            f"{r.get('cached_read', 0)} | {swap_str} | `{r.get('branch', '')}` |"
+            f"{r.get('turns', 0)} | {r.get('compactions', 0)} | {r.get('input_tokens', 0)} | "
+            f"{r.get('output_tokens', 0)} | {r.get('cached_read', 0)} | {swap_str} | `{r.get('branch', '')}` |"
         )
     lines.append("")
     lines.append("## Ревью веток")
@@ -518,6 +537,11 @@ def run_single_cell(
         )
         if tr_res.returncode == 0:
             (cell_dir / "transcript.txt").write_text(tr_res.stdout, encoding="utf-8")
+            tm = parse_transcript_metrics(tr_res.stdout)
+            reported_compactions = int(record.get("compactions") or 0)
+            record["compactions_reported"] = reported_compactions
+            record["compactions"] = max(reported_compactions, tm["compactions_transcript"])
+            record.update(tm)
 
         wt_dir = Path(record["worktree_dir"]) if record.get("worktree_dir") else None
         verify_cmd = task.get("verify_cmd")
